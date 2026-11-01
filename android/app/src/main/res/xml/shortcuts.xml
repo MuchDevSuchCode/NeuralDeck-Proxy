@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- App Actions for Google Assistant. GET_THING answers "Hey Google, search for
+     <something> on Lumen" / "ask Lumen about <something>": the words land in
+     the "query" extra and the app sends them as a spoken turn. -->
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <capability android:name="actions.intent.GET_THING">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetPackage="com.neuraldeck.chat"
+            android:targetClass="com.neuraldeck.chat.MainActivity">
+            <parameter android:name="thing.name" android:key="query" />
+        </intent>
+    </capability>
+</shortcuts>

@@ -1,0 +1,15 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="108" android:viewportHeight="108">
+    <!-- a four-point spark: the Lumen mark -->
+    <path android:pathData="M54,22 C56.5,39 60,46 86,54 C60,62 56.5,69 54,86 C51.5,69 48,62 22,54 C48,46 51.5,39 54,22 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient android:startX="26" android:startY="26" android:endX="82" android:endY="82" android:type="linear">
+                <item android:offset="0" android:color="#FF4285F4"/>
+                <item android:offset="0.55" android:color="#FF9B72CB"/>
+                <item android:offset="1" android:color="#FFD96570"/>
+            </gradient>
+        </aapt:attr>
+    </path>
+</vector>

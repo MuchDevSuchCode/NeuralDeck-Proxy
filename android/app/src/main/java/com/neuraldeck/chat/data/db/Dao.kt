@@ -1,0 +1,129 @@
+package com.neuraldeck.chat.data.db
+
+import androidx.room.Dao
+import androidx.room.Database
+import androidx.room.Delete
+import androidx.room.Insert
+import androidx.room.OnConflictStrategy
+import androidx.room.Query
+import androidx.room.RoomDatabase
+import androidx.room.Update
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
+import kotlinx.coroutines.flow.Flow
+
+@Dao
+interface ConversationDao {
+    @Query("SELECT * FROM conversations ORDER BY pinned DESC, updatedAt DESC")
+    fun observeAll(): Flow<List<ConversationEntity>>
+
+    @Query("SELECT * FROM conversations WHERE id = :id")
+    suspend fun get(id: String): ConversationEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsert(c: ConversationEntity)
+
+    @Query("UPDATE conversations SET title = :title WHERE id = :id")
+    suspend fun rename(id: String, title: String)
+
+    @Query("UPDATE conversations SET pinned = :pinned WHERE id = :id")
+    suspend fun pin(id: String, pinned: Boolean)
+
+    @Query("UPDATE conversations SET noTools = :off WHERE id = :id")
+    suspend fun setNoTools(id: String, off: Boolean)
+
+    @Query("UPDATE conversations SET synced = :synced WHERE id = :id")
+    suspend fun setSynced(id: String, synced: Boolean)
+
+    @Query("SELECT * FROM conversations")
+    suspend fun listAll(): List<ConversationEntity>
+
+    @Query("UPDATE conversations SET model = :model, updatedAt = :at WHERE id = :id")
+    suspend fun touch(id: String, model: String, at: Long)
+
+    @Query("DELETE FROM conversations WHERE id = :id")
+    suspend fun delete(id: String)
+
+    @Query("DELETE FROM conversations")
+    suspend fun deleteAll()
+}
+
+@Dao
+interface MessageDao {
+    @Query("SELECT * FROM messages WHERE conversationId = :cid ORDER BY position ASC")
+    fun observe(cid: String): Flow<List<MessageEntity>>
+
+    @Query("SELECT * FROM messages WHERE conversationId = :cid ORDER BY position ASC")
+    suspend fun list(cid: String): List<MessageEntity>
+
+    @Query("SELECT * FROM messages WHERE id = :id")
+    suspend fun get(id: String): MessageEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsert(m: MessageEntity)
+
+    @Update
+    suspend fun update(m: MessageEntity)
+
+    @Delete
+    suspend fun delete(m: MessageEntity)
+
+    @Query("DELETE FROM messages WHERE conversationId = :cid AND position >= :fromPosition")
+    suspend fun deleteFrom(cid: String, fromPosition: Int)
+
+    @Query("DELETE FROM messages WHERE conversationId = :cid")
+    suspend fun deleteAllFor(cid: String)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertAll(ms: List<MessageEntity>)
+
+    @Query("SELECT MAX(position) FROM messages WHERE conversationId = :cid")
+    suspend fun maxPosition(cid: String): Int?
+
+    /** Full-text-ish search across every conversation, newest first; for the search_conversations tool. */
+    @Query("SELECT * FROM messages WHERE content LIKE '%' || :needle || '%' ORDER BY createdAt DESC LIMIT :limit")
+    suspend fun search(needle: String, limit: Int): List<MessageEntity>
+}
+
+@Dao
+interface MemoryDao {
+    @Query("SELECT * FROM memories ORDER BY createdAt ASC")
+    fun observeAll(): Flow<List<MemoryEntity>>
+
+    @Query("SELECT * FROM memories ORDER BY createdAt ASC")
+    suspend fun list(): List<MemoryEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsert(m: MemoryEntity)
+
+    @Query("DELETE FROM memories WHERE id = :id")
+    suspend fun delete(id: String)
+
+    @Query("DELETE FROM memories")
+    suspend fun deleteAll()
+}
+
+@Database(entities = [ConversationEntity::class, MessageEntity::class, MemoryEntity::class], version = 3, exportSchema = true)
+abstract class AppDatabase : RoomDatabase() {
+    abstract fun conversations(): ConversationDao
+    abstract fun messages(): MessageDao
+    abstract fun memories(): MemoryDao
+
+    companion object {
+        /** v1 → v2: tool calls on messages, the memories table. */
+        val MIGRATION_1_2 = object : Migration(1, 2) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE messages ADD COLUMN toolCallsJson TEXT NOT NULL DEFAULT '[]'")
+                db.execSQL("CREATE TABLE IF NOT EXISTS memories (id TEXT NOT NULL PRIMARY KEY, text TEXT NOT NULL, createdAt INTEGER NOT NULL)")
+            }
+        }
+
+        /** v2 → v3: the per-chat tools switch and the deck-sync flag. */
+        val MIGRATION_2_3 = object : Migration(2, 3) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE conversations ADD COLUMN noTools INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE conversations ADD COLUMN synced INTEGER NOT NULL DEFAULT 0")
+            }
+        }
+    }
+}
