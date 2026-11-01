@@ -586,7 +586,7 @@ reachable, or beyond the account's access is simply not offered.
 | Tool | Does | Needs |
 | --- | --- | --- |
 | `get_datetime` | the date and time, in a named zone or the deck's | nothing |
-| `get_weather` | current conditions and a 1–7 day forecast for a place, from Open-Meteo | nothing |
+| `get_weather` | current conditions and a 1–7 day forecast for a place, from Open-Meteo; °F, mph and inches unless metric is asked for | nothing |
 | `web_search` | titles, URLs and snippets for a query | a Brave Search API key or a SearXNG URL |
 | `news` | recent news articles on a topic | the same |
 | `fetch_url` | a page as readable text, so a search result can be read | nothing |

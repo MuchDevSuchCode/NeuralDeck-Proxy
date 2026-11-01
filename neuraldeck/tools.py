@@ -97,7 +97,8 @@ DEFINITIONS = [
          "latitude": {"type": "number"}, "longitude": {"type": "number"},
          "days": {"type": "integer", "description": "Forecast days, 1–7 (default 3)."},
          "units": {"type": "string", "enum": ["metric", "imperial"],
-                   "description": "metric (°C, km/h, mm) or imperial (°F, mph, in). Default metric."}}),
+                   "description": "imperial (°F, mph, in) or metric (°C, km/h, mm). Default imperial; "
+                                  "use metric only when the user asks for it."}}),
     _fn("web_search",
         "Search the web. Returns titles, URLs and snippets; call fetch_url on a result to read it. "
         "Use for anything recent, factual or outside your training data.",
@@ -407,7 +408,7 @@ def _geocode(c: httpx.Client, place: str) -> dict:
 
 def get_weather(args: dict) -> dict:
     days = int(_num(args.get("days"), "days", 1, 7, 3))
-    imperial = (args.get("units") or "metric").lower().startswith("imp")
+    imperial = not (args.get("units") or "imperial").lower().startswith("met")
     with _client() as c:
         if args.get("latitude") is not None and args.get("longitude") is not None:
             lat = _num(args["latitude"], "latitude", -90, 90, None)
@@ -430,7 +431,9 @@ def get_weather(args: dict) -> dict:
         if r.status_code != 200:
             raise ToolError(f"Open-Meteo answered {r.status_code}")
         d = r.json()
-    cu, cuu = d.get("current", {}), d.get("current_units", {})
+    tidy = {"mp/h": " mph", "km/h": " km/h", "inch": " in", "mm": " mm"}   # Open-Meteo's unit labels
+    cu = d.get("current", {})
+    cuu = {k: tidy.get(v, v) for k, v in d.get("current_units", {}).items()}
     out = {"location": where["name"], "timezone": d.get("timezone"),
            "units": "imperial" if imperial else "metric",
            "current": {
@@ -442,7 +445,8 @@ def get_weather(args: dict) -> dict:
                "wind": f"{cu.get('wind_speed_10m')}{cuu.get('wind_speed_10m', '')}"
                        f" (gusts {cu.get('wind_gusts_10m')})"},
            "daily": []}
-    dl, du = d.get("daily", {}), d.get("daily_units", {})
+    dl = d.get("daily", {})
+    du = {k: tidy.get(v, v) for k, v in d.get("daily_units", {}).items()}
     for i, day in enumerate(dl.get("time", [])):
         out["daily"].append({
             "date": day, "conditions": WMO.get((dl.get("weather_code") or [None] * 99)[i], "unknown"),
