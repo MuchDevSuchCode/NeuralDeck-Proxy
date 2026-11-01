@@ -8,8 +8,11 @@ runs on **Linux and Windows** (macOS for everything but GPU telemetry).
   model server with the flags it was launched with, KV-cache occupancy, a
   roofline estimate, per-service start/stop, logs, and model management:
   launch, relaunch, delete, and download from Hugging Face.
-* **Chat**: a full port of the llama.cpp web UI, every setting included:
-  conversations saved per account (search, rename, export/import), a
+* **Chat**: the llama.cpp web UI's feature set in the look of Lumen, the
+  Gemini-style chat app: a sidebar with the account, date-grouped
+  conversations (search, pin, rename, export/import) and a collapsible
+  rail, avatar rows instead of bubbles, a greeting with suggestion cards,
+  a rounded composer card, and a lightbox for pictures. Underneath: a
   model picker with capability icons (vision, audio, video, reasoning,
   tools, speculative decoding), streaming markdown with code, tables and
   math, reasoning effort, edit/regenerate/continue/stop, image, PDF, text,
@@ -417,7 +420,8 @@ the header restores the default arrangement.
 cyberpunk look), **Dark**, **Light**, **System** (Dark or Light, following
 the device), and **llama.cpp**: the llama.cpp web UI's own look, as
 **llama.cpp Light**, **llama.cpp Dark**, or plain **llama.cpp** to follow the
-device. The choice is remembered per browser.
+device. The choice is remembered per browser. The Chat tab keeps Lumen's
+own palette whichever theme is picked, dark or light to match it.
 
 ### Launching a model
 
