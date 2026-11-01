@@ -659,7 +659,9 @@
   .cv.active { background:var(--lm-sidebar-active); }
   .cv .t { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:14px; display:flex; align-items:center; gap:8px; }
   .cv .t .tt { overflow:hidden; text-overflow:ellipsis; }
-  .cv .t .ico { width:16px; height:16px; color:var(--lm-muted-fg); }
+  .cv .t .ico { width:16px; height:16px; color:var(--lm-muted-fg); flex:none; }
+  .sb-danger { color:var(--lm-destructive); margin-top:6px; }
+  .sb-danger:disabled { opacity:.5; cursor:default; }
   :root .lm .cv-more { width:36px; height:36px; padding:0; color:var(--lm-muted-fg); border-radius:50%; opacity:0; transition:opacity .15s; flex:none; }
   :root .lm .cv-more:hover { background:var(--lm-press); color:var(--lm-fg); }
   .cv:hover .cv-more, .cv:focus-within .cv-more, .cv-more[aria-expanded="true"] { opacity:1; }
@@ -1252,6 +1254,7 @@
     </div>
     <button class="sb-item" onclick="chatNew()"><span class="ico-addcomment"></span>New chat</button>
     <div id="chat-convs" role="list"></div>
+    <button id="sb-delall" class="sb-item sb-danger" onclick="chatDeleteAll()" title="Delete every chat that is not locked" hidden></button>
     <div class="sb-foot">
       <button class="sb-status" id="sb-status" onclick="setView('dash')" title="Open the Dashboard"></button>
       <div class="sb-row">
@@ -4441,6 +4444,9 @@ Object.assign(ICON,{
   pencil:'<path d="M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z"/><path d="m15 5 4 4"/>',
   trash:'<path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/><path d="M10 11v6"/><path d="M14 11v6"/>',
   more:'<circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/><circle cx="5" cy="12" r="1"/>',
+  star:'<polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/>',
+  lock:'<rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/>',
+  unlock:'<rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 9.9-1"/>',
   pin:'<path d="M12 17v5"/><path d="M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z"/>',
   search:'<circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/>',
   settings:'<path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/>',
@@ -4713,18 +4719,24 @@ function chatRenderList(){
   const hit=c=>!q||(c.title||"").toLowerCase().includes(q)
     ||c.messages.some(m=>(m.content||"").toLowerCase().includes(q));
   const row=c=>`<div class="cv${chatCur&&c.id===chatCur.id?" active":""}" role="listitem" data-id="${escA(c.id)}" tabindex="0">
-      <span class="t" title="${escA(c.title||"untitled")}">${c.pinned?svgI("pin"):""}<span class="tt">${escH(c.title||"untitled")}</span></span>
-      <button class="cv-more" data-act="menu" aria-label="Chat options" aria-haspopup="menu" aria-expanded="false" title="Pin, rename, export or delete">${svgI("morevert")}</button></div>`;
-  const list=chatConvs.filter(hit), pinned=list.filter(c=>c.pinned);
-  let html=pinned.length?`<div class="cv-group">Pinned</div>`+pinned.map(row).join(""):"", g=-1;
+      <span class="t" title="${escA(c.title||"untitled")}">${c.favorite?svgI("star"):""}${c.pinned?svgI("pin"):""}<span class="tt">${escH(c.title||"untitled")}</span>${c.locked?svgI("lock"):""}</span>
+      <button class="cv-more" data-act="menu" aria-label="Chat options" aria-haspopup="menu" aria-expanded="false" title="Favorite, pin, lock, rename, export or delete">${svgI("morevert")}</button></div>`;
+  const list=chatConvs.filter(hit), favs=list.filter(c=>c.favorite), pinned=list.filter(c=>c.pinned&&!c.favorite);
+  let html=(favs.length?`<div class="cv-group">Favorites</div>`+favs.map(row).join(""):"")
+    +(pinned.length?`<div class="cv-group">Pinned</div>`+pinned.map(row).join(""):""), g=-1;
   for(const c of list){
-    if(c.pinned)continue;
+    if(c.pinned||c.favorite)continue;
     const gi=groups.findIndex(([,t])=>c.updated>=t);
     if(gi!==g){ g=gi; html+=`<div class="cv-group">${groups[gi][0]}</div>`; }
     html+=row(c);
   }
   $("chat-convs").innerHTML=html||`<div class="sub" style="padding:6px 8px;font-size:12px">${q?"No chats match.":"No conversations yet."}</div>`;
+  const locked=chatConvs.filter(c=>c.locked).length, da=$("sb-delall");
+  da.hidden=!chatConvs.length; da.disabled=chatConvs.length===locked;
+  da.innerHTML=svgI("trash")+(locked?`Delete all but ${locked} locked`:"Delete all chats");
 }
+// a flag (pin, favorite, lock) is an edit: the chat's time moves, so the phone takes it on its next sync
+function chatSetFlag(c,k,v){ c[k]=v; c.updated=Date.now(); chatConvs.sort((a,b)=>b.updated-a.updated); if(!c.draft) chatDB.put(c); chatRenderList(); }
 // a popover menu (Lumen's dropdown): items are {k,icon,label,run,cls}, "-" for a rule, {who} for a heading
 const lmMenu=$("lm-menu");
 function lmMenuOpen(anchor,items,{align="start",up=false}={}){
@@ -4760,10 +4772,12 @@ document.addEventListener("click",e=>{ if(!lmMenu.hidden&&!e.target.closest("#lm
 addEventListener("resize",()=>lmMenuClose(false));
 function chatConvMenu(btn,row,c){
   lmMenuOpen(btn,[
-    {k:"pin",icon:"pin",label:c.pinned?"Unpin":"Pin",run:()=>{ c.pinned=!c.pinned; if(!c.draft) chatDB.put(c); chatRenderList(); }},
+    {k:"fav",icon:"star",label:c.favorite?"Unfavorite":"Favorite",run:()=>chatSetFlag(c,"favorite",!c.favorite)},
+    {k:"pin",icon:"pin",label:c.pinned?"Unpin":"Pin",run:()=>chatSetFlag(c,"pinned",!c.pinned)},
+    {k:"lock",icon:c.locked?"unlock":"lock",label:c.locked?"Unlock":"Lock",run:()=>chatSetFlag(c,"locked",!c.locked)},
     {k:"rename",icon:"pencil",label:"Rename",run:()=>chatRename(row,c)},
     {k:"export",icon:"download",label:"Export as JSON",run:()=>chatExportConv(c)},
-    {k:"delete",icon:"trash",label:"Delete",run:()=>chatDelete(c)},
+    {k:"delete",icon:"trash",label:c.locked?"Delete (locked)":"Delete",disabled:!!c.locked,run:()=>chatDelete(c)},
   ],{align:"end"});
 }
 $("chat-convs").addEventListener("click",e=>{
@@ -4788,6 +4802,7 @@ function chatRename(row,c){
   inp.addEventListener("blur",()=>finish(true));
 }
 function chatDelete(c){
+  if(c.locked){ toast("this chat is locked; unlock it first","err"); return; }
   chatConvs=chatConvs.filter(x=>x!==c); chatDB.del(c.id);
   if(chatCur===c){ if(chatConvs.length) chatOpen(chatConvs[0].id); else chatNew(); }
   else chatRenderList();
@@ -4828,12 +4843,15 @@ async function chatImport(inp){
   }catch(e){ toast("import failed: "+e.message,"err"); }
 }
 async function chatDeleteAll(){
-  if(!chatConvs.length){ toast("no saved chats"); return; }
-  if(!confirm(`Delete all ${chatConvs.length} saved chats${ME.auth?" of "+ME.name:""}? This can't be undone.`))return;
-  try{ await api("/api/chats","DELETE"); }catch(e){ return; }
-  chatDB.mem.clear();
-  chatConvs=[]; chatNew(); if($("cs-dialog").open) csRenderBody();
-  toast("all chats deleted","ok");
+  const victims=chatConvs.filter(c=>!c.locked), locked=chatConvs.length-victims.length;
+  if(!victims.length){ toast(locked?"every chat is locked":"no saved chats"); return; }
+  if(!confirm(`Delete all ${victims.length} saved chats${ME.auth?" of "+ME.name:""}?${locked?` ${locked} locked chat${locked===1?" stays":"s stay"}.`:""} This can't be undone.`))return;
+  try{ await api("/api/chats","DELETE"); }catch(e){ return; }   // the deck keeps the locked ones
+  for(const c of victims) chatDB.mem.delete(c.id);
+  chatConvs=chatConvs.filter(c=>c.locked);
+  if(!chatCur||victims.includes(chatCur)){ if(chatConvs.length) chatOpen(chatConvs[0].id); else chatNew(); } else chatRenderList();
+  if($("cs-dialog").open) csRenderBody();
+  toast(locked?`chats deleted; ${locked} locked kept`:"all chats deleted","ok");
 }
 function csImportExportHTML(){
   return `<div class="cs-f"><label><span>Export conversations</span></label>
@@ -4844,7 +4862,7 @@ function csImportExportHTML(){
       <div class="help">Load a JSON file exported from here (one chat or many). Imported chats are added; nothing is replaced.</div>
       <div style="margin-top:6px"><button onclick="$('chat-import').click()">Import…</button></div></div>
     <div class="cs-f"><label><span>Delete all conversations</span></label>
-      <div class="help">Removes every saved chat of this account.</div>
+      <div class="help">Removes every saved chat of this account except the locked ones.</div>
       <div style="margin-top:6px"><button class="danger" onclick="chatDeleteAll()">Delete All</button></div></div>`;
 }
 

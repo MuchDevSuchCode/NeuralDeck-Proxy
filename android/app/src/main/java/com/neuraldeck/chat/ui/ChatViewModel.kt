@@ -619,6 +619,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
 
     fun deleteConversation(id: String) {
         viewModelScope.launch {
+            if (db.conversations().get(id)?.locked == true) { toasts.tryEmit("That chat is locked; unlock it first"); return@launch }
             if (_streaming.value?.conversationId == id) stop()
             for (m in db.messages().list(id)) deleteAttachmentFiles(m)
             db.conversations().delete(id)
@@ -629,27 +630,45 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
 
     fun deleteConversations(ids: Collection<String>) {
         viewModelScope.launch {
+            val gone = ArrayList<String>()
+            var kept = 0
             for (id in ids) {
+                if (db.conversations().get(id)?.locked == true) { kept++; continue }
                 if (_streaming.value?.conversationId == id) stop()
                 for (m in db.messages().list(id)) deleteAttachmentFiles(m)
                 db.conversations().delete(id)
                 if (_currentId.value == id) newChat()
+                gone += id
             }
-            deleteRemote(ids)
+            if (kept > 0) toasts.tryEmit("$kept locked chat${if (kept == 1) " was" else "s were"} kept")
+            deleteRemote(gone)
         }
     }
 
-    fun pinConversations(ids: Collection<String>, pinned: Boolean) {
-        viewModelScope.launch { for (id in ids) { db.conversations().pin(id, pinned); pushChat(id) } }
+    fun favoriteConversation(id: String, favorite: Boolean) = flag(listOf(id)) { db.conversations().setFavorite(it, favorite) }
+    fun favoriteConversations(ids: Collection<String>, favorite: Boolean) = flag(ids) { db.conversations().setFavorite(it, favorite) }
+    fun lockConversation(id: String, locked: Boolean) = flag(listOf(id)) { db.conversations().setLocked(it, locked) }
+    fun lockConversations(ids: Collection<String>, locked: Boolean) = flag(ids) { db.conversations().setLocked(it, locked) }
+
+    /** Sets a flag on each chat, stamps the chat as edited so the deck takes it, and pushes it. */
+    private fun flag(ids: Collection<String>, set: suspend (String) -> Unit) {
+        viewModelScope.launch {
+            val now = System.currentTimeMillis()
+            for (id in ids) { set(id); db.conversations().bump(id, now); pushChat(id) }
+        }
     }
 
+    fun pinConversations(ids: Collection<String>, pinned: Boolean) = flag(ids) { db.conversations().pin(it, pinned) }
+
+    /** Every chat but the locked ones, here and (one by one, so a lock holds on an older deck too) in the deck account. */
     fun deleteAllConversations() {
         viewModelScope.launch {
             stop()
-            for (c in conversations.value) for (m in db.messages().list(c.id)) deleteAttachmentFiles(m)
-            db.conversations().deleteAll()
-            newChat()
-            if (deckSignedIn && settings.value.deckSyncChats) runCatching { sync.clear() }
+            val victims = conversations.value.filter { !it.locked }
+            for (c in victims) for (m in db.messages().list(c.id)) deleteAttachmentFiles(m)
+            db.conversations().deleteUnlocked()
+            if (_currentId.value != null && victims.any { it.id == _currentId.value }) newChat()
+            deleteRemote(victims.map { it.id })
         }
     }
 
@@ -657,9 +676,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch { db.conversations().rename(id, title.trim().ifEmpty { "New chat" }); pushChat(id) }
     }
 
-    fun pinConversation(id: String, pinned: Boolean) {
-        viewModelScope.launch { db.conversations().pin(id, pinned); pushChat(id) }
-    }
+    fun pinConversation(id: String, pinned: Boolean) = flag(listOf(id)) { db.conversations().pin(it, pinned) }
 
     private fun deleteAttachmentFiles(m: MessageEntity) {
         for (a in ChatRequest.attachments(m)) if (a.kind == "image") runCatching { java.io.File(a.data).delete() }

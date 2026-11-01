@@ -47,6 +47,7 @@ class ChatSync(private val app: Application, private val db: AppDatabase, privat
     fun toJson(c: ConversationEntity, msgs: List<MessageEntity>): JsonObject = buildJsonObject {
         put("id", c.id); put("title", c.title); put("created", c.createdAt); put("updated", c.updatedAt)
         put("model", c.model); put("pinned", c.pinned); if (c.noTools) put("noTools", true)
+        if (c.favorite) put("favorite", true); if (c.locked) put("locked", true)
         put("messages", buildJsonArray {
             for (m in msgs) add(buildJsonObject {
                 put("id", m.id); put("role", m.role); put("content", m.content)
@@ -102,7 +103,7 @@ class ChatSync(private val app: Application, private val db: AppDatabase, privat
         return f
     }
 
-    fun fromJson(j: JsonObject, keepPinned: Boolean?): Pair<ConversationEntity, List<MessageEntity>>? {
+    fun fromJson(j: JsonObject): Pair<ConversationEntity, List<MessageEntity>>? {
         val id = j.str("id") ?: return null
         val msgs = j["messages"] as? JsonArray ?: return null
         val now = System.currentTimeMillis()
@@ -110,7 +111,9 @@ class ChatSync(private val app: Application, private val db: AppDatabase, privat
         val conv = ConversationEntity(
             id = id, title = j.str("title")?.ifBlank { null } ?: "New chat", model = j.str("model") ?: "",
             createdAt = created, updatedAt = j.long("updated") ?: created,
-            pinned = keepPinned ?: ((j["pinned"] as? JsonPrimitive)?.booleanOrNull ?: false),
+            pinned = (j["pinned"] as? JsonPrimitive)?.booleanOrNull ?: false,
+            favorite = (j["favorite"] as? JsonPrimitive)?.booleanOrNull ?: false,
+            locked = (j["locked"] as? JsonPrimitive)?.booleanOrNull ?: false,
             noTools = (j["noTools"] as? JsonPrimitive)?.booleanOrNull ?: false, synced = true,
         )
         val out = ArrayList<MessageEntity>()
@@ -191,8 +194,9 @@ class ChatSync(private val app: Application, private val db: AppDatabase, privat
             val l = local[id]
             val rUpdated = r.long("updated") ?: 0L
             when {
-                l == null -> fromJson(r, null)?.let { (c, ms) -> replaceLocal(c, ms); pulled++ }
-                rUpdated > l.updatedAt + 500 -> fromJson(r, l.pinned)?.let { (c, ms) -> replaceLocal(c, ms); pulled++ }
+                l == null -> fromJson(r)?.let { (c, ms) -> replaceLocal(c, ms); pulled++ }
+                // the newer copy wins, flags included: a pin, favorite or lock set anywhere bumps the chat's time
+                rUpdated > l.updatedAt + 500 -> fromJson(r)?.let { (c, ms) -> replaceLocal(c, ms); pulled++ }
                 l.updatedAt > rUpdated + 500 -> { pushOne(l); pushed++ }
                 !l.synced -> db.conversations().setSynced(id, true)
             }

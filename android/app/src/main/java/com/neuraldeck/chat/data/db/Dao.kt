@@ -14,7 +14,7 @@ import kotlinx.coroutines.flow.Flow
 
 @Dao
 interface ConversationDao {
-    @Query("SELECT * FROM conversations ORDER BY pinned DESC, updatedAt DESC")
+    @Query("SELECT * FROM conversations ORDER BY favorite DESC, pinned DESC, updatedAt DESC")
     fun observeAll(): Flow<List<ConversationEntity>>
 
     @Query("SELECT * FROM conversations WHERE id = :id")
@@ -28,6 +28,16 @@ interface ConversationDao {
 
     @Query("UPDATE conversations SET pinned = :pinned WHERE id = :id")
     suspend fun pin(id: String, pinned: Boolean)
+
+    @Query("UPDATE conversations SET favorite = :favorite WHERE id = :id")
+    suspend fun setFavorite(id: String, favorite: Boolean)
+
+    @Query("UPDATE conversations SET locked = :locked WHERE id = :id")
+    suspend fun setLocked(id: String, locked: Boolean)
+
+    /** A flag change counts as an edit, so the other side takes it on the next sync. */
+    @Query("UPDATE conversations SET updatedAt = :at WHERE id = :id")
+    suspend fun bump(id: String, at: Long)
 
     @Query("UPDATE conversations SET noTools = :off WHERE id = :id")
     suspend fun setNoTools(id: String, off: Boolean)
@@ -44,8 +54,9 @@ interface ConversationDao {
     @Query("DELETE FROM conversations WHERE id = :id")
     suspend fun delete(id: String)
 
-    @Query("DELETE FROM conversations")
-    suspend fun deleteAll()
+    /** Every chat but the locked ones. */
+    @Query("DELETE FROM conversations WHERE locked = 0")
+    suspend fun deleteUnlocked()
 }
 
 @Dao
@@ -106,7 +117,7 @@ interface MemoryDao {
     suspend fun deleteAll()
 }
 
-@Database(entities = [ConversationEntity::class, MessageEntity::class, MemoryEntity::class], version = 4, exportSchema = true)
+@Database(entities = [ConversationEntity::class, MessageEntity::class, MemoryEntity::class], version = 5, exportSchema = true)
 abstract class AppDatabase : RoomDatabase() {
     abstract fun conversations(): ConversationDao
     abstract fun messages(): MessageDao
@@ -126,6 +137,14 @@ abstract class AppDatabase : RoomDatabase() {
             override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL("ALTER TABLE conversations ADD COLUMN noTools INTEGER NOT NULL DEFAULT 0")
                 db.execSQL("ALTER TABLE conversations ADD COLUMN synced INTEGER NOT NULL DEFAULT 0")
+            }
+        }
+
+        /** v4 → v5: favorite and locked chats. */
+        val MIGRATION_4_5 = object : Migration(4, 5) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE conversations ADD COLUMN favorite INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE conversations ADD COLUMN locked INTEGER NOT NULL DEFAULT 0")
             }
         }
 

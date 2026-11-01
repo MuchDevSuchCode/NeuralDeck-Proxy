@@ -15,6 +15,10 @@ data class ConversationEntity(
     val createdAt: Long,
     val updatedAt: Long,
     val pinned: Boolean = false,
+    /** Listed first, under Favorites, on the phone and in the web chat alike. */
+    val favorite: Boolean = false,
+    /** Cannot be deleted, one by one or with the rest, until unlocked. */
+    val locked: Boolean = false,
     /** Tools are off for this conversation alone (the wrench in the top bar). */
     val noTools: Boolean = false,
     /** True once the conversation has been stored on the deck; its absence there then means it was deleted elsewhere. */

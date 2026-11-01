@@ -1,6 +1,12 @@
 package com.neuraldeck.chat.ui
 
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.material.icons.outlined.Lock
+import androidx.compose.material.icons.outlined.LockOpen
+import androidx.compose.material.icons.outlined.Star
+import androidx.compose.material.icons.outlined.StarBorder
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.ButtonDefaults
 import androidx.activity.compose.BackHandler
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.graphics.Color
@@ -82,7 +88,9 @@ fun ConversationDrawer(
     conversations: List<ConversationEntity>, currentId: String?, connection: Connection,
     onNew: () -> Unit, onOpen: (String) -> Unit, onDelete: (String) -> Unit, onRename: (String, String) -> Unit,
     onPin: (String, Boolean) -> Unit, onShare: (String) -> Unit,
+    onFavorite: (String, Boolean) -> Unit, onLock: (String, Boolean) -> Unit,
     onDeleteMany: (List<String>) -> Unit, onPinMany: (List<String>, Boolean) -> Unit, onDeleteAll: () -> Unit,
+    onFavoriteMany: (List<String>, Boolean) -> Unit, onLockMany: (List<String>, Boolean) -> Unit,
     onRefresh: () -> Unit, onSettings: () -> Unit,
     /** Whether the drawer is on screen: selection mode ends when it closes. */
     open: Boolean = true,
@@ -107,6 +115,8 @@ fun ConversationDrawer(
     LaunchedEffect(open) { if (!open) stopSelecting() }
     BackHandler(enabled = open && selecting) { stopSelecting() }
     val where = if (onDeck) "from this device and your deck account" else "from this device"
+    val lockedCount = conversations.count { it.locked }
+    fun lockedNote(n: Int) = if (n == 0) "" else " $n locked chat${if (n == 1) " stays" else "s stay"}."
     val itemColors = NavigationDrawerItemDefaults.colors(
         selectedContainerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
         unselectedContainerColor = MaterialTheme.colorScheme.surfaceContainerLow,
@@ -130,7 +140,15 @@ fun ConversationDrawer(
                     IconButton(enabled = chosen.isNotEmpty(), onClick = { onPinMany(chosen.map { it.id }, !allPinned) }) {
                         Icon(Icons.Outlined.PushPin, if (allPinned) "Unpin selected" else "Pin selected")
                     }
-                    IconButton(enabled = chosen.isNotEmpty(), onClick = { confirmMany = true }) { Icon(Icons.Outlined.Delete, "Delete selected") }
+                    val allFav = chosen.isNotEmpty() && chosen.all { it.favorite }
+                    IconButton(enabled = chosen.isNotEmpty(), onClick = { onFavoriteMany(chosen.map { it.id }, !allFav) }) {
+                        Icon(if (allFav) Icons.Outlined.Star else Icons.Outlined.StarBorder, if (allFav) "Unfavorite selected" else "Favorite selected")
+                    }
+                    val allLocked = chosen.isNotEmpty() && chosen.all { it.locked }
+                    IconButton(enabled = chosen.isNotEmpty(), onClick = { onLockMany(chosen.map { it.id }, !allLocked) }) {
+                        Icon(if (allLocked) Icons.Outlined.LockOpen else Icons.Outlined.Lock, if (allLocked) "Unlock selected" else "Lock selected")
+                    }
+                    IconButton(enabled = chosen.any { !it.locked }, onClick = { confirmMany = true }) { Icon(Icons.Outlined.Delete, "Delete selected") }
                     IconButton(onClick = { stopSelecting() }) { Icon(Icons.Outlined.Close, "Done") }
                 }
                 Text("Tap chats to select them.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -164,7 +182,7 @@ fun ConversationDrawer(
                             DropdownMenuItem(text = { Text("Select chats") }, leadingIcon = { Icon(Icons.Outlined.Checklist, null) },
                                 enabled = conversations.isNotEmpty(), onClick = { headerMenu = false; selecting = true })
                             DropdownMenuItem(text = { Text("Delete all chats") }, leadingIcon = { Icon(Icons.Outlined.DeleteSweep, null) },
-                                enabled = conversations.isNotEmpty(), onClick = { headerMenu = false; confirmAll = true })
+                                enabled = conversations.size > lockedCount, onClick = { headerMenu = false; confirmAll = true })
                         }
                     }
                 }
@@ -200,22 +218,28 @@ fun ConversationDrawer(
                             )
                         } else {
                             Row(Modifier.padding(NavigationDrawerItemDefaults.ItemPadding), verticalAlignment = Alignment.CenterVertically) {
-                                ChatRow(c.title, pinned = c.pinned, selected = c.id == currentId, modifier = Modifier.weight(1f),
-                                    onClick = { onOpen(c.id) }, onLongClick = { menuFor = c })
+                                ChatRow(c.title, pinned = c.pinned, favorite = c.favorite, locked = c.locked, selected = c.id == currentId,
+                                    modifier = Modifier.weight(1f), onClick = { onOpen(c.id) }, onLongClick = { menuFor = c })
                                 Box {
                                     IconButton(onClick = { menuFor = c }, modifier = Modifier.size(40.dp)) {
                                         Icon(Icons.Outlined.MoreVert, "Chat options", Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
                                     }
                                     DropdownMenu(expanded = menuFor?.id == c.id, onDismissRequest = { menuFor = null }, shape = MaterialTheme.shapes.medium,
                                         containerColor = MaterialTheme.colorScheme.surfaceContainerHigh) {
+                                        DropdownMenuItem(text = { Text(if (c.favorite) "Unfavorite" else "Favorite") },
+                                            leadingIcon = { Icon(if (c.favorite) Icons.Outlined.Star else Icons.Outlined.StarBorder, null) },
+                                            onClick = { menuFor = null; onFavorite(c.id, !c.favorite) })
                                         DropdownMenuItem(text = { Text(if (c.pinned) "Unpin" else "Pin") }, leadingIcon = { Icon(Icons.Outlined.PushPin, null) },
                                             onClick = { menuFor = null; onPin(c.id, !c.pinned) })
+                                        DropdownMenuItem(text = { Text(if (c.locked) "Unlock" else "Lock") },
+                                            leadingIcon = { Icon(if (c.locked) Icons.Outlined.LockOpen else Icons.Outlined.Lock, null) },
+                                            onClick = { menuFor = null; onLock(c.id, !c.locked) })
                                         DropdownMenuItem(text = { Text("Rename") }, leadingIcon = { Icon(Icons.Outlined.Edit, null) },
                                             onClick = { menuFor = null; renaming = c })
                                         DropdownMenuItem(text = { Text("Share as Markdown") }, leadingIcon = { Icon(Icons.Outlined.Share, null) },
                                             onClick = { menuFor = null; onShare(c.id) })
-                                        DropdownMenuItem(text = { Text("Delete") }, leadingIcon = { Icon(Icons.Outlined.Delete, null) },
-                                            onClick = { menuFor = null; deleting = c })
+                                        DropdownMenuItem(text = { Text(if (c.locked) "Delete (locked)" else "Delete") }, leadingIcon = { Icon(Icons.Outlined.Delete, null) },
+                                            enabled = !c.locked, onClick = { menuFor = null; deleting = c })
                                     }
                                 }
                             }
@@ -226,6 +250,16 @@ fun ConversationDrawer(
                     Text(if (query.isBlank()) "No chats yet" else "No matches",
                         style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.padding(28.dp))
+                }
+                if (conversations.isNotEmpty() && !selecting) item(key = "delete-all") {
+                    OutlinedButton(
+                        onClick = { confirmAll = true }, enabled = conversations.size > lockedCount,
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error),
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 28.dp, vertical = 16.dp),
+                    ) {
+                        Icon(Icons.Outlined.DeleteSweep, null, Modifier.size(18.dp)); Spacer(Modifier.width(8.dp))
+                        Text(if (lockedCount == 0) "Delete all chats" else "Delete all but $lockedCount locked")
+                    }
                 }
             }
             Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -269,16 +303,16 @@ fun ConversationDrawer(
         val n = chosen.size
         AlertDialog(
             onDismissRequest = { confirmMany = false }, title = { Text(if (n == 1) "Delete chat?" else "Delete $n chats?") },
-            text = { Text(if (n == 1) "\"${chosen.first().title}\" and its messages will be removed $where." else "These $n chats and their messages will be removed $where.") },
-            confirmButton = { Button(onClick = { onDeleteMany(chosen.map { it.id }); confirmMany = false; stopSelecting() }) { Text("Delete") } },
+            text = { Text((if (n == 1) "\"${chosen.first().title}\" and its messages will be removed $where." else "These $n chats and their messages will be removed $where.") + lockedNote(chosen.count { it.locked })) },
+            confirmButton = { Button(onClick = { onDeleteMany(chosen.filter { !it.locked }.map { it.id }); confirmMany = false; stopSelecting() }) { Text("Delete") } },
             dismissButton = { TextButton(onClick = { confirmMany = false }) { Text("Cancel") } },
         )
     }
     if (confirmAll) {
-        val n = conversations.size
+        val n = conversations.size - lockedCount
         AlertDialog(
             onDismissRequest = { confirmAll = false }, title = { Text("Delete all chats?") },
-            text = { Text("All $n chat${if (n == 1) "" else "s"} and their messages will be removed $where. Memories and settings are kept.") },
+            text = { Text("All $n chat${if (n == 1) "" else "s"} and their messages will be removed $where." + lockedNote(lockedCount) + " Memories and settings are kept.") },
             confirmButton = { Button(onClick = { onDeleteAll(); confirmAll = false; stopSelecting() }) { Text("Delete all") } },
             dismissButton = { TextButton(onClick = { confirmAll = false }) { Text("Cancel") } },
         )
@@ -292,7 +326,7 @@ fun ConversationDrawer(
  */
 @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
-private fun ChatRow(title: String, pinned: Boolean, selected: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit, onLongClick: () -> Unit) {
+private fun ChatRow(title: String, pinned: Boolean, favorite: Boolean, locked: Boolean, selected: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit, onLongClick: () -> Unit) {
     Row(
         modifier.height(56.dp).clip(CircleShape)
             .background(if (selected) MaterialTheme.colorScheme.surfaceContainerHighest else Color.Transparent)
@@ -300,16 +334,16 @@ private fun ChatRow(title: String, pinned: Boolean, selected: Boolean, modifier:
             .padding(start = 16.dp, end = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        if (pinned) {
-            Icon(Icons.Outlined.PushPin, null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
-            Spacer(Modifier.width(12.dp))
-        }
+        if (favorite) { Icon(Icons.Outlined.Star, null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.tertiary); Spacer(Modifier.width(8.dp)) }
+        if (pinned) { Icon(Icons.Outlined.PushPin, null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant); Spacer(Modifier.width(8.dp)) }
         Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyLarge,
-            color = if (selected) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant)
+            color = if (selected) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
+        if (locked) { Spacer(Modifier.width(8.dp)); Icon(Icons.Outlined.Lock, "Locked", Modifier.size(14.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant) }
     }
 }
 
 private fun groupLabel(c: ConversationEntity): String {
+    if (c.favorite) return "Favorites"
     if (c.pinned) return "Pinned"
     // calendar days, not 24-hour spans: a chat from Monday night is "yesterday" on Tuesday and not on Wednesday morning
     val today = java.time.LocalDate.now()

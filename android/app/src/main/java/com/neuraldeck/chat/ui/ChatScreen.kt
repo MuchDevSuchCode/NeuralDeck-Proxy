@@ -163,6 +163,8 @@ fun ChatScreen(vm: ChatViewModel, onOpenSettings: () -> Unit) {
                 onNew = { vm.newChat(); scope.launch { drawerState.close() } },
                 onOpen = { vm.openConversation(it); scope.launch { drawerState.close() } },
                 onDelete = vm::deleteConversation, onRename = vm::renameConversation, onPin = vm::pinConversation,
+                onFavorite = vm::favoriteConversation, onLock = vm::lockConversation,
+                onFavoriteMany = vm::favoriteConversations, onLockMany = vm::lockConversations,
                 onShare = { id ->
                     scope.launch {
                         val md = vm.exportConversation(id)

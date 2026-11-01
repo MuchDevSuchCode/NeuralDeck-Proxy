@@ -92,18 +92,30 @@ def put(account, cid, conv: dict) -> None:
             raise
 
 
+def _locked(path) -> bool:
+    try:
+        c = json.loads(path.read_text(encoding="utf-8"))
+        return isinstance(c, dict) and bool(c.get("locked"))
+    except (OSError, ValueError):
+        return False
+
+
 def delete(account, cid) -> bool:
+    """Removes one chat; a locked one stays and the caller hears why."""
     cid = _check_id(cid)
     with _lock:
+        path = _dir(account) / (cid + ".json")
+        if _locked(path):
+            raise ChatError(409, "this chat is locked; unlock it first")
         try:
-            (_dir(account) / (cid + ".json")).unlink()
+            path.unlink()
             return True
         except FileNotFoundError:
             return False
 
 
 def clear(account) -> int:
-    """Remove every conversation of the account; how many went."""
+    """Remove every conversation of the account but the locked ones; how many went."""
     d = _dir(account)
     n = 0
     with _lock:
@@ -112,6 +124,8 @@ def clear(account) -> int:
         except OSError:
             return 0
         for x in names:
+            if _locked(d / x):
+                continue
             try:
                 (d / x).unlink()
                 n += 1

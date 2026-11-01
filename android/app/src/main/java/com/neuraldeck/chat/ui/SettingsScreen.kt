@@ -506,7 +506,7 @@ private fun DataPage(vm: ChatViewModel, s: Settings) {
         ButtonRow("Reset settings", "Everything returns to its default except the server, your sign-in and About me.", label = "Reset") { confirmReset = true }
     }
     Group("Chats") {
-        ButtonRow("Delete all chats", if (s.deckSyncChats && vm.deckSignedIn) "On this phone and in your deck account." else "On this phone.", label = "Delete", danger = true) { confirmWipe = true }
+        ButtonRow("Delete all chats", (if (s.deckSyncChats && vm.deckSignedIn) "On this phone and in your deck account." else "On this phone.") + " Locked chats stay.", label = "Delete", danger = true) { confirmWipe = true }
     }
     if (confirmReset) AlertDialog(onDismissRequest = { confirmReset = false }, title = { Text("Reset settings?") },
         text = { Text("Everything except the server address, API key, deck sign-in and About me returns to its default.") },
