@@ -269,6 +269,9 @@ def _compute(src: dict = None, make_dirs: bool = True) -> dict:
     BRAVE_API_KEY = str(get("brave_api_key", "") or "").strip()
     SEARXNG_URL = str(get("searxng_url", "") or "").strip()
     GITHUB_TOKEN = str(get("github_token", "") or "").strip()
+    # the coding tools: pip/npm installs in the sandbox, and whether git may push
+    SANDBOX_INSTALLS = _bool("sandbox_installs", True)
+    GIT_PUSH = _bool("git_push", False)
     COMFY_WORKFLOW = str(get("comfy_workflow", "") or "").strip()
     HA_URL = str(get("ha_url", "") or "").strip()
     HA_TOKEN = str(get("ha_token", "") or "").strip()
@@ -441,6 +444,8 @@ def _compute(src: dict = None, make_dirs: bool = True) -> dict:
         'BRAVE_API_KEY': BRAVE_API_KEY,
         'SEARXNG_URL': SEARXNG_URL,
         'GITHUB_TOKEN': GITHUB_TOKEN,
+        'SANDBOX_INSTALLS': SANDBOX_INSTALLS,
+        'GIT_PUSH': GIT_PUSH,
         'COMFY_WORKFLOW': COMFY_WORKFLOW,
         'HA_URL': HA_URL,
         'HA_TOKEN': HA_TOKEN,

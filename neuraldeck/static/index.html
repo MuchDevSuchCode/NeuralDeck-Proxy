@@ -4649,11 +4649,15 @@ function chatLaterText(m){
   return (i<0?[m]:ms.slice(i)).map(x=>x.role==="assistant"?(x.content||""):"").join("\n");
 }
 // what a media tool made shows under its row — unless the reply itself shows it
-const CHAT_FILE_TOOLS=new Set(["create_document","create_spreadsheet","write_file"]);
+const CHAT_FILE_TOOLS=new Set(["create_document","create_spreadsheet","write_file","workspace_export","git"]);
 function chatToolMediaHTML(t,content=""){
-  if(t.status!=="done"||!(t.name==="generate_image"||t.name==="speak"||CHAT_FILE_TOOLS.has(t.name)))return "";
+  if(t.status!=="done"||!(t.name==="generate_image"||t.name==="speak"||t.name==="browse"||CHAT_FILE_TOOLS.has(t.name)))return "";
   let r; try{ r=JSON.parse(t.result||""); }catch(e){ return ""; }
-  const u=r&&typeof r.url==="string"&&/^\/api\/generated\/[\w.-]+$/.test(r.url)?r.url:null; if(!u)return "";
+  const ok=v=>typeof v==="string"&&/^\/api\/generated\/[\w.-]+$/.test(v);
+  if(t.name==="browse"){ const su=r&&ok(r.screenshot_url)?r.screenshot_url:null; if(!su||content.includes(su))return "";
+    return `<div class="tool-media"><a href="${escA(su)}" target="_blank" rel="noopener"><img class="md-img" src="${escA(su)}" alt="page screenshot" loading="lazy"></a>
+      <div class="sub">${escH((r.title||"").slice(0,80))}${r.title?" · ":""}<a href="${escA(String(r.url||""))}" target="_blank" rel="noopener">${escH(String(r.url||"").slice(0,90))}</a></div></div>`; }
+  const u=r&&ok(r.url)?r.url:null; if(!u)return "";
   if(content.includes(u))return "";
   if(CHAT_FILE_TOOLS.has(t.name)) return `<div class="tool-media">${mdFileChip(u,r.filename||"")}<span class="sub"> ${r.bytes?escH(fmtBytes(r.bytes)):""}</span></div>`;
   if(t.name==="speak") return `<div class="tool-media"><audio class="md-audio" controls preload="none" src="${escA(u)}"></audio></div>`;
@@ -5085,7 +5089,11 @@ function chatHelpRender(){
     (options: <b>--size</b> 1024x768, <b>--seed</b> 7, <b>--neg</b> text). To restyle a picture, attach it and ask
     ("make this a cartoon"), or attach it with <b>/image cartoon version, bold outlines</b>; <b>--from last</b> reuses
     the latest image in the chat and <b>--strength</b> 0.3–0.9 sets how far to depart from it.
-    Ask for "a PDF", "a Word document", "a spreadsheet" or "a CSV file" and the model writes it and hands back a download chip.</p>`;
+    Ask for "a PDF", "a Word document", "a spreadsheet" or "a CSV file" and the model writes it and hands back a download chip.
+    For code, the model has a <b>workspace</b>: projects that persist between chats, where it writes, edits and runs files
+    (Python, Node, bash), installs packages, lints, formats and runs tests, clones a git repository and makes patches or commits,
+    keeps a SQLite scratch database, and can open pages in a headless browser and show a screenshot. Say "start a project called…"
+    or "clone owner/repo" to begin; "export the project" hands back a zip.</p>`;
   const st=(ok,offered,needs,noAccess)=>!offered?`<span class="help-st need">${noAccess?"NO ACCESS":"NOT SET UP"}</span><span class="help-needs">needs ${escH(needs)}</span>`
     :ok?'<span class="help-st ok">READY</span>':'<span class="help-st off">UNTICKED</span>';
   const deckOn=new Set(chatDeckTools.map(d=>d.function.name));

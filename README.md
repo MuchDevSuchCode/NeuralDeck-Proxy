@@ -594,7 +594,21 @@ reachable, or beyond the account's access is simply not offered.
 | `calculate` | arithmetic and math functions, exactly | nothing |
 | `unit_convert` | length, mass, temperature, volume, area, speed, time, data, energy, power, pressure | nothing |
 | `currency` | exchange rates (ECB via frankfurter.app) | nothing |
-| `run_python` | Python 3.12 with numpy, pandas, sympy and matplotlib in a throwaway container: no network, 2 CPUs, 1 GB, a timeout | Docker; the image builds itself on first use |
+| `run_python` | Python 3.12 with numpy, pandas, sympy, matplotlib and the account's installed packages in a throwaway container: no network, 2 CPUs, 1 GB, a timeout | Docker; the image builds itself on first use |
+| `workspace_list`, `workspace_read`, `workspace_write`, `workspace_edit`, `workspace_delete`, `workspace_grep` | the account's code projects: folders that persist between chats, with files to read, write, edit by exact replacement, delete and search | nothing |
+| `workspace_run` | a shell command in a project inside the sandbox (bash, Python, Node 24, git, ruff, black, prettier, shellcheck, sqlite3; no network; 2 GB; a timeout up to 10 min) | Docker |
+| `workspace_export` | the project as a zip to download | nothing |
+| `install_packages` | pip (wheels only, into the account's package folder) or npm (into a project, scripts disabled); the one sandbox step with network | Docker; Sandbox Package Installs on |
+| `git` | clone, init, status, diff, log, add, commit, branch, checkout, fetch, pull, remote, a downloadable patch; push when allowed | Docker; push needs the GitHub token and Allow Git Push |
+| `diff_text`, `apply_patch` | a unified diff of two texts or files; apply one to a project (checked first) | nothing / Docker |
+| `lint_code`, `format_code` | ruff and shellcheck, a JavaScript syntax check, prettier; ruff or black and prettier formatting, inline or in place | Docker |
+| `run_tests` | pytest or npm test (or a given command) with a pass/fail summary | Docker |
+| `test_regex` | matches, groups, spans, a replacement and a split for a pattern against sample text | nothing |
+| `package_info` | a package's latest version, date, summary, license, links and dependencies from PyPI, npm, crates.io or the Go module proxy | nothing |
+| `python_help` | pydoc of a module, class or function available in the sandbox | Docker |
+| `json_yaml` | validate (with line and column), format, minify, YAML both ways, an outline, JMESPath queries, JSON Schema validation | nothing |
+| `run_sql`, `sql_import` | SQL on a per-account SQLite scratch database that persists; CSV import with inferred types | nothing |
+| `browse` | a page in headless Chromium: text, links, form fields and a screenshot shown in the chat; steps to click, fill, press, select, scroll and run JavaScript | Docker; the browser image (about 2 GB) builds itself on first use |
 | `read_github` | a repo's tree, a file, the README, an issue or a PR with comments | nothing (a token raises the rate limit) |
 | `search_chats` | the account's own saved conversations | nothing |
 | `list_documents`, `search_documents`, `read_document` | files in the account's document folder and a shared one: text, markdown, code, CSV, JSON, PDF | files in `documents/<account>/` or `documents/_shared/` in the data directory |
@@ -654,6 +668,34 @@ picture or an audio clip is served as an attachment, and an HTML or SVG
 file never renders on the dashboard's origin, so a file the model wrote
 cannot script the page. Files are limited to 8 MB and a workbook to
 200,000 cells.
+
+**Coding.** The model has a workspace: under `workspace/<account>/` in
+the data directory, each project is a folder that persists between chats
+and that no other account sees. "Start a project called shop and write a
+Flask app" makes the folder and the files; "clone owner/repo" brings in a
+repository; the model then reads, edits (by exact replacement, like a
+careful editor), greps and runs. Everything that executes runs in the
+sandbox image, built from `neuraldeck/sandbox/Dockerfile`: Python 3.12
+with numpy, pandas, sympy, matplotlib and pytest, Node 24, git, ruff,
+black, prettier, shellcheck and sqlite3. The project is mounted at `/work`,
+the account's pip packages at `/pkgs`, and the container has no network,
+two CPUs, 2 GB, a read-only root and a timeout. Containers run as the
+deck's own user, so the files they leave behind are ordinary files of
+yours. `install_packages` is the one step with network access: pip installs
+wheels only (no setup.py runs) and npm installs with `--ignore-scripts`.
+Git clones over https (owner/name means GitHub); commits are made as the
+account; `push` is refused until an admin turns on **Allow Git Push** under
+**Settings → Chat Tools**, and then uses the GitHub token there for
+github.com. "Make a patch" hands back a `.patch` file, "export the project"
+a zip. The scratch database lives in `workspace/<account>/.sql/`, one
+SQLite file per database name, with `ATTACH` and the file functions
+disabled. The browser runs in Playwright's image with a network, since
+pages must load, and every request the page makes is checked against
+private, loopback and link-local addresses, the same rule as `fetch_url`;
+the screenshot shows under the tool row like a generated image. Each tool
+is one line in the model's context, so with the whole pack on a model sees
+about fifty tools; untick what you do not use under **Chat Settings →
+Tools** if a smaller model gets confused.
 
 ## Image generation
 
@@ -1059,6 +1101,8 @@ Launch-time defaults; a request can always override them.
 | `searxng_url` | — | at once | A SearXNG instance with the json format enabled |
 | `github_token` | — | at once | Optional; raises `read_github`'s rate limit from 60 to 5,000 an hour |
 | `comfy_workflow` | — | at once | A ComfyUI API-format workflow with `{prompt}` etc.; enables `generate_image` |
+| `sandbox_installs` | `true` | at once | Whether the chat may pip/npm-install into the sandbox (`install_packages`) |
+| `git_push` | `false` | at once | Whether the chat's `git` tool may push, with the GitHub token for github.com |
 
 ### Image generation
 
@@ -1290,6 +1334,7 @@ neuraldeck/
 ├── chats/<account>/       ← each account's saved chats, one JSON file per chat; mode 0600
 ├── documents/<account>/   ← files the chat's document tools can read (and documents/_shared/)
 ├── generated/<account>/   ← images, clips and files the chat's tools made
+├── workspace/<account>/   ← code projects (one folder each), .pkgs/ (pip installs), .sql/ (scratch databases)
 ├── tasks/<account>.json   ← scheduled prompts
 ├── bench.jsonl            ← benchmark history (newest 5,000 runs)
 ├── last-model.txt         ← the last model launched

@@ -913,8 +913,78 @@ reachable, or beyond the account's access is simply not offered.</p>
 </tr>
 <tr>
 <td data-label="Tool"><span class="cell"><code>run_python</code></span></td>
-<td data-label="Does"><span class="cell">Python 3.12 with numpy, pandas, sympy and matplotlib in a throwaway container: no network, 2 CPUs, 1 GB, a timeout</span></td>
+<td data-label="Does"><span class="cell">Python 3.12 with numpy, pandas, sympy, matplotlib and the account's installed packages in a throwaway container: no network, 2 CPUs, 1 GB, a timeout</span></td>
 <td data-label="Needs"><span class="cell">Docker; the image builds itself on first use</span></td>
+</tr>
+<tr>
+<td data-label="Tool"><span class="cell"><code>workspace_list</code>, <code>workspace_read</code>, <code>workspace_write</code>, <code>workspace_edit</code>, <code>workspace_delete</code>, <code>workspace_grep</code></span></td>
+<td data-label="Does"><span class="cell">the account's code projects: folders that persist between chats, with files to read, write, edit by exact replacement, delete and search</span></td>
+<td data-label="Needs"><span class="cell">nothing</span></td>
+</tr>
+<tr>
+<td data-label="Tool"><span class="cell"><code>workspace_run</code></span></td>
+<td data-label="Does"><span class="cell">a shell command in a project inside the sandbox (bash, Python, Node 24, git, ruff, black, prettier, shellcheck, sqlite3; no network; 2 GB; a timeout up to 10 min)</span></td>
+<td data-label="Needs"><span class="cell">Docker</span></td>
+</tr>
+<tr>
+<td data-label="Tool"><span class="cell"><code>workspace_export</code></span></td>
+<td data-label="Does"><span class="cell">the project as a zip to download</span></td>
+<td data-label="Needs"><span class="cell">nothing</span></td>
+</tr>
+<tr>
+<td data-label="Tool"><span class="cell"><code>install_packages</code></span></td>
+<td data-label="Does"><span class="cell">pip (wheels only, into the account's package folder) or npm (into a project, scripts disabled); the one sandbox step with network</span></td>
+<td data-label="Needs"><span class="cell">Docker; Sandbox Package Installs on</span></td>
+</tr>
+<tr>
+<td data-label="Tool"><span class="cell"><code>git</code></span></td>
+<td data-label="Does"><span class="cell">clone, init, status, diff, log, add, commit, branch, checkout, fetch, pull, remote, a downloadable patch; push when allowed</span></td>
+<td data-label="Needs"><span class="cell">Docker; push needs the GitHub token and Allow Git Push</span></td>
+</tr>
+<tr>
+<td data-label="Tool"><span class="cell"><code>diff_text</code>, <code>apply_patch</code></span></td>
+<td data-label="Does"><span class="cell">a unified diff of two texts or files; apply one to a project (checked first)</span></td>
+<td data-label="Needs"><span class="cell">nothing / Docker</span></td>
+</tr>
+<tr>
+<td data-label="Tool"><span class="cell"><code>lint_code</code>, <code>format_code</code></span></td>
+<td data-label="Does"><span class="cell">ruff and shellcheck, a JavaScript syntax check, prettier; ruff or black and prettier formatting, inline or in place</span></td>
+<td data-label="Needs"><span class="cell">Docker</span></td>
+</tr>
+<tr>
+<td data-label="Tool"><span class="cell"><code>run_tests</code></span></td>
+<td data-label="Does"><span class="cell">pytest or npm test (or a given command) with a pass/fail summary</span></td>
+<td data-label="Needs"><span class="cell">Docker</span></td>
+</tr>
+<tr>
+<td data-label="Tool"><span class="cell"><code>test_regex</code></span></td>
+<td data-label="Does"><span class="cell">matches, groups, spans, a replacement and a split for a pattern against sample text</span></td>
+<td data-label="Needs"><span class="cell">nothing</span></td>
+</tr>
+<tr>
+<td data-label="Tool"><span class="cell"><code>package_info</code></span></td>
+<td data-label="Does"><span class="cell">a package's latest version, date, summary, license, links and dependencies from PyPI, npm, crates.io or the Go module proxy</span></td>
+<td data-label="Needs"><span class="cell">nothing</span></td>
+</tr>
+<tr>
+<td data-label="Tool"><span class="cell"><code>python_help</code></span></td>
+<td data-label="Does"><span class="cell">pydoc of a module, class or function available in the sandbox</span></td>
+<td data-label="Needs"><span class="cell">Docker</span></td>
+</tr>
+<tr>
+<td data-label="Tool"><span class="cell"><code>json_yaml</code></span></td>
+<td data-label="Does"><span class="cell">validate (with line and column), format, minify, YAML both ways, an outline, JMESPath queries, JSON Schema validation</span></td>
+<td data-label="Needs"><span class="cell">nothing</span></td>
+</tr>
+<tr>
+<td data-label="Tool"><span class="cell"><code>run_sql</code>, <code>sql_import</code></span></td>
+<td data-label="Does"><span class="cell">SQL on a per-account SQLite scratch database that persists; CSV import with inferred types</span></td>
+<td data-label="Needs"><span class="cell">nothing</span></td>
+</tr>
+<tr>
+<td data-label="Tool"><span class="cell"><code>browse</code></span></td>
+<td data-label="Does"><span class="cell">a page in headless Chromium: text, links, form fields and a screenshot shown in the chat; steps to click, fill, press, select, scroll and run JavaScript</span></td>
+<td data-label="Needs"><span class="cell">Docker; the browser image (about 2 GB) builds itself on first use</span></td>
 </tr>
 <tr>
 <td data-label="Tool"><span class="cell"><code>read_github</code></span></td>
@@ -1029,6 +1099,33 @@ picture or an audio clip is served as an attachment, and an HTML or SVG
 file never renders on the dashboard's origin, so a file the model wrote
 cannot script the page. Files are limited to 8 MB and a workbook to
 200,000 cells.</p>
+<p><strong>Coding.</strong> The model has a workspace: under <code>workspace/&lt;account&gt;/</code> in
+the data directory, each project is a folder that persists between chats
+and that no other account sees. &quot;Start a project called shop and write a
+Flask app&quot; makes the folder and the files; &quot;clone owner/repo&quot; brings in a
+repository; the model then reads, edits (by exact replacement, like a
+careful editor), greps and runs. Everything that executes runs in the
+sandbox image, built from <code>neuraldeck/sandbox/Dockerfile</code>: Python 3.12
+with numpy, pandas, sympy, matplotlib and pytest, Node 24, git, ruff,
+black, prettier, shellcheck and sqlite3. The project is mounted at <code>/work</code>,
+the account's pip packages at <code>/pkgs</code>, and the container has no network,
+two CPUs, 2 GB, a read-only root and a timeout. Containers run as the
+deck's own user, so the files they leave behind are ordinary files of
+yours. <code>install_packages</code> is the one step with network access: pip installs
+wheels only (no setup.py runs) and npm installs with <code>--ignore-scripts</code>.
+Git clones over https (owner/name means GitHub); commits are made as the
+account; <code>push</code> is refused until an admin turns on <strong>Allow Git Push</strong> under
+<strong>Settings → Chat Tools</strong>, and then uses the GitHub token there for
+github.com. &quot;Make a patch&quot; hands back a <code>.patch</code> file, &quot;export the project&quot;
+a zip. The scratch database lives in <code>workspace/&lt;account&gt;/.sql/</code>, one
+SQLite file per database name, with <code>ATTACH</code> and the file functions
+disabled. The browser runs in Playwright's image with a network, since
+pages must load, and every request the page makes is checked against
+private, loopback and link-local addresses, the same rule as <code>fetch_url</code>;
+the screenshot shows under the tool row like a generated image. Each tool
+is one line in the model's context, so with the whole pack on a model sees
+about fifty tools; untick what you do not use under <strong>Chat Settings →
+Tools</strong> if a smaller model gets confused.</p>
 <h2 id="image-generation"><a class="hash" href="#image-generation" aria-label="Link to this section">#</a>Image generation</h2>
 <p>NeuralDeck generates images the way the hosted assistants do: a prompt
 in, a picture out, no node graph. The engine is
@@ -1604,6 +1701,18 @@ restart button.</li>
 <td data-label="Applies"><span class="cell">at once</span></td>
 <td data-label="Meaning"><span class="cell">A ComfyUI API-format workflow with <code>{prompt}</code> etc.; enables <code>generate_image</code></span></td>
 </tr>
+<tr>
+<td data-label="Key"><span class="cell"><code>sandbox_installs</code></span></td>
+<td data-label="Default"><span class="cell"><code>true</code></span></td>
+<td data-label="Applies"><span class="cell">at once</span></td>
+<td data-label="Meaning"><span class="cell">Whether the chat may pip/npm-install into the sandbox (<code>install_packages</code>)</span></td>
+</tr>
+<tr>
+<td data-label="Key"><span class="cell"><code>git_push</code></span></td>
+<td data-label="Default"><span class="cell"><code>false</code></span></td>
+<td data-label="Applies"><span class="cell">at once</span></td>
+<td data-label="Meaning"><span class="cell">Whether the chat's <code>git</code> tool may push, with the GitHub token for github.com</span></td>
+</tr>
 </tbody>
 </table></div>
 <h3 id="image-generation-1"><a class="hash" href="#image-generation-1" aria-label="Link to this section">#</a>Image generation</h3>
@@ -2111,6 +2220,7 @@ Windows, or wherever <code>NEURALDECK_HOME</code> points. The Settings tab and
 ├── chats/&lt;account&gt;/       ← each account's saved chats, one JSON file per chat; mode 0600
 ├── documents/&lt;account&gt;/   ← files the chat's document tools can read (and documents/_shared/)
 ├── generated/&lt;account&gt;/   ← images, clips and files the chat's tools made
+├── workspace/&lt;account&gt;/   ← code projects (one folder each), .pkgs/ (pip installs), .sql/ (scratch databases)
 ├── tasks/&lt;account&gt;.json   ← scheduled prompts
 ├── bench.jsonl            ← benchmark history (newest 5,000 runs)
 ├── last-model.txt         ← the last model launched

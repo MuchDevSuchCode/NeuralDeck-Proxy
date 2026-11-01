@@ -15,6 +15,12 @@ user can untick any one of them in Chat Settings like any other tool.
   unit_convert      length, mass, temperature, volume, speed, data, …
   currency          exchange rates (frankfurter.app, no key)
   run_python        Python in a throwaway Docker container, no network
+  workspace_*, git, install_packages, lint_code, format_code, run_tests,
+  diff_text, apply_patch, test_regex, package_info, python_help,
+  json_yaml, run_sql, sql_import, browse
+                    the coding tools (coding.py): a project folder per account
+                    with git, sandboxed runs, a SQLite scratch database and a
+                    headless browser
   read_github       a repo's tree, a file, an issue or a pull request
   search_chats      the account's own saved conversations
   list_documents, search_documents, read_document
@@ -148,10 +154,11 @@ DEFINITIONS += [
          "to_currency": {"type": "string", "description": "ISO code, e.g. EUR"}},
         required=["amount", "from_currency", "to_currency"]),
     _fn("run_python",
-        "Run Python 3.12 code in a throwaway container with numpy, pandas, sympy and matplotlib, "
-        "no network and no access to the machine. stdout and stderr come back. Print what you "
-        "want to see.",
-        {"code": {"type": "string"},
+        "Run Python 3.12 code in a throwaway container with numpy, pandas, sympy, matplotlib and the "
+        "account's installed packages (install_packages), no network and no access to the machine. "
+        "stdout and stderr come back. Print what you want to see. Give project to run inside a "
+        "workspace project (its files at /work, the working directory).",
+        {"code": {"type": "string"}, "project": {"type": "string"},
          "timeout_s": {"type": "integer", "description": "Seconds allowed, up to 120 (default 30)."}},
         required=["code"]),
     _fn("read_github",
@@ -819,62 +826,6 @@ def currency(args: dict) -> dict:
         raise ToolError(f"no rate for {b}")
     return {"amount": amt, "from": a, "to": b, "result": res,
             "rate": round(res / amt, 6) if amt else None, "date": d.get("date")}
-
-
-# ── run_python ──────────────────────────────────────────────────────────────
-
-SANDBOX_IMAGE = "neuraldeck-sandbox"
-_build_lock = threading.Lock()
-
-
-def _docker() -> str:
-    d = shutil.which("docker")
-    if not d:
-        raise ToolError("Docker is not installed on the deck; run_python needs it")
-    return d
-
-
-def _sandbox_ready(build: bool) -> bool:
-    docker = _docker()
-    if subprocess.run([docker, "image", "inspect", SANDBOX_IMAGE], capture_output=True).returncode == 0:
-        return True
-    if not build:
-        return False
-    with _build_lock:
-        if subprocess.run([docker, "image", "inspect", SANDBOX_IMAGE], capture_output=True).returncode == 0:
-            return True
-        ctx = Path(__file__).parent / "sandbox"
-        r = subprocess.run([docker, "build", "-q", "-t", SANDBOX_IMAGE, str(ctx)],
-                           capture_output=True, text=True, timeout=900)
-        if r.returncode != 0:
-            raise ToolError("could not build the sandbox image: " + (r.stderr or r.stdout)[-400:])
-    return True
-
-
-def run_python(args: dict) -> dict:
-    code = args.get("code")
-    if not isinstance(code, str) or not code.strip():
-        raise ToolError("code is required")
-    limit = int(_num(args.get("timeout_s"), "timeout_s", 1, 120, 30))
-    _sandbox_ready(build=True)
-    name = "nd-sbx-" + secrets.token_hex(4)
-    cmd = [_docker(), "run", "--rm", "-i", "--name", name, "--network", "none",
-           "--cpus", "2", "--memory", "1g", "--memory-swap", "1g", "--pids-limit", "256",
-           "--read-only", "--tmpfs", "/tmp:rw,size=256m,uid=65534",
-           "--security-opt", "no-new-privileges", "--cap-drop", "ALL",
-           "-u", "65534", SANDBOX_IMAGE, "python", "-I", "-"]
-    t0 = time.time()
-    try:
-        r = subprocess.run(cmd, input=code, capture_output=True, text=True, timeout=limit + 5)
-    except subprocess.TimeoutExpired as e:
-        subprocess.run([_docker(), "kill", name], capture_output=True)
-        out = (e.stdout or b"")
-        return {"timed_out": True, "seconds": limit,
-                "stdout": (out.decode() if isinstance(out, bytes) else out)[-6000:],
-                "stderr": f"killed after {limit} s"}
-    cut = lambda t: (t[-12000:] if len(t) > 12000 else t)
-    return {"exit_code": r.returncode, "seconds": round(time.time() - t0, 2),
-            "stdout": cut(r.stdout), "stderr": cut(r.stderr)}
 
 
 # ── read_github ─────────────────────────────────────────────────────────────
@@ -1655,7 +1606,7 @@ def send_email(args: dict) -> dict:
 
 RUN = {"get_datetime": get_datetime, "get_weather": get_weather, "web_search": web_search,
        "news": news, "fetch_url": fetch_url, "wikipedia": wikipedia, "calculate": calculate,
-       "unit_convert": unit_convert, "currency": currency, "run_python": run_python,
+       "unit_convert": unit_convert, "currency": currency,
        "read_github": read_github, "search_chats": search_chats, "list_documents": list_documents,
        "search_documents": search_documents, "read_document": read_document,
        "deck_status": deck_status, "list_models": list_models, "launch_model": launch_model,
@@ -1667,16 +1618,42 @@ RUN = {"get_datetime": get_datetime, "get_weather": get_weather, "web_search": w
 PER_USER = {"search_chats", "list_documents", "search_documents", "read_document",
             "create_document", "create_spreadsheet", "write_file",
             "generate_image", "speak", "schedule_task", "list_tasks", "cancel_task"}
+_merged = False
+
+
+def _merge() -> None:
+    """Fold the coding tools (coding.py) in on first use. coding imports the
+    helpers above, so it cannot be imported while this module loads."""
+    global _merged, NAMES, ACCESS
+    if _merged:
+        return
+    _merged = True
+    from . import coding
+    have = {d["function"]["name"] for d in DEFINITIONS}
+    DEFINITIONS.extend(d for d in coding.DEFINITIONS if d["function"]["name"] not in have)
+    NAMES = [d["function"]["name"] for d in DEFINITIONS]
+    ACCESS = {d["function"]["name"]: d.get("_access") for d in DEFINITIONS}
+    RUN.update(coding.RUN)
+    PER_USER.update(coding.PER_USER)
+    NEEDS.update(coding.NEEDS)
+
+
+def _CODING_NAMES() -> set:
+    from . import coding
+    return set(coding.RUN)
 
 
 def _offered(name: str, user) -> bool:
     """Whether a tool makes sense to offer right now: configured, reachable,
     and allowed for this account. A tool that always fails wastes a turn."""
+    _merge()
     try:
         if name in ("web_search", "news"):
             _provider()
-        elif name == "run_python":
-            return shutil.which("docker") is not None
+        elif name in _CODING_NAMES():
+            from . import coding
+            if not coding.offered(name):
+                return False
         elif name == "create_document":
             import markdown  # noqa: F401  (pdf and docx report their own missing package when asked for)
         elif name == "create_spreadsheet":
@@ -1710,7 +1687,6 @@ def _offered(name: str, user) -> bool:
 NEEDS = {
     "web_search": "a search provider: a Brave API key or a SearXNG URL under Settings → Chat Tools",
     "news": "the same search provider as web_search",
-    "run_python": "Docker on the deck (the sandbox image builds itself on first use)",
     "deck_status": "the Dashboard view", "list_models": "the Dashboard view",
     "launch_model": "the Dashboard view", "stop_model": "the Dashboard view",
     "benchmark": "the Benchmarks view",
@@ -1726,6 +1702,7 @@ NEEDS = {
 
 def catalog(user=None) -> list:
     """Every built-in tool, offered or not, with why not: the help panel."""
+    _merge()
     out = []
     for d in DEFINITIONS:
         name = d["function"]["name"]
@@ -1739,12 +1716,14 @@ def catalog(user=None) -> list:
 
 def definitions(user=None) -> list:
     """What the chat offers the model for this account."""
+    _merge()
     return [{k: v for k, v in d.items() if k != "_access"}
             for d in DEFINITIONS if _offered(d["function"]["name"], user)]
 
 
 def run(name: str, args, user=None) -> str:
     """Run one tool; the text the model gets back (JSON or an error line)."""
+    _merge()
     fn = RUN.get(name)
     if fn is None:
         raise ToolError(f"no built-in tool called {name}")

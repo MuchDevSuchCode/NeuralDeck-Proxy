@@ -144,6 +144,14 @@ SCHEMA = [
        "Optional. read_github works without one at 60 requests an hour; a "
        "fine-grained token with public-repo read raises that to 5,000.",
        placeholder="github_pat_…"),
+    _f("sandbox_installs", "Sandbox Package Installs", "bool", "Chat Tools",
+       "Lets the chat's install_packages tool pip- or npm-install into the "
+       "sandbox (wheels only, scripts disabled; the one sandbox step with "
+       "network access). Off: the tool is not offered."),
+    _f("git_push", "Allow Git Push", "bool", "Chat Tools",
+       "Lets the chat's git tool push to remotes, using the GitHub token "
+       "above for github.com. Off by default: a model can clone, commit and "
+       "make patches, but nothing leaves the deck."),
     _f("comfy_workflow", "ComfyUI Workflow File", "file", "Chat Tools",
        "A workflow exported from ComfyUI in API format, with {prompt}, "
        "{negative}, {seed}, {width} and {height} where those go. Enables "
@@ -300,6 +308,7 @@ ATTR = {
     "tools_enabled": "TOOLS_ENABLED", "search_provider": "SEARCH_PROVIDER",
     "brave_api_key": "BRAVE_API_KEY", "searxng_url": "SEARXNG_URL",
     "github_token": "GITHUB_TOKEN", "comfy_workflow": "COMFY_WORKFLOW",
+    "sandbox_installs": "SANDBOX_INSTALLS", "git_push": "GIT_PUSH",
     "ha_url": "HA_URL", "ha_token": "HA_TOKEN", "smtp_host": "SMTP_HOST",
     "smtp_port": "SMTP_PORT", "smtp_user": "SMTP_USER", "smtp_password": "SMTP_PASSWORD",
     "smtp_from": "SMTP_FROM",
