@@ -22,8 +22,14 @@ _SIZES = {0: 1, 1: 1, 2: 2, 3: 2, 4: 4, 5: 4, 6: 4, 7: 1, 10: 8, 11: 8, 12: 8}
 _cache: dict = {}  # path -> (mtime, {"mtp": bool, "thinking": bool})
 
 
+MAX_STR = 64 * 1024 * 1024      # no header string is this long; a corrupt length must not ask for gigabytes
+_SIGNED = {1, 3, 5, 11}         # int8, int16, int32, int64
+
+
 def _read_str(f) -> bytes:
     (n,) = struct.unpack("<Q", f.read(8))
+    if n > MAX_STR:
+        raise ValueError("GGUF string length out of range")
     return f.read(n)
 
 
@@ -48,7 +54,7 @@ def _scan(path: str) -> dict:
                 val = f.read(_SIZES[vtype])
                 if key.endswith(b"nextn_predict_layers") \
                         or key.endswith(b"mtp_predict_layers"):
-                    out["mtp"] = int.from_bytes(val, "little") > 0
+                    out["mtp"] = int.from_bytes(val, "little", signed=vtype in _SIGNED) > 0
             elif vtype == 9:                        # array
                 atype, n = struct.unpack("<IQ", f.read(12))
                 if atype == 8:

@@ -39,8 +39,9 @@ NAME_RE = re.compile(r"^[a-z0-9][a-z0-9._-]{0,31}$")
 MIN_PASSWORD = 8
 SESSION_TTL = 30 * 86400        # a month, sliding
 _lock = threading.Lock()
-_fails: dict = {}               # name -> [timestamps of recent failures]
+_fails: dict = {}               # (name, client address) -> [timestamps of recent failures]
 LOCK_FAILS, LOCK_WINDOW = 10, 600
+NAME_FAILS = 100                # across every client: a brake on guessing, not a lock one client can set
 
 
 class UserError(ValueError):
@@ -254,21 +255,27 @@ def _verify(u: dict, password: str) -> bool:
     return hmac.compare_digest(_hash(password or "", salt), u.get("hash", ""))
 
 
-def authenticate(name, password):
-    """The user, or None. Ten failures in ten minutes lock the name for a
-    while (a 429 the caller reports)."""
+def authenticate(name, password, client: str = ""):
+    """The user, or None. Ten failures in ten minutes from one client lock
+    the name for that client (a 429 the caller reports); a hundred from
+    anywhere lock it for everyone, so nobody can shut an account out of its
+    own deck with a handful of bad passwords."""
     name = (name or "").strip().lower()
     now = time.time()
-    recent = [t for t in _fails.get(name, []) if now - t < LOCK_WINDOW]
-    if len(recent) >= LOCK_FAILS:
-        raise UserError(429, "too many failed sign-ins; try again in a few minutes")
+    key = (name, client or "")
     with _lock:
+        for k in [k for k, v in _fails.items() if not v or now - v[-1] >= LOCK_WINDOW]:
+            _fails.pop(k, None)
+        recent = [t for t in _fails.get(key, []) if now - t < LOCK_WINDOW]
+        by_name = sum(len(v) for k, v in _fails.items() if k[0] == name)
+        if len(recent) >= LOCK_FAILS or by_name >= NAME_FAILS:
+            raise UserError(429, "too many failed sign-ins; try again in a few minutes")
         users = _read(FILE)
         u = next((x for x in users if x.get("name") == name), None)
         if u is None or not _verify(u, password):
-            _fails[name] = recent + [now]
+            _fails[key] = recent + [now]
             return None
-        _fails.pop(name, None)
+        _fails.pop(key, None)
         u["last_login"] = int(now)
         try:
             _write(FILE, users)

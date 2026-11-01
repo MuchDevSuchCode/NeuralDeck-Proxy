@@ -306,8 +306,20 @@ ACCESS = {d["function"]["name"]: d.get("_access") for d in DEFINITIONS}
 
 # ── helpers ─────────────────────────────────────────────────────────────────
 
+def _redirect_guard(r) -> None:
+    """Every hop of a redirect gets the same address check as the first
+    request: a public page may not bounce a fetch to this machine or the LAN."""
+    if r.has_redirect_location:
+        try:
+            target = str(r.url.join(r.headers.get("location", "")))
+        except Exception:
+            raise ToolError("the page redirected to an address that could not be read")
+        _check_public(target)
+
+
 def _client():
-    return httpx.Client(timeout=TIMEOUT, follow_redirects=True, headers={"User-Agent": UA})
+    return httpx.Client(timeout=TIMEOUT, follow_redirects=True, headers={"User-Agent": UA},
+                        event_hooks={"response": [_redirect_guard]})
 
 
 def _num(v, name, lo, hi, default):
@@ -1275,6 +1287,18 @@ def _image_size(data: bytes):
 MAX_SOURCE_IMAGE = 24 * 1024 * 1024
 
 
+def _fill_template(text: str, fill: dict) -> str:
+    """A ComfyUI workflow's placeholders filled in. A placeholder that is a
+    whole JSON value becomes a number or a string; one inside a longer
+    string gets the value escaped as JSON would, so quotes, backslashes and
+    newlines in a prompt cannot break the document."""
+    for k, v in fill.items():
+        whole = json.dumps(int(v)) if k in ("{seed}", "{width}", "{height}") else json.dumps(v)
+        text = text.replace(f'"{k}"', whole)
+        text = text.replace(k, json.dumps(str(v))[1:-1])
+    return text
+
+
 def _source_image(args: dict, user) -> tuple:
     """The picture an image job starts from, as (data URL, (w, h) or None),
     or (None, None) when the request is for a fresh image. It is either an
@@ -1411,11 +1435,7 @@ def generate_image(args: dict, user=None) -> dict:
             "{seed}": str(int(_num(args.get("seed"), "seed", 0, 2 ** 53, secrets.randbelow(2 ** 32)))),
             "{width}": str(int(_num(args.get("width"), "width", 64, 4096, 1024))),
             "{height}": str(int(_num(args.get("height"), "height", 64, 4096, 1024)))}
-    text = json.dumps(wf)
-    for k, v in fill.items():
-        text = text.replace(f'"{k}"', json.dumps(int(v)) if k in ("{seed}", "{width}", "{height}") else json.dumps(v))
-        text = text.replace(k, v.replace('"', '\\"'))
-    wf = json.loads(text)
+    wf = json.loads(_fill_template(json.dumps(wf), fill))
     base = getattr(config, "COMFY_URL", "http://127.0.0.1:8188").rstrip("/")
     cid = secrets.token_hex(8)
     with httpx.Client(timeout=httpx.Timeout(30.0, connect=5.0)) as c:

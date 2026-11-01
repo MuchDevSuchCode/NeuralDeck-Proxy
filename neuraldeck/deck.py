@@ -29,16 +29,19 @@ every other service in this stack.
 """
 
 import asyncio
+import ipaddress
 import json
 import os
 import re
 import shutil
+import socket
 import sys
 import time
 from collections import deque
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Optional
+from urllib.parse import urlsplit
 
 import httpx
 import psutil
@@ -378,7 +381,8 @@ async def login(request: Request, body: dict):
     if not config.DECK_AUTH:
         return {"name": "", "role": "admin", "must_change": False, "auth": False}
     try:
-        me = await asyncio.to_thread(users.authenticate, body.get("name"), body.get("password"))
+        me = await asyncio.to_thread(users.authenticate, body.get("name"), body.get("password"),
+                                     request.client.host if request.client else "")
     except users.UserError as e:
         raise HTTPException(e.status, str(e))
     if me is None:
@@ -693,9 +697,7 @@ async def restart():
         os.execv(sys.executable, argv)
 
     asyncio.create_task(go())
-    return JSONResponse({"restarting": True, "old_port": _serving["port"],
-                         "port": config.DECK_PORT,
-                         "url": f"http://HOST:{config.DECK_PORT}/"})
+    return JSONResponse({"restarting": True, "old_port": _serving["port"], "port": config.DECK_PORT})
 
 
 def _restart_argv() -> list:
@@ -1215,7 +1217,8 @@ async def proxy_passthrough(path: str, request: Request):
 # (the header forces a CORS preflight, which the deck does not answer).
 _MCP_FWD = ("content-type", "accept", "authorization", "mcp-session-id",
             "mcp-protocol-version", "last-event-id")
-_mcp_allowed: set = set()
+_mcp_allowed: dict = {}          # account -> the MCP server URLs its chat registered
+_own_addrs: tuple = (0.0, frozenset())
 
 
 def _mcp_guard(request: Request) -> None:
@@ -1223,30 +1226,77 @@ def _mcp_guard(request: Request) -> None:
         raise HTTPException(403, "missing X-NeuralDeck header")
 
 
+def _mcp_key(request: Request) -> str:
+    return _user(request).get("name") or chats.LOCAL
+
+
+def _machine_addrs() -> frozenset:
+    """This machine's own addresses, refreshed once a minute."""
+    global _own_addrs
+    if time.time() - _own_addrs[0] > 60:
+        found = set()
+        try:
+            for addrs in psutil.net_if_addrs().values():
+                for a in addrs:
+                    if a.family in (socket.AF_INET, socket.AF_INET6):
+                        found.add(a.address.split("%")[0])
+        except Exception:
+            pass
+        _own_addrs = (time.time(), frozenset(found))
+    return _own_addrs[1]
+
+
+def _mcp_url_ok(u: str, admin: bool) -> bool:
+    """Whether the relay may talk to this MCP server. A host elsewhere on the
+    LAN is fine; the deck's own machine, loopback, link-local and the cloud
+    metadata names are not, unless an admin asks, since an admin already
+    holds everything the relay could reach."""
+    try:
+        p = urlsplit(u)
+    except ValueError:
+        return False
+    host = (p.hostname or "").lower()
+    if p.scheme not in ("http", "https") or not host:
+        return False
+    if host in ("metadata.google.internal",) or host.endswith(".internal") or host.startswith("169.254."):
+        return False
+    if admin:
+        return True
+    if host in ("localhost",) or host.endswith(".localhost"):
+        return False
+    try:
+        infos = socket.getaddrinfo(host, p.port or (443 if p.scheme == "https" else 80),
+                                   proto=socket.IPPROTO_TCP)
+    except socket.gaierror:
+        return False
+    mine = _machine_addrs()
+    for info in infos:
+        a = ipaddress.ip_address(info[4][0])
+        if (a.is_loopback or a.is_link_local or a.is_unspecified or a.is_multicast or a.is_reserved
+                or str(a) in mine):
+            return False
+    return True
+
+
 @app.post("/api/mcp/servers")
 async def mcp_register(body: dict, request: Request):
-    """The chat's current MCP server URLs; the relay serves only these."""
+    """The chat's current MCP server URLs; the relay serves only these,
+    and only for the account that registered them."""
     _mcp_guard(request)
     urls = body.get("urls")
     if not isinstance(urls, list) or len(urls) > 64:
         raise HTTPException(400, "urls must be a list")
-    ok = []
-    for u in urls:
-        if not isinstance(u, str) or not re.match(r"https?://[^\s/]+", u):
-            continue
-        host = re.sub(r"^https?://(?:[^@/]*@)?", "", u).split("/")[0].split(":")[0].lower()
-        if host.startswith("169.254.") or host in ("metadata.google.internal",):
-            continue                              # cloud metadata endpoints
-        ok.append(u)
-    _mcp_allowed.clear()
-    _mcp_allowed.update(ok)
-    return JSONResponse({"registered": len(ok)})
+    admin = _user(request).get("role") == "admin"
+    ok = [u for u in urls if isinstance(u, str) and re.match(r"https?://[^\s/]+", u)
+          and await asyncio.to_thread(_mcp_url_ok, u, admin)]
+    _mcp_allowed[_mcp_key(request)] = set(ok)
+    return JSONResponse({"registered": len(ok), "refused": len(urls) - len(ok)})
 
 
 @app.api_route("/api/mcp", methods=["GET", "POST", "DELETE"])
 async def mcp_relay(url: str, request: Request):
     _mcp_guard(request)
-    if url not in _mcp_allowed:
+    if url not in _mcp_allowed.get(_mcp_key(request), ()):
         raise HTTPException(403, "that URL is not a registered MCP server")
     hdrs = {k: v for k, v in request.headers.items() if k in _MCP_FWD}
     hdrs.update({k[8:]: v for k, v in request.headers.items() if k.startswith("x-mcp-h-")})

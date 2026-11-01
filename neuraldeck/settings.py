@@ -100,7 +100,7 @@ SCHEMA = [
     _f("threads", "CPU Threads", "int", "Launch Defaults",
        "0 uses the physical core count.", min_=0, max_=512),
     _f("extra_llama_args", "Extra llama-server args", "strlist",
-       "Launch defaults",
+       "Launch Defaults",
        "Appended to every launch, one argument per entry."),
 
     # ── vLLM ──────────────────────────────────────────────────────────────

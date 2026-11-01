@@ -185,7 +185,7 @@ async def _run(account: str, t: dict) -> tuple:
                 except ValueError:
                     args = {}
                 try:
-                    out = await asyncio.to_thread(tools.run, name, args, user)
+                    out = await asyncio.to_thread(tools.run, name, _resolve_image(conv, name, args), user)
                     status = "done"
                 except tools.ToolError as e:
                     out, status = str(e), "error"
@@ -198,6 +198,26 @@ async def _run(account: str, t: dict) -> tuple:
     conv["updated"] = int(time.time() * 1000)
     await asyncio.to_thread(chats.put, account, cid, conv)
     return final, conv
+
+
+def _resolve_image(conv: dict, name: str, args: dict) -> dict:
+    """The browser rewrites generate_image's source_image words ("last",
+    "generated") to the picture they mean; here nobody is in front of the
+    page, so the task's own conversation answers instead."""
+    src = args.get("source_image") if isinstance(args, dict) and name == "generate_image" else None
+    if not isinstance(src, str) or src.strip().lower() not in ("last", "generated", "latest", "previous"):
+        return args
+    found = None
+    for m in conv.get("messages") or []:
+        for t in m.get("toolCalls") or []:
+            if t.get("name") == "generate_image" and t.get("status") == "done":
+                try:
+                    u = json.loads(t.get("result") or "").get("url")
+                except (ValueError, AttributeError):
+                    u = None
+                if isinstance(u, str) and u.startswith("/api/generated/"):
+                    found = u
+    return {**args, "source_image": found} if found else args
 
 
 async def _tick():

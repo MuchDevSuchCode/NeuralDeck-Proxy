@@ -4573,11 +4573,13 @@ const chatDB={mem:new Map(),
     catch(e){ toast("couldn't save this chat: "+e.message,"err"); } },
   async del(id){ this.mem.delete(id); try{ await api("/api/chats/"+encodeURIComponent(id),"DELETE",undefined,{quiet:true}); }catch(e){} },
 };
-// Chats used to live in this browser (IndexedDB). The first account to open
-// the chat tab here takes them over, and the browser copy is cleared so no
-// later account on this browser sees them.
+// Chats used to live in this browser (IndexedDB). With sign-in off the deck
+// takes them over; with it on, only an admin does (a shared browser's old
+// chats must not land in whichever account signs in first), and the
+// browser copy is cleared once moved.
 async function chatMigrateLocal(){
   if(!("indexedDB" in window))return;
+  if(ME.auth&&ME.role!=="admin")return;
   let db;
   try{ db=await new Promise((ok,no)=>{ const r=indexedDB.open("neuraldeck-chat",1);
     r.onupgradeneeded=()=>r.result.createObjectStore("convs",{keyPath:"id"});
@@ -4824,9 +4826,11 @@ function mdMath(tex,display){
   if(window.katex) try{ return katex.renderToString(tex,{displayMode:display,throwOnError:false}); }catch(e){}
   if(!katexState){
     katexState="loading";
-    const css=document.createElement("link"); css.rel="stylesheet";
+    const css=document.createElement("link"); css.rel="stylesheet"; css.crossOrigin="anonymous";
+    css.integrity="sha384-nB0miv6/jRmo5UMMR1wu3Gz6NLsoTkbqJghGIsx//Rlm+ZU03BU6SQNC66uf4l5+";
     css.href="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.11/katex.min.css"; document.head.appendChild(css);
-    const js=document.createElement("script");
+    const js=document.createElement("script"); js.crossOrigin="anonymous";
+    js.integrity="sha384-7zkQWkzuo3B5mTepMUcHkMB5jZaolc2xDwL6VFqjFALcbeS9Ggm/Yr2r3Dy4lfFg";
     js.src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.11/katex.min.js";
     js.onload=()=>{ katexState="ready"; if(curView==="chat"&&!chatAbort) chatRenderLog(); };
     js.onerror=()=>{ katexState="failed"; };
@@ -4848,8 +4852,13 @@ function mdInline(s){
     .replace(/!\[([^\]\n]*)\]\(\s*(\/api\/generated\/[\w.-]+)\s*\)/g,(_,t,u)=>stash(`<img class="md-img" src="${escA(u)}" alt="${escA(t)}" loading="lazy">`))
     .replace(/\[([^\]\n]+)\]\(\s*(\/api\/generated\/[\w.-]+\.(?:mp3|wav|ogg))\s*\)/g,(_,t,u)=>stash(`<audio class="md-audio" controls preload="none" src="${escA(u)}"></audio>`))
     .replace(/\[([^\]\n]+)\]\(\s*(\/api\/generated\/[\w.-]+)\s*\)/g,(_,t,u)=>stash(mdFileChip(u,t)))
-    .replace(/!?\[([^\]\n]+)\]\(\s*((?:https?:\/\/|mailto:)[^\s)"<>]+)(?: +"[^"]*")? *\)/g,(_,t,u)=>link(u,mdEmph(escH(t))))
-    .replace(/(^|[\s(])(https?:\/\/[^\s<>"]*[^\s<>".,;:!?)\]'*_])/g,(_,p,u)=>p+link(u,escH(u)));
+    .replace(/!?\[([^\]\n]+)\]\(\s*((?:https?:\/\/|mailto:)(?:[^\s()"<>]|\([^\s()"<>]*\))+)(?: +"[^"]*")? *\)/g,(_,t,u)=>link(u,mdEmph(escH(t))))
+    // a bare URL runs to the next space; trailing punctuation stays outside it, and so does a
+    // closing bracket with no opening one, so a Wikipedia title like Python_(language) keeps its ")"
+    .replace(/(^|[\s(])(https?:\/\/[^\s<>"]+)/g,(_,p,u)=>{ let tail="";
+      for(;;){ const m=u.match(/[.,;:!?'*_\]]$/); if(m){ tail=m[0]+tail; u=u.slice(0,-1); continue; }
+        if(u.endsWith(")")&&u.split("(").length<u.split(")").length){ tail=")"+tail; u=u.slice(0,-1); continue; } break; }
+      return p+link(u,escH(u))+tail; });
   return mdEmph(escH(s)).replace(/\u0000(\d+)\u0000/g,(_,i)=>keep[+i]);
 }
 // a file a deck tool made: a chip that downloads it, with its real name
@@ -5794,6 +5803,7 @@ let pdfjsP=null;
 function loadPdfjs(){
   return pdfjsP||(pdfjsP=new Promise((ok,no)=>{
     const s=document.createElement("script"), base="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/";
+    s.crossOrigin="anonymous"; s.integrity="sha384-/1qUCSGwTur9vjf/z9lmu/eCUYbpOTgSjmpbMQZ1/CtX2v/WcAIKqRv+U1DUCG6e";
     s.src=base+"pdf.min.js";
     s.onload=()=>{ window.pdfjsLib.GlobalWorkerOptions.workerSrc=base+"pdf.worker.min.js"; ok(window.pdfjsLib); };
     s.onerror=()=>{ pdfjsP=null; no(new Error("couldn't load the PDF reader (pdf.js) from cdnjs")); };

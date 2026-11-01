@@ -214,7 +214,7 @@ def _walk(project: Path, limit: int = 2000):
         for f in sorted(files):
             p = Path(root) / f
             try:
-                out.append((str(p.relative_to(project)), p.stat().st_size))
+                out.append((p.relative_to(project).as_posix(), p.stat().st_size))
             except OSError:
                 continue
             if len(out) >= limit:
@@ -236,10 +236,15 @@ def workspace_list(args: dict, user=None) -> dict:
                 "writing to a project that does not exist creates it"}
     project = _project_dir(user, args, create=False)
     base = _inside(project, args.get("path") or "", must_exist=True)
-    files, cut = _walk(base if base.is_dir() else base.parent)
-    rel = str(base.relative_to(project)) if base != project else ""
-    if rel:
-        files = [(p, s) for p, s in files if p.startswith(rel + "/") or p == rel]
+    top = base if base.is_dir() else base.parent
+    files, cut = _walk(top)
+    # the walk names files against the folder it started in; the listing names them against the project
+    pre = top.relative_to(project).as_posix() if top != project else ""
+    if pre:
+        files = [(pre + "/" + p, s) for p, s in files]
+    rel = base.relative_to(project).as_posix() if base != project else ""
+    if not base.is_dir():
+        files = [(p, s) for p, s in files if p == rel]
     skipped = sorted(d for d in SKIP_DIRS if (project / d).is_dir())
     return {"project": project.name, "path": rel or ".", "files": [{"path": p, "bytes": s} for p, s in files],
             "truncated": cut, "git": (project / ".git").is_dir(),
@@ -270,7 +275,7 @@ def workspace_read(args: dict, user=None) -> dict:
     cut = len(body) > MAX_READ
     if cut:
         body = body[:MAX_READ]
-    return {"project": project.name, "path": str(p.relative_to(project)), "total_lines": len(lines),
+    return {"project": project.name, "path": p.relative_to(project).as_posix(), "total_lines": len(lines),
             "start_line": start, "end_line": end, "truncated": cut, "content": body}
 
 
@@ -292,7 +297,7 @@ def workspace_write(args: dict, user=None) -> dict:
     existed = p.exists()
     p.parent.mkdir(parents=True, exist_ok=True)
     p.write_text(content, encoding="utf-8")
-    return {"project": project.name, "path": str(p.relative_to(project)), "bytes": len(content.encode("utf-8")),
+    return {"project": project.name, "path": p.relative_to(project).as_posix(), "bytes": len(content.encode("utf-8")),
             "lines": content.count("\n") + (1 if content and not content.endswith("\n") else 0),
             "created": not existed}
 
@@ -313,7 +318,7 @@ def workspace_edit(args: dict, user=None) -> dict:
         raise ToolError(f"old occurs {n} times; include more context so it is unique, or set all=true")
     text = text.replace(old, new) if args.get("all") else text.replace(old, new, 1)
     p.write_text(text, encoding="utf-8")
-    return {"project": project.name, "path": str(p.relative_to(project)), "replacements": n if args.get("all") else 1}
+    return {"project": project.name, "path": p.relative_to(project).as_posix(), "replacements": n if args.get("all") else 1}
 
 
 def workspace_delete(args: dict, user=None) -> dict:
@@ -470,15 +475,29 @@ def _git_env(user, net: bool) -> dict:
     acct = _account(user)
     env = {"GIT_AUTHOR_NAME": acct, "GIT_COMMITTER_NAME": acct,
            "GIT_AUTHOR_EMAIL": f"{acct}@neuraldeck.local", "GIT_COMMITTER_EMAIL": f"{acct}@neuraldeck.local",
-           "GIT_TERMINAL_PROMPT": "0", "GIT_CONFIG_COUNT": "2",
-           "GIT_CONFIG_KEY_0": "safe.directory", "GIT_CONFIG_VALUE_0": "*",
-           "GIT_CONFIG_KEY_1": "init.defaultBranch", "GIT_CONFIG_VALUE_1": "main"}
+           "GIT_TERMINAL_PROMPT": "0"}
+    # the remote was checked to be a public address; git must not be talked into following a redirect elsewhere
+    conf = [("safe.directory", "*"), ("init.defaultBranch", "main"), ("http.followRedirects", "false")]
     tok = (getattr(config, "GITHUB_TOKEN", "") or "").strip()
     if net and tok:
-        env.update({"GIT_CONFIG_COUNT": "3", "GIT_CONFIG_KEY_2": "credential.https://github.com.helper",
-                    "GIT_CONFIG_VALUE_2": "!f() { echo username=x-access-token; echo \"password=$ND_GIT_TOKEN\"; }; f",
-                    "ND_GIT_TOKEN": tok})
+        conf.append(("credential.https://github.com.helper",
+                     "!f() { echo username=x-access-token; echo \"password=$ND_GIT_TOKEN\"; }; f"))
+        env["ND_GIT_TOKEN"] = tok
+    env["GIT_CONFIG_COUNT"] = str(len(conf))
+    for i, (k, v) in enumerate(conf):
+        env[f"GIT_CONFIG_KEY_{i}"], env[f"GIT_CONFIG_VALUE_{i}"] = k, v
     return env
+
+
+def _origin_checked(user, project: Path) -> str:
+    """The project's origin URL, checked again right before a network step:
+    code in the workspace can rewrite .git/config, and the check at clone or
+    remote time must not be the last one."""
+    r = _git(user, project, ["remote", "get-url", "origin"])
+    url = (r.get("stdout") or "").strip()
+    if r.get("exit_code") != 0 or not url:
+        raise ToolError("the project has no origin remote; set one with action remote")
+    return _remote_url(url)
 
 
 def _git(user, project: Path, argv: list, net: bool = False, timeout: int = 60, stdin: str = None) -> dict:
@@ -595,6 +614,7 @@ def git(args: dict, user=None) -> dict:
         st = _git(user, project, ["status", "--short", "--branch"])
         return {"project": project.name, "status": st["stdout"]}
     if action in ("fetch", "pull"):
+        _origin_checked(user, project)
         argv = [action, "--quiet"] + (["--rebase"] if action == "pull" and args.get("rebase") else [])
         r = _git_ok(_git(user, project, argv, net=True, timeout=300), action)
         head = _git(user, project, ["log", "-1", "--format=%h %s"])
@@ -603,6 +623,7 @@ def git(args: dict, user=None) -> dict:
     if action == "push":
         if not getattr(config, "GIT_PUSH", False):
             raise ToolError("pushing is turned off; an admin can allow it under Settings → Chat Tools → Allow Git Push")
+        _origin_checked(user, project)
         argv = ["push", "--porcelain"]
         if args.get("set_upstream") or args.get("branch"):
             argv += ["-u", "origin", str(args.get("branch") or "HEAD")]
@@ -716,8 +737,8 @@ def _code_target(args: dict, user) -> tuple:
     project = _project_dir(user, args, create=False)
     p = _inside(project, args["path"], must_exist=True)
     if p.is_dir():
-        return project, str(p.relative_to(project)), None, ""
-    return project, str(p.relative_to(project)), None, p.suffix.lower()
+        return project, p.relative_to(project).as_posix(), None, ""
+    return project, p.relative_to(project).as_posix(), None, p.suffix.lower()
 
 
 def lint_code(args: dict, user=None) -> dict:
