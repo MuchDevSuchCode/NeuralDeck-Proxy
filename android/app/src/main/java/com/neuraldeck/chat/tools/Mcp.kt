@@ -1,6 +1,7 @@
 package com.neuraldeck.chat.tools
 
 import com.neuraldeck.chat.data.McpServer
+import kotlinx.coroutines.Job
 import com.neuraldeck.chat.data.ToolPolicy
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -135,7 +136,10 @@ class McpManager {
         val body = buildJsonObject { put("jsonrpc", "2.0"); put("id", id); put("method", method); put("params", params) }
         val rb = Request.Builder().url(s.url).post(body.toString().toRequestBody(JSON_MEDIA))
         headers(s, sid).forEach { (k, v) -> rb.header(k, v) }
-        client.newCall(rb.build()).execute().use { r ->
+        val call = client.newCall(rb.build())
+        // a blocking read never notices the timeout cancelling this coroutine; cancelling the call frees the thread
+        val onCancel = coroutineContext[Job]?.invokeOnCompletion { if (it != null) call.cancel() }
+        try { call.execute().use { r ->
             if (r.code == 404 && sid != null && method != "initialize") throw SessionExpired()
             if (!r.isSuccessful) throw IOException("MCP server answered HTTP ${r.code}: ${r.body?.string()?.take(200)}")
             val newSid = r.header("Mcp-Session-Id") ?: sid
@@ -162,7 +166,7 @@ class McpManager {
             (msg["error"] as? JsonObject)?.let { e -> throw IOException(e["message"]?.jsonPrimitive?.contentOrNull ?: "MCP error ${e["code"]}") }
             val result = msg["result"]
             ((result as? JsonObject) ?: buildJsonObject {}) to newSid
-        }
+        } } finally { onCancel?.dispose() }
     }
 
     companion object { private val JSON_MEDIA = "application/json".toMediaType() }

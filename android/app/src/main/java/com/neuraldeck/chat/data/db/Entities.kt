@@ -48,7 +48,7 @@ data class MessageStats(
         entity = ConversationEntity::class, parentColumns = ["id"], childColumns = ["conversationId"],
         onDelete = ForeignKey.CASCADE,
     )],
-    indices = [Index("conversationId")],
+    indices = [Index("conversationId"), Index(value = ["conversationId", "position"])],
 )
 data class MessageEntity(
     @PrimaryKey val id: String,

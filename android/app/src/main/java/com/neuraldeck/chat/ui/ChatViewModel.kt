@@ -487,7 +487,8 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             // reconnect whenever the server address changes
             settings.collect { s ->
-                if (s.baseUrl != lastBase) { lastBase = s.baseUrl; refreshModels() }
+                val bk = s.baseUrl + "|" + s.apiKey + "|" + s.serverTools
+                if (bk != lastBase) { lastBase = bk; refreshModels() }
                 val dk = s.deckBase + "|" + s.deckSession
                 if (dk != lastDeck) { lastDeck = dk; deckRefresh() }
                 if (s.mcpServers != lastMcp) { lastMcp = s.mcpServers; launch { tools.connectMcp(s) } }
@@ -594,14 +595,26 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
     fun newChat() {
         _currentId.value = null
         _pickedModel.value = ""
-        _pending.value = emptyList()
+        discardPending()
         _pendingNoTools.value = false
     }
 
     fun openConversation(id: String) {
         _currentId.value = id
         _pickedModel.value = ""
+        discardPending()
+    }
+
+    /** Drops staged attachments, and the copies of pictures the composer imported for them. */
+    private fun discardPending() {
+        for (a in _pending.value) if (a.kind == "image") runCatching { java.io.File(a.data).delete() }
         _pending.value = emptyList()
+    }
+
+    /** Removes the messages from `position` on, and the picture files they carried. */
+    private suspend fun dropFrom(cid: String, position: Int) {
+        db.messages().listFrom(cid, position).forEach(::deleteAttachmentFiles)
+        db.messages().deleteFrom(cid, position)
     }
 
     fun deleteConversation(id: String) {
@@ -784,7 +797,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
         if (_streaming.value != null) return
         val model = selectedModel.value ?: return
         viewModelScope.launch {
-            db.messages().deleteFrom(message.conversationId, message.position)
+            dropFrom(message.conversationId, message.position)
             generate(message.conversationId, model, message.position)
         }
     }
@@ -794,7 +807,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
         if (_streaming.value != null) return
         val model = selectedModel.value ?: return
         viewModelScope.launch {
-            db.messages().deleteFrom(message.conversationId, message.position + 1)
+            dropFrom(message.conversationId, message.position + 1)
             db.messages().update(message.copy(content = newText.trim()))
             if (message.position == 0 && settings.value.titleUseFirstLine) {
                 db.conversations().rename(message.conversationId, ChatRequest.firstLineTitle(newText, true))
@@ -808,7 +821,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
         if (_streaming.value != null) return
         val model = selectedModel.value ?: return
         viewModelScope.launch {
-            db.messages().deleteFrom(message.conversationId, message.position + 1)
+            dropFrom(message.conversationId, message.position + 1)
             generate(message.conversationId, model, message.position, continueFrom = message)
         }
     }
@@ -899,7 +912,9 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
 
         fun publish(force: Boolean = false) {
             val now2 = System.currentTimeMillis()
-            if (!force && now2 - lastPub < 40) return
+            // every publish re-lays the whole reply's Markdown; a long one gets fewer, so streaming stays smooth
+            val gap = when { content.length > 6000 -> 150; content.length > 2000 -> 80; else -> 40 }
+            if (!force && now2 - lastPub < gap) return
             lastPub = now2
             val calls = liveCalls()
             val status = if (calls.isNotEmpty()) "Calling " + calls.joinToString(", ") { it.name } + "…" else null
@@ -1073,7 +1088,8 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
             .replace("{{USER}}", user.take(2000)).replace("{{ASSISTANT}}", reply.take(2000))
         val title = runCatching { api.complete(s.baseUrl, s.apiKey, ChatRequest.titleBody(model, prompt)) }.getOrNull()
             ?.let { ChatRequest.splitThink(it).first }?.trim()?.trim('"', '\'', '*', '#')?.lines()?.firstOrNull()?.trim()
-        if (!title.isNullOrBlank() && _currentId.value != null) { db.conversations().rename(cid, title.take(80)); pushChat(cid) }
+        // the chat may have been deleted while the title was on its way; a new chat opened meanwhile is no reason to drop it
+        if (!title.isNullOrBlank() && db.conversations().get(cid) != null) { db.conversations().rename(cid, title.take(80)); pushChat(cid) }
     }
 
     suspend fun exportConversation(cid: String): String = withContext(Dispatchers.IO) {

@@ -1,6 +1,8 @@
 package com.neuraldeck.chat.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -64,7 +66,11 @@ fun ModelPickerBar(
         Modifier.clip(CircleShape).clickable { open = true }.padding(start = 12.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text("Model", style = MaterialTheme.typography.titleMedium)
+        Text(
+            selected?.let { shortModelName(it.displayName) } ?: if (models.isEmpty()) "Lumen" else "Pick a model",
+            style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.widthIn(max = 200.dp),
+        )
         Icon(Icons.Outlined.ExpandMore, null, Modifier.size(22.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
     }
     if (open) ModalBottomSheet(
@@ -98,7 +104,7 @@ fun ModelPickerBar(
                 color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 24.dp, vertical = 12.dp))
             if (selected?.caps?.reasoning == true) {
                 Text("Reasoning effort", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(start = 24.dp, end = 24.dp, top = 20.dp, bottom = 4.dp))
-                Row(Modifier.padding(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     for (e in Effort.entries) {
                         val on = settings.reasoningEffort == e
                         FilterChip(
@@ -118,6 +124,24 @@ fun ModelPickerBar(
             }
         }
     }
+}
+
+private val QUANT = Regex("""(?i)[-_. ]*(?:i?q\d(?:_[a-z0-9]+)*|f16|bf16|f32|fp16|fp8|int[48]|awq|gptq|mlx|gguf)$""")
+private val FILLER = Regex("""(?i)(?<=^|[-_ ])(?:instruct|chat|it|gguf|hf|v\d+(?:\.\d+)*)(?=$|[-_ ])""")
+
+/**
+ * A model name as the top bar can carry it: no quantization tag, file
+ * extension or filler word, dashes as spaces, and cut at a word when it
+ * still runs long. "Qwen3-8B-Instruct-Q4_K_M.gguf" reads "Qwen3 8B".
+ */
+fun shortModelName(name: String, max: Int = 22): String {
+    var s = name.substringAfterLast('/').removeSuffix(".gguf")
+    repeat(3) { s = s.replace(QUANT, "") }   // a name can stack tags: "-Q4_K_M-GGUF"
+    s = s.replace(FILLER, " ").replace(Regex("[-_]+"), " ").replace(Regex("\\s+"), " ").trim()
+    if (s.isEmpty()) return name
+    if (s.length <= max) return s
+    val cut = s.lastIndexOf(' ', max - 1).takeIf { it >= max / 2 } ?: (max - 1)
+    return s.substring(0, cut).trimEnd() + "…"
 }
 
 @Composable

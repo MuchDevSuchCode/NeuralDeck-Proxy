@@ -46,6 +46,21 @@ object Images {
             val nh = (bmp.height * scale).toInt().coerceAtLeast(1)
             bmp = Bitmap.createScaledBitmap(bmp, nw, nh, true)
         }
+        // a phone camera stores the sensor's landscape pixels with an orientation tag; re-encoding drops the tag, so turn the pixels
+        val orientation = ctx.contentResolver.openInputStream(uri)?.use { s ->
+            runCatching { android.media.ExifInterface(s).getAttributeInt(android.media.ExifInterface.TAG_ORIENTATION, 1) }.getOrDefault(1)
+        } ?: 1
+        val m = android.graphics.Matrix()
+        when (orientation) {
+            android.media.ExifInterface.ORIENTATION_ROTATE_90 -> m.postRotate(90f)
+            android.media.ExifInterface.ORIENTATION_ROTATE_180 -> m.postRotate(180f)
+            android.media.ExifInterface.ORIENTATION_ROTATE_270 -> m.postRotate(270f)
+            android.media.ExifInterface.ORIENTATION_FLIP_HORIZONTAL -> m.postScale(-1f, 1f)
+            android.media.ExifInterface.ORIENTATION_FLIP_VERTICAL -> m.postScale(1f, -1f)
+            android.media.ExifInterface.ORIENTATION_TRANSPOSE -> { m.postRotate(90f); m.postScale(-1f, 1f) }
+            android.media.ExifInterface.ORIENTATION_TRANSVERSE -> { m.postRotate(270f); m.postScale(-1f, 1f) }
+        }
+        if (!m.isIdentity) bmp = Bitmap.createBitmap(bmp, 0, 0, bmp.width, bmp.height, m, true)
         val out = File(dir(ctx), "${UUID.randomUUID()}.jpg")
         FileOutputStream(out).use { bmp.compress(Bitmap.CompressFormat.JPEG, 90, it) }
         return out

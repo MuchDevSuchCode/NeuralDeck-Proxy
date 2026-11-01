@@ -68,6 +68,9 @@ interface MessageDao {
     @Delete
     suspend fun delete(m: MessageEntity)
 
+    @Query("SELECT * FROM messages WHERE conversationId = :cid AND position >= :fromPosition")
+    suspend fun listFrom(cid: String, fromPosition: Int): List<MessageEntity>
+
     @Query("DELETE FROM messages WHERE conversationId = :cid AND position >= :fromPosition")
     suspend fun deleteFrom(cid: String, fromPosition: Int)
 
@@ -80,8 +83,8 @@ interface MessageDao {
     @Query("SELECT MAX(position) FROM messages WHERE conversationId = :cid")
     suspend fun maxPosition(cid: String): Int?
 
-    /** Full-text-ish search across every conversation, newest first; for the search_conversations tool. */
-    @Query("SELECT * FROM messages WHERE content LIKE '%' || :needle || '%' ORDER BY createdAt DESC LIMIT :limit")
+    /** Full-text-ish search across every conversation, newest first; for the search_conversations tool. `needle` is LIKE-escaped with a backslash. */
+    @Query("SELECT * FROM messages WHERE content LIKE '%' || :needle || '%' ESCAPE '\\' ORDER BY createdAt DESC LIMIT :limit")
     suspend fun search(needle: String, limit: Int): List<MessageEntity>
 }
 
@@ -103,7 +106,7 @@ interface MemoryDao {
     suspend fun deleteAll()
 }
 
-@Database(entities = [ConversationEntity::class, MessageEntity::class, MemoryEntity::class], version = 3, exportSchema = true)
+@Database(entities = [ConversationEntity::class, MessageEntity::class, MemoryEntity::class], version = 4, exportSchema = true)
 abstract class AppDatabase : RoomDatabase() {
     abstract fun conversations(): ConversationDao
     abstract fun messages(): MessageDao
@@ -123,6 +126,13 @@ abstract class AppDatabase : RoomDatabase() {
             override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL("ALTER TABLE conversations ADD COLUMN noTools INTEGER NOT NULL DEFAULT 0")
                 db.execSQL("ALTER TABLE conversations ADD COLUMN synced INTEGER NOT NULL DEFAULT 0")
+            }
+        }
+
+        /** v3 → v4: every message query orders or cuts by position within a conversation. */
+        val MIGRATION_3_4 = object : Migration(3, 4) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_messages_conversationId_position ON messages (conversationId, position)")
             }
         }
     }

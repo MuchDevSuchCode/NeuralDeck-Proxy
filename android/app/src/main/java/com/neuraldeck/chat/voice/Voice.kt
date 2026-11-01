@@ -80,6 +80,11 @@ class Voice(private val app: Application, private val scope: CoroutineScope) {
 
     val recognitionAvailable: Boolean get() = SpeechRecognizer.isRecognitionAvailable(app)
 
+    init {
+        // clips a killed process left behind
+        scope.launch(Dispatchers.IO) { app.cacheDir.listFiles { f -> f.name.startsWith("tts-") }?.forEach { it.delete() } }
+    }
+
     // ── listening ─────────────────────────────────────────────────────────
 
     private var recognizer: SpeechRecognizer? = null
@@ -172,7 +177,7 @@ class Voice(private val app: Application, private val scope: CoroutineScope) {
             } catch (e: CancellationException) {
                 return@launch
             } finally {
-                if (_state.value is VoiceState.Speaking) main.post { spoken() }
+                main.post { releasePlayer(); if (_state.value is VoiceState.Speaking) spoken() }
             }
         }
     }
@@ -229,7 +234,7 @@ class Voice(private val app: Application, private val scope: CoroutineScope) {
             val file = withContext(Dispatchers.IO) {
                 File(app.cacheDir, "tts-${System.nanoTime()}.${ext(clip.second)}").apply { writeBytes(clip.first) }
             }
-            try { play(file) } finally { file.delete() }
+            play(file)
             played++
         }
         return true
@@ -242,10 +247,13 @@ class Voice(private val app: Application, private val scope: CoroutineScope) {
 
     /** Plays one clip to the end, or until cancelled. */
     private suspend fun play(file: File) = suspendCancellableCoroutine { cont ->
-        val mp = MediaPlayer()
         main.post {
+            // cancelled before this ran: nothing to play, and the file is ours to drop
+            if (!cont.isActive) { file.delete(); return@post }
             releasePlayer()
+            val mp = MediaPlayer()
             player = mp
+            playingFile = file
             try {
                 mp.setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_ASSISTANT).setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build())
                 mp.setDataSource(file.path)
@@ -260,9 +268,13 @@ class Voice(private val app: Application, private val scope: CoroutineScope) {
         cont.invokeOnCancellation { main.post { releasePlayer() } }
     }
 
+    private var playingFile: File? = null
+
+    /** Lets go of the player, then of its clip file: the file is only deleted once nothing reads it. */
     private fun releasePlayer() {
         player?.let { runCatching { if (it.isPlaying) it.stop() }; runCatching { it.release() } }
         player = null
+        playingFile?.delete(); playingFile = null
     }
 
     // ── the phone's voice ─────────────────────────────────────────────────

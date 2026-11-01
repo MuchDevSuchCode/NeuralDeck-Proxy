@@ -11,7 +11,6 @@ import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import java.util.Locale
-import java.util.concurrent.Executors
 import kotlin.coroutines.resume
 
 /** The freshest fix the phone has, asking for a new one when the last is older than five minutes. Needs the location permission. */
@@ -28,7 +27,7 @@ suspend fun currentLocation(c: Context): Location? {
                     ?: run { cont.resume(null); return@suspendCancellableCoroutine }
                 val cs = CancellationSignal()
                 cont.invokeOnCancellation { cs.cancel() }
-                lm.getCurrentLocation(provider, cs, Executors.newSingleThreadExecutor()) { l -> if (cont.isActive) cont.resume(l) }
+                lm.getCurrentLocation(provider, cs, androidx.core.content.ContextCompat.getMainExecutor(c)) { l -> if (cont.isActive) cont.resume(l) }
             }
         }
         if (fresh != null) loc = fresh

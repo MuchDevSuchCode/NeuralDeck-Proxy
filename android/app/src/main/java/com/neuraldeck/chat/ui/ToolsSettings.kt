@@ -94,7 +94,9 @@ fun ToolsSettings(vm: ChatViewModel, s: Settings, up: ((Settings) -> Settings) -
         Text(g.label, style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 16.dp, bottom = 4.dp))
         if (g.label == com.neuraldeck.chat.tools.DeckTool.GROUP) Text("Run on the deck; keys and files stay there. A deck tool with the same name as a phone tool takes its place.",
             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        for (t in g.tools) ToolRow(t, vm.tools.policy(t, s), shadowed = t.key in shadowed) { p -> vm.setToolPolicy(t.key, if (p == t.defaultPolicy) null else p) }
+        for (t in g.tools) ToolRow(t, vm.tools.policy(t, s), shadowed = t.key in shadowed) { p ->
+            up { d -> d.copy(toolPolicy = if (p == t.defaultPolicy) d.toolPolicy - t.key else d.toolPolicy + (t.key to p)) }
+        }
     }
 
     Text("MCP servers", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 20.dp, bottom = 4.dp))

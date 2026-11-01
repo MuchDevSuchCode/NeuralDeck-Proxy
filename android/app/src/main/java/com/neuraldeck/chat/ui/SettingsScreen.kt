@@ -1,6 +1,11 @@
 package com.neuraldeck.chat.ui
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.MutableState
+import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
@@ -102,6 +107,9 @@ private enum class Page(val title: String, val icon: ImageVector, val blurb: Str
     DATA("Data", Icons.Outlined.Storage, "Reset settings, delete chats"),
 }
 
+/** The titles of the fields on the open page that hold something unusable; Save waits while there are any. */
+private val LocalFormErrors = compositionLocalOf<MutableState<Set<String>>?> { null }
+
 /** What a page gets: the draft it edits, the editor, and a save that runs something once the store has the edits. */
 private class Form(val d: Settings, val edit: ((Settings) -> Settings) -> Unit, val saveThen: (() -> Unit) -> Unit)
 
@@ -121,28 +129,31 @@ fun SettingsScreen(vm: ChatViewModel, onBack: () -> Unit) {
     var base by remember { mutableStateOf(live) }
     var draft by remember { mutableStateOf(live) }
     var askDiscard by remember { mutableStateOf(false) }
+    val errors = remember { mutableStateOf(setOf<String>()) }
     val snackbar = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
     val dirty = draft != base
+    val canSave = dirty && errors.value.isEmpty()
 
-    fun open(p: Page) { base = live; draft = live; page = p }
+    fun open(p: Page) { base = live; draft = live; errors.value = emptySet(); page = p }
     fun saveThen(then: () -> Unit) {
         val b = base; val d = draft
         base = d
         vm.saveSettings(b, d) { then() }
     }
-    fun save() { if (dirty) { saveThen { }; scope.launch { snackbar.showSnackbar("Saved") } } }
+    fun save() { if (canSave) { saveThen { }; scope.launch { snackbar.showSnackbar("Saved") } } }
     fun leave() { if (dirty) askDiscard = true else page = null }
     BackHandler(enabled = page != null) { leave() }
 
     Scaffold(
+        modifier = Modifier.imePadding(),
         containerColor = MaterialTheme.colorScheme.background,
         snackbarHost = { SnackbarHost(snackbar) },
         topBar = {
             TopAppBar(
                 title = { Text(page?.title ?: "Settings") },
                 navigationIcon = { IconButton(onClick = { if (page != null) leave() else onBack() }) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, "Back") } },
-                actions = { if (page != null && page != Page.DATA) TextButton(onClick = ::save, enabled = dirty) { Text("Save") } },
+                actions = { if (page != null && page != Page.DATA) TextButton(onClick = ::save, enabled = canSave) { Text("Save") } },
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background),
             )
         },
@@ -178,10 +189,10 @@ fun SettingsScreen(vm: ChatViewModel, onBack: () -> Unit) {
                         color = MaterialTheme.colorScheme.outline, modifier = Modifier.padding(horizontal = 8.dp))
                 }
             }
-            else -> Column(Modifier.fillMaxSize().padding(padding).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 4.dp)) {
+            else -> CompositionLocalProvider(LocalFormErrors provides errors) { Column(Modifier.fillMaxSize().padding(padding).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 4.dp)) {
                 val form = Form(
-                    // tool policies and MCP servers are written straight from their controls: show the store's copy
-                    if (p == Page.TOOLS) draft.copy(toolPolicy = live.toolPolicy, mcpServers = live.mcpServers) else draft,
+                    // MCP servers connect and disconnect as they are added, so their list is the store's copy
+                    if (p == Page.TOOLS) draft.copy(mcpServers = live.mcpServers) else draft,
                     edit = { f -> draft = f(draft) },
                     saveThen = ::saveThen,
                 )
@@ -197,10 +208,12 @@ fun SettingsScreen(vm: ChatViewModel, onBack: () -> Unit) {
                 }
                 if (p != Page.DATA) {
                     Spacer(Modifier.height(24.dp))
-                    Button(onClick = ::save, enabled = dirty, modifier = Modifier.fillMaxWidth()) { Text(if (dirty) "Save" else "Saved") }
+                    Button(onClick = ::save, enabled = canSave, modifier = Modifier.fillMaxWidth()) {
+                        Text(when { errors.value.isNotEmpty() -> "Fix " + errors.value.joinToString(", ") + " to save"; dirty -> "Save"; else -> "Saved" })
+                    }
                 }
                 Spacer(Modifier.height(40.dp))
-            }
+            } }
         }
     }
     if (askDiscard) AlertDialog(
@@ -344,7 +357,7 @@ private fun ChatPage(f: Form) {
     Group("Instructions") {
         TextRow("System message", d.systemMessage, multiline = true, help = "How the model should behave. Blank gives a short default that explains the tools.", capitalize = true) { v -> f.edit { it.copy(systemMessage = v) } }
         SwitchRow("Tell the model today's date", "The date only: a clock would change every minute and make the server re-read the whole conversation each message.", d.injectDateTime) { v -> f.edit { it.copy(injectDateTime = v) } }
-        SegmentedRow("Reasoning effort", Effort.entries, d.reasoningEffort, { it.label },
+        EnumRow("Reasoning effort", Effort.entries, d.reasoningEffort, { it.label },
             help = "Default leaves thinking to the model's template; Off disables it; Low, Medium and High set a thinking budget.") { v -> f.edit { it.copy(reasoningEffort = v) } }
     }
     Group("Chat titles") {
@@ -477,7 +490,8 @@ private fun AdvancedPage(vm: ChatViewModel, f: Form) {
     Group("Requests") {
         SwitchRow("Disable reasoning parsing", "Send reasoning_format=none so thinking arrives inline.", d.disableReasoningParsing) { v -> f.edit { it.copy(disableReasoningParsing = v) } }
         SwitchRow("Exclude reasoning from context", "Strip earlier thinking before sending; otherwise it goes back as reasoning_content.", d.excludeReasoningFromContext) { v -> f.edit { it.copy(excludeReasoningFromContext = v) } }
-        TextRow("Custom JSON", d.customJson, placeholder = "{\"n_probs\": 0}", help = "Merged into every request body.", multiline = true, mono = true) { v -> f.edit { it.copy(customJson = v) } }
+        TextRow("Custom JSON", d.customJson, placeholder = "{\"n_probs\": 0}", help = "Merged into every request body.", multiline = true, mono = true,
+            validate = { t -> if (t.isBlank()) null else runCatching { kotlinx.serialization.json.Json.parseToJsonElement(t) as? kotlinx.serialization.json.JsonObject ?: error("") }.fold({ null }, { "Not a JSON object" }) }) { v -> f.edit { it.copy(customJson = v) } }
     }
     selected?.caps?.build?.takeIf { it.isNotBlank() }?.let {
         Text("Server build: $it", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.outline, modifier = Modifier.padding(top = 16.dp, start = 6.dp))
@@ -616,20 +630,31 @@ internal fun DateRow(title: String, iso: String, help: String? = null, onChange:
     }
 }
 
-/** A text field that commits on every change but keeps its own cursor state. */
+/** Tells the page's Save button whether this field holds something it cannot keep. */
+@Composable
+private fun ReportError(title: String, bad: Boolean) {
+    val errors = LocalFormErrors.current ?: return
+    LaunchedEffect(bad) { errors.value = if (bad) errors.value + title else errors.value - title }
+    DisposableEffect(title) { onDispose { errors.value = errors.value - title } }
+}
+
+/** A text field that commits on every change but keeps its own cursor state; `validate` returns a complaint or null. */
 @Composable
 internal fun TextRow(
     title: String, value: String, placeholder: String? = null, help: String? = null, multiline: Boolean = false,
-    secret: Boolean = false, mono: Boolean = false, capitalize: Boolean = false, keyboard: KeyboardType = KeyboardType.Text, onChange: (String) -> Unit,
+    secret: Boolean = false, mono: Boolean = false, capitalize: Boolean = false, keyboard: KeyboardType = KeyboardType.Text,
+    validate: ((String) -> String?)? = null, onChange: (String) -> Unit,
 ) {
     var local by remember { mutableStateOf(value) }
     var focused by remember { mutableStateOf(false) }
     // the stored value arrives back a beat after each keystroke; while the field has focus, what was typed wins
     LaunchedEffect(value, focused) { if (!focused && value != local) local = value }
+    val complaint = validate?.invoke(local)
+    ReportError(title, complaint != null)
     OutlinedTextField(
         value = local, onValueChange = { local = it; onChange(it) },
         label = { Text(title) }, placeholder = placeholder?.let { { Text(it) } },
-        supportingText = help?.let { { Text(it) } },
+        supportingText = (complaint ?: help)?.let { { Text(it) } }, isError = complaint != null,
         singleLine = !multiline, minLines = if (multiline) 2 else 1, maxLines = if (multiline) 8 else 1,
         visualTransformation = if (secret) PasswordVisualTransformation() else androidx.compose.ui.text.input.VisualTransformation.None,
         keyboardOptions = KeyboardOptions(
@@ -647,11 +672,13 @@ internal fun TextRow(
 internal fun NumRow(title: String, value: Double?, placeholder: String? = null, help: String? = null, onChange: (Double?) -> Unit) {
     var local by remember { mutableStateOf(value?.let(::fmt) ?: "") }
     LaunchedEffect(value) { if (value == null && local.toDoubleOrNull() != null) local = "" else if (value != null && local.toDoubleOrNull() != value) local = fmt(value) }
+    val bad = local.isNotBlank() && local.toDoubleOrNull() == null
+    ReportError(title, bad)
     OutlinedTextField(
         value = local, onValueChange = { t -> local = t; if (t.isBlank()) onChange(null) else t.toDoubleOrNull()?.let(onChange) },
-        label = { Text(title) }, placeholder = placeholder?.let { { Text(it) } }, supportingText = help?.let { { Text(it) } },
+        label = { Text(title) }, placeholder = placeholder?.let { { Text(it) } }, supportingText = (if (bad) "Not a number" else help)?.let { { Text(it) } },
         singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-        isError = local.isNotBlank() && local.toDoubleOrNull() == null, shape = MaterialTheme.shapes.medium,
+        isError = bad, shape = MaterialTheme.shapes.medium,
         modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp),
     )
 }
@@ -660,11 +687,13 @@ internal fun NumRow(title: String, value: Double?, placeholder: String? = null, 
 internal fun IntRow(title: String, value: Int?, placeholder: String? = null, help: String? = null, onChange: (Int?) -> Unit) {
     var local by remember { mutableStateOf(value?.toString() ?: "") }
     LaunchedEffect(value) { if (value == null && local.toIntOrNull() != null) local = "" else if (value != null && local.toIntOrNull() != value) local = value.toString() }
+    val bad = local.isNotBlank() && local.toIntOrNull() == null
+    ReportError(title, bad)
     OutlinedTextField(
         value = local, onValueChange = { t -> local = t; if (t.isBlank()) onChange(null) else t.toIntOrNull()?.let(onChange) },
-        label = { Text(title) }, placeholder = placeholder?.let { { Text(it) } }, supportingText = help?.let { { Text(it) } },
+        label = { Text(title) }, placeholder = placeholder?.let { { Text(it) } }, supportingText = (if (bad) "Not a whole number" else help)?.let { { Text(it) } },
         singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-        isError = local.isNotBlank() && local.toIntOrNull() == null, shape = MaterialTheme.shapes.medium,
+        isError = bad, shape = MaterialTheme.shapes.medium,
         modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp),
     )
 }

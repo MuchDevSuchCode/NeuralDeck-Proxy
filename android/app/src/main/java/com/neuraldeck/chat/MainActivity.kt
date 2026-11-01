@@ -79,11 +79,13 @@ class MainActivity : ComponentActivity() {
 
     private fun handleShare(intent: Intent?) {
         if (intent?.action != Intent.ACTION_SEND) return
+        // shared things start a fresh chat, and a reply still streaming is stopped rather than left to a chat that is no longer open
+        vm.stop()
+        vm.newChat()
         intent.getStringExtra(Intent.EXTRA_TEXT)?.let { vm.sharedText.value = it }
         val uri: Uri? = if (Build.VERSION.SDK_INT >= 33) intent.getParcelableExtra(Intent.EXTRA_STREAM, Uri::class.java)
         else @Suppress("DEPRECATION") intent.getParcelableExtra(Intent.EXTRA_STREAM)
         if (uri != null) {
-            vm.newChat()
             if (intent.type?.startsWith("image/") == true) vm.addImage(uri) else vm.addFile(uri)
         }
         intent.action = null

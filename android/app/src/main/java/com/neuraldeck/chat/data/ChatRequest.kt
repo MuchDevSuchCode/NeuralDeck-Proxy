@@ -30,8 +30,9 @@ object ChatRequest {
 
     /** Splits an inline <think>…</think> block from content the server did not separate. */
     fun splitThink(content: String): Pair<String, String> {
-        val open = content.indexOf("<think>")
-        if (open < 0) return content to ""
+        // only a block the reply opens with: a tag quoted later, say in a code fence, is part of the answer
+        val open = content.indexOfFirst { !it.isWhitespace() }
+        if (open < 0 || !content.startsWith("<think>", open)) return content to ""
         val close = content.indexOf("</think>", open)
         val think = if (close < 0) content.substring(open + 7) else content.substring(open + 7, close)
         val rest = if (close < 0) content.substring(0, open) else content.substring(0, open) + content.substring(close + 8)

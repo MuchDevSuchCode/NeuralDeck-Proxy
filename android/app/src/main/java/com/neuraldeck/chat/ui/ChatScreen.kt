@@ -159,6 +159,7 @@ fun ChatScreen(vm: ChatViewModel, onOpenSettings: () -> Unit) {
         drawerContent = {
             ConversationDrawer(
                 conversations = conversations, currentId = currentId, connection = connection,
+                open = drawerState.isOpen, onDeck = vm.deckSignedIn && settings.deckSyncChats,
                 onNew = { vm.newChat(); scope.launch { drawerState.close() } },
                 onOpen = { vm.openConversation(it); scope.launch { drawerState.close() } },
                 onDelete = vm::deleteConversation, onRename = vm::renameConversation, onPin = vm::pinConversation,

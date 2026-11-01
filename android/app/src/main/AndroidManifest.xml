@@ -37,6 +37,8 @@
     <application
         android:name=".NeuralDeckApp"
         android:allowBackup="true"
+        android:fullBackupContent="@xml/backup_rules"
+        android:dataExtractionRules="@xml/data_extraction_rules"
         android:icon="@mipmap/ic_launcher"
         android:label="@string/app_name"
         android:supportsRtl="true"
@@ -74,6 +76,12 @@
 
         <!-- schedule_reminder posts its notification through this receiver -->
         <receiver android:name=".tools.ReminderReceiver" android:exported="false" />
+        <!-- re-arms the reminders kept in reminders.json after a restart -->
+        <receiver android:name=".tools.BootReceiver" android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+            </intent-filter>
+        </receiver>
 
         <!-- files the deck's tools made, handed to a viewer app on Android 9 and older -->
         <provider

@@ -161,9 +161,12 @@ data class Settings(
         get() {
             var u = deckUrl.trim().trimEnd('/')
             if (u.isEmpty()) {
-                val hostPort = baseUrl.removePrefix("http://").removePrefix("https://").substringBefore('/')
-                if (!hostPort.contains(':')) return baseUrl
-                return "http://${hostPort.substringBefore(':')}:8770"
+                val uri = runCatching { java.net.URI(baseUrl) }.getOrNull()
+                val host = uri?.host ?: return baseUrl
+                if (uri.port == -1) return baseUrl
+                // URI gives an IPv6 literal back with its brackets; a bare one needs them
+                val h = if (host.contains(':') && !host.startsWith("[")) "[$host]" else host
+                return "${uri.scheme}://$h:8770"
             }
             if (!u.startsWith("http://") && !u.startsWith("https://")) u = "http://$u"
             return u

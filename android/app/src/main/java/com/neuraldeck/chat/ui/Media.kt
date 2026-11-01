@@ -149,11 +149,11 @@ fun FileChip(name: String, bytes: Long?, onClick: () -> Unit) {
 fun AudioChip(url: String) {
     val links = LocalDeckLinks.current
     val context = LocalContext.current
-    var playing by remember { mutableStateOf(false) }
-    var loading by remember { mutableStateOf(false) }
-    val player = remember { MediaPlayer() }
-    var prepared by remember { mutableStateOf(false) }
-    DisposableEffect(Unit) { onDispose { runCatching { player.release() } } }
+    var playing by remember(url) { mutableStateOf(false) }
+    var loading by remember(url) { mutableStateOf(false) }
+    val player = remember(url) { MediaPlayer() }
+    var prepared by remember(url) { mutableStateOf(false) }
+    DisposableEffect(url) { onDispose { runCatching { player.release() } } }
     fun toggle() {
         if (playing) { player.pause(); playing = false; return }
         if (prepared) { player.start(); playing = true; return }

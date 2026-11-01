@@ -90,9 +90,13 @@ class ChatSync(private val app: Application, private val db: AppDatabase, privat
 
     /** Writes a data URL's image into app storage; null when it is not one. */
     private fun importDataUrl(data: String, name: String): File? {
-        val m = Regex("""^data:(image/[\w+.-]+);base64,([A-Za-z0-9+/=\s]+)$""").find(data) ?: return null
-        val bytes = runCatching { Base64.decode(m.groupValues[2], Base64.DEFAULT) }.getOrNull() ?: return null
-        val ext = when (m.groupValues[1]) { "image/png" -> "png"; "image/webp" -> "webp"; "image/gif" -> "gif"; else -> "jpg" }
+        // the header is parsed by hand: a regex over a multi-megabyte payload copies it and burns a core
+        if (!data.startsWith("data:image/")) return null
+        val comma = data.indexOf(";base64,").takeIf { it > 5 } ?: return null
+        val mime = data.substring(5, comma)
+        if (!mime.all { it.isLetterOrDigit() || it in "/+.-" }) return null
+        val bytes = runCatching { Base64.decode(data.substring(comma + 8), Base64.DEFAULT) }.getOrNull() ?: return null
+        val ext = when (mime) { "image/png" -> "png"; "image/webp" -> "webp"; "image/gif" -> "gif"; else -> "jpg" }
         val f = File(Images.dir(app), "${UUID.randomUUID()}.$ext")
         f.writeBytes(bytes)
         return f

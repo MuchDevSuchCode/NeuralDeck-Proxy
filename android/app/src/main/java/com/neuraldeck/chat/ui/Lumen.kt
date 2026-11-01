@@ -86,16 +86,18 @@ fun GradientText(text: String, style: TextStyle, modifier: Modifier = Modifier) 
 @Composable
 fun AccountCircle(name: String?, modifier: Modifier = Modifier, size: Dp = 32.dp, onClick: () -> Unit) {
     val initial = name?.trim()?.firstOrNull()?.uppercaseChar()
+    // the circle is drawn at `size`; the tap target around it is never under 40dp
+    Box(modifier.size(maxOf(size, 40.dp)).clip(CircleShape).clickable(onClick = onClick), contentAlignment = Alignment.Center) {
     Box(
-        modifier
+        Modifier
             .size(size)
             .clip(CircleShape)
-            .then(if (initial != null) Modifier.background(LumenGradient) else Modifier.background(MaterialTheme.colorScheme.surfaceContainerHigh))
-            .clickable(onClick = onClick),
+            .then(if (initial != null) Modifier.background(LumenGradient) else Modifier.background(MaterialTheme.colorScheme.surfaceContainerHigh)),
         contentAlignment = Alignment.Center,
     ) {
         if (initial != null) Text(initial.toString(), color = Color.White, style = MaterialTheme.typography.titleMedium)
         else Icon(Icons.Outlined.Person, contentDescription = "Account", tint = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(5.dp))
+    }
     }
 }

@@ -1,6 +1,10 @@
 package com.neuraldeck.chat.ui
 
 import android.net.Uri
+import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -81,10 +85,17 @@ fun Composer(
     onRemoveAttachment: (Int) -> Unit, onAttachImage: (Uri) -> Unit, onAttachFile: (Uri) -> Unit,
     onSend: (String) -> Unit, onStop: () -> Unit,
 ) {
-    var text by rememberSaveable { mutableStateOf("") }
+    // a TextFieldValue, so text put in from outside (a suggestion, a share, the Image chip) leaves the cursor at its end
+    var field by rememberSaveable(stateSaver = TextFieldValue.Saver) { mutableStateOf(TextFieldValue("")) }
+    val text = field.text
+    val focus = remember { FocusRequester() }
+    fun setText(t: String, takeFocus: Boolean = true) {
+        field = TextFieldValue(t, selection = TextRange(t.length))
+        if (takeFocus) runCatching { focus.requestFocus() }
+    }
     var attachMenu by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) {
-        sharedText.collect { shared -> if (shared != null) { text = shared; sharedText.value = null } }
+        sharedText.collect { shared -> if (shared != null) { setText(shared); sharedText.value = null } }
     }
     val pickImage = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri -> uri?.let(onAttachImage) }
     val pickFile = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> uri?.let(onAttachFile) }
@@ -134,8 +145,8 @@ fun Composer(
                     else if (text.isEmpty()) Text(if (imageTool) "Ask Lumen, or /image a picture" else "Ask Lumen",
                         color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyLarge)
                     if (listening == null) BasicTextField(
-                        value = text, onValueChange = { text = it },
-                        modifier = Modifier.fillMaxWidth().heightIn(max = 180.dp),
+                        value = field, onValueChange = { field = it },
+                        modifier = Modifier.fillMaxWidth().heightIn(max = 180.dp).focusRequester(focus),
                         textStyle = LocalTextStyle.current.merge(MaterialTheme.typography.bodyLarge).copy(color = MaterialTheme.colorScheme.onSurface),
                         cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
                         keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
@@ -160,7 +171,7 @@ fun Composer(
                     }
                     if (toolsAvailable) ComposerChip("Tools", Icons.Outlined.Build, selected = toolsOn, enabled = !streaming, onClick = onToggleTools)
                     if (imageTool) ComposerChip("Image", Icons.Outlined.AutoAwesome, selected = imageMode, enabled = !streaming) {
-                        text = if (imageMode) text.removePrefix("/image").trimStart() else "/image " + text.trimStart()
+                        setText(if (imageMode) text.removePrefix("/image").trimStart() else "/image " + text.trimStart())
                     }
                     Spacer(Modifier.weight(1f))
                     when (voice) {
@@ -183,7 +194,7 @@ fun Composer(
                         }
                     } else {
                         val ready = canSend && (text.isNotBlank() || attachments.isNotEmpty())
-                        FilledIconButton(onClick = { val t = text; text = ""; onSend(t) }, enabled = ready, modifier = Modifier.size(40.dp),
+                        FilledIconButton(onClick = { val t = text; setText("", takeFocus = false); onSend(t) }, enabled = ready, modifier = Modifier.size(40.dp),
                             colors = IconButtonDefaults.filledIconButtonColors(
                                 containerColor = MaterialTheme.colorScheme.primary, contentColor = MaterialTheme.colorScheme.onPrimary,
                                 disabledContainerColor = MaterialTheme.colorScheme.surfaceContainerHighest, disabledContentColor = MaterialTheme.colorScheme.outline)) {

@@ -65,7 +65,9 @@ class SearchConversationsTool : Tool() {
     override suspend fun run(args: JsonObject, ctx: ToolContext): ToolResult {
         val q = args.string("query")?.trim() ?: return ToolResult.error("query is required")
         val max = (args.int("max") ?: 8).coerceIn(1, 30)
-        val hits = ctx.db.messages().search(q.replace("%", "").replace("_", " "), max * 3)
+        // LIKE wildcards in the query are escaped, so "generate_image" matches that and not "generate image"
+        val needle = q.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+        val hits = ctx.db.messages().search(needle, max * 3)
         if (hits.isEmpty()) return ToolResult("Nothing in earlier conversations mentions \"$q\"")
         val titles = HashMap<String, String>()
         val out = StringBuilder()

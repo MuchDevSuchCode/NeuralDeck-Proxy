@@ -1,6 +1,9 @@
 package com.neuraldeck.chat.ui
 
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.activity.compose.BackHandler
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.graphics.Color
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Box
@@ -81,6 +84,10 @@ fun ConversationDrawer(
     onPin: (String, Boolean) -> Unit, onShare: (String) -> Unit,
     onDeleteMany: (List<String>) -> Unit, onPinMany: (List<String>, Boolean) -> Unit, onDeleteAll: () -> Unit,
     onRefresh: () -> Unit, onSettings: () -> Unit,
+    /** Whether the drawer is on screen: selection mode ends when it closes. */
+    open: Boolean = true,
+    /** Chats are mirrored to the deck account, so a delete reaches there too. */
+    onDeck: Boolean = false,
 ) {
     var query by rememberSaveable { mutableStateOf("") }
     var menuFor by remember { mutableStateOf<ConversationEntity?>(null) }
@@ -97,6 +104,9 @@ fun ConversationDrawer(
     // Selections of chats that no longer exist fall away on their own.
     val chosen = remember(selected, conversations) { conversations.filter { it.id in selected } }
     fun stopSelecting() { selecting = false; selected = emptySet() }
+    LaunchedEffect(open) { if (!open) stopSelecting() }
+    BackHandler(enabled = open && selecting) { stopSelecting() }
+    val where = if (onDeck) "from this device and your deck account" else "from this device"
     val itemColors = NavigationDrawerItemDefaults.colors(
         selectedContainerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
         unselectedContainerColor = MaterialTheme.colorScheme.surfaceContainerLow,
@@ -190,13 +200,8 @@ fun ConversationDrawer(
                             )
                         } else {
                             Row(Modifier.padding(NavigationDrawerItemDefaults.ItemPadding), verticalAlignment = Alignment.CenterVertically) {
-                                NavigationDrawerItem(
-                                    label = { Text(c.title, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyLarge) },
-                                    icon = if (c.pinned) ({ Icon(Icons.Outlined.PushPin, null, Modifier.size(16.dp)) }) else null,
-                                    selected = c.id == currentId, onClick = { onOpen(c.id) }, colors = itemColors,
-                                    modifier = Modifier.weight(1f)
-                                        .combinedClickable(onClick = { onOpen(c.id) }, onLongClick = { menuFor = c }),
-                                )
+                                ChatRow(c.title, pinned = c.pinned, selected = c.id == currentId, modifier = Modifier.weight(1f),
+                                    onClick = { onOpen(c.id) }, onLongClick = { menuFor = c })
                                 Box {
                                     IconButton(onClick = { menuFor = c }, modifier = Modifier.size(40.dp)) {
                                         Icon(Icons.Outlined.MoreVert, "Chat options", Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -255,7 +260,7 @@ fun ConversationDrawer(
     deleting?.let { c ->
         AlertDialog(
             onDismissRequest = { deleting = null }, title = { Text("Delete chat?") },
-            text = { Text("\"${c.title}\" and its messages will be removed from this device.") },
+            text = { Text("\"${c.title}\" and its messages will be removed $where.") },
             confirmButton = { Button(onClick = { onDelete(c.id); deleting = null }) { Text("Delete") } },
             dismissButton = { TextButton(onClick = { deleting = null }) { Text("Cancel") } },
         )
@@ -264,7 +269,7 @@ fun ConversationDrawer(
         val n = chosen.size
         AlertDialog(
             onDismissRequest = { confirmMany = false }, title = { Text(if (n == 1) "Delete chat?" else "Delete $n chats?") },
-            text = { Text(if (n == 1) "\"${chosen.first().title}\" and its messages will be removed from this device." else "These $n chats and their messages will be removed from this device.") },
+            text = { Text(if (n == 1) "\"${chosen.first().title}\" and its messages will be removed $where." else "These $n chats and their messages will be removed $where.") },
             confirmButton = { Button(onClick = { onDeleteMany(chosen.map { it.id }); confirmMany = false; stopSelecting() }) { Text("Delete") } },
             dismissButton = { TextButton(onClick = { confirmMany = false }) { Text("Cancel") } },
         )
@@ -273,21 +278,46 @@ fun ConversationDrawer(
         val n = conversations.size
         AlertDialog(
             onDismissRequest = { confirmAll = false }, title = { Text("Delete all chats?") },
-            text = { Text("All $n chat${if (n == 1) "" else "s"} and their messages will be removed from this device. Memories and settings are kept.") },
+            text = { Text("All $n chat${if (n == 1) "" else "s"} and their messages will be removed $where. Memories and settings are kept.") },
             confirmButton = { Button(onClick = { onDeleteAll(); confirmAll = false; stopSelecting() }) { Text("Delete all") } },
             dismissButton = { TextButton(onClick = { confirmAll = false }) { Text("Cancel") } },
         )
     }
 }
 
+/**
+ * A chat in the list. NavigationDrawerItem swallows every pointer event in
+ * its own clickable surface, so a long press on it never reaches a wrapper;
+ * this is the item's look on a row that takes both gestures.
+ */
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+@Composable
+private fun ChatRow(title: String, pinned: Boolean, selected: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit, onLongClick: () -> Unit) {
+    Row(
+        modifier.height(56.dp).clip(CircleShape)
+            .background(if (selected) MaterialTheme.colorScheme.surfaceContainerHighest else Color.Transparent)
+            .combinedClickable(onClick = onClick, onLongClick = onLongClick)
+            .padding(start = 16.dp, end = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (pinned) {
+            Icon(Icons.Outlined.PushPin, null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            Spacer(Modifier.width(12.dp))
+        }
+        Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyLarge,
+            color = if (selected) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
 private fun groupLabel(c: ConversationEntity): String {
     if (c.pinned) return "Pinned"
-    val now = Calendar.getInstance()
-    val then = Calendar.getInstance().apply { timeInMillis = c.updatedAt }
-    val days = ((now.timeInMillis - then.timeInMillis) / 86_400_000L).toInt()
+    // calendar days, not 24-hour spans: a chat from Monday night is "yesterday" on Tuesday and not on Wednesday morning
+    val today = java.time.LocalDate.now()
+    val then = java.time.Instant.ofEpochMilli(c.updatedAt).atZone(java.time.ZoneId.systemDefault()).toLocalDate()
+    val days = java.time.temporal.ChronoUnit.DAYS.between(then, today)
     return when {
-        now.get(Calendar.YEAR) == then.get(Calendar.YEAR) && now.get(Calendar.DAY_OF_YEAR) == then.get(Calendar.DAY_OF_YEAR) -> "Today"
-        days < 2 -> "Yesterday"
+        days <= 0 -> "Today"
+        days == 1L -> "Yesterday"
         days < 7 -> "Previous 7 days"
         days < 30 -> "Previous 30 days"
         else -> java.text.SimpleDateFormat("MMMM yyyy", java.util.Locale.getDefault()).format(Date(c.updatedAt))

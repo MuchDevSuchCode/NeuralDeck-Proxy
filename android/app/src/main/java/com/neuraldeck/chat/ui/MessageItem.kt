@@ -77,27 +77,29 @@ fun UserMessage(
     var editing by rememberSaveable { mutableStateOf(false) }
     val atts = remember(message.attachmentsJson) { ChatRequest.attachments(message) }
     Row(Modifier.fillMaxWidth().padding(start = 48.dp), horizontalArrangement = Arrangement.End) {
-        Column(horizontalAlignment = Alignment.End, modifier = Modifier.widthIn(max = 560.dp)) {
-            if (atts.isNotEmpty()) AttachmentStrip(atts)
-            if (message.content.isNotBlank()) Box {
-                Box(
+        Box {
+            // the whole message takes the long press, pictures included, so a photo-only message has its menu too;
+            // the text is not selectable inline, because selection would eat the gesture: Copy is in the menu
+            Column(
+                horizontalAlignment = Alignment.End,
+                modifier = Modifier.widthIn(max = 560.dp).clip(RoundedCornerShape(20.dp)).combinedClickable(onClick = {}, onLongClick = { menu = true }),
+            ) {
+                if (atts.isNotEmpty()) AttachmentStrip(atts)
+                if (message.content.isNotBlank()) Box(
                     Modifier
                         .clip(RoundedCornerShape(20.dp, 4.dp, 20.dp, 20.dp))
                         .background(MaterialTheme.colorScheme.surfaceContainerHigh)
-                        .combinedClickable(onClick = {}, onLongClick = { menu = true })
                         .padding(horizontal = 16.dp, vertical = 12.dp),
                 ) {
-                    if (renderMarkdown) MarkdownText(message.content, color = MaterialTheme.colorScheme.onSurface)
-                    else androidx.compose.foundation.text.selection.SelectionContainer {
-                        Text(message.content, color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.bodyLarge)
-                    }
+                    if (renderMarkdown) MarkdownText(message.content, color = MaterialTheme.colorScheme.onSurface, selectable = false)
+                    else Text(message.content, color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.bodyLarge)
                 }
-                DropdownMenu(expanded = menu, onDismissRequest = { menu = false }, shape = MaterialTheme.shapes.medium,
+            }
+            DropdownMenu(expanded = menu, onDismissRequest = { menu = false }, shape = MaterialTheme.shapes.medium,
                     containerColor = MaterialTheme.colorScheme.surfaceContainer) {
                     DropdownMenuItem(text = { Text("Copy") }, leadingIcon = { Icon(Icons.Outlined.ContentCopy, null) }, onClick = { menu = false; onCopy() })
                     DropdownMenuItem(text = { Text("Edit") }, leadingIcon = { Icon(Icons.Outlined.Edit, null) }, enabled = enabled, onClick = { menu = false; editing = true })
                     DropdownMenuItem(text = { Text("Delete") }, leadingIcon = { Icon(Icons.Outlined.Delete, null) }, enabled = enabled, onClick = { menu = false; onDelete() })
-                }
             }
         }
     }
@@ -219,7 +221,7 @@ fun AssistantMessage(
 
 @Composable
 private fun SmallAction(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, enabled: Boolean = true, onClick: () -> Unit) {
-    IconButton(onClick = onClick, enabled = enabled, modifier = Modifier.size(36.dp)) {
+    IconButton(onClick = onClick, enabled = enabled, modifier = Modifier.size(40.dp)) {
         Icon(icon, contentDescription = label, modifier = Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }

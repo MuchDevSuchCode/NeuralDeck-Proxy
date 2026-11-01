@@ -48,8 +48,8 @@ fun ToolHelpDialog(vm: ChatViewModel, onClose: () -> Unit, onSettings: () -> Uni
 
     val state = when {
         !s.toolsEnabled -> "Tools are off in this app (Settings → Tools)."
-        chatOff -> "Tools are off for this chat; the wrench in the top bar turns them on."
-        modelNo -> "${model?.displayName ?: "This model"} does not support tool calling; pick a model with the wrench icon."
+        chatOff -> "Tools are off for this chat; the Tools chip under the composer turns them on."
+        modelNo -> "${model?.displayName ?: "This model"} does not support tool calling; pick one with the wrench badge from the Model menu."
         else -> "Tools are on for this chat."
     }
     val deckLine = when (val d = deckState) {

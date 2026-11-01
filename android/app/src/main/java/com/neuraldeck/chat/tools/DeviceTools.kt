@@ -87,22 +87,7 @@ class LocationTool : Tool() {
         val c = ctx.app
         if (ContextCompat.checkSelfPermission(c, Manifest.permission.ACCESS_COARSE_LOCATION) != PackageManager.PERMISSION_GRANTED)
             return ToolResult.error("Location permission was not granted")
-        val lm = c.getSystemService(Context.LOCATION_SERVICE) as LocationManager
-        val providers = listOf(LocationManager.GPS_PROVIDER, LocationManager.NETWORK_PROVIDER, LocationManager.PASSIVE_PROVIDER).filter { lm.allProviders.contains(it) }
-        var loc = providers.mapNotNull { runCatching { lm.getLastKnownLocation(it) }.getOrNull() }.maxByOrNull { it.time }
-        val stale = loc == null || System.currentTimeMillis() - loc.time > 5 * 60_000
-        if (stale && Build.VERSION.SDK_INT >= 30) {
-            val fresh = withTimeoutOrNull(15_000) {
-                suspendCancellableCoroutine<android.location.Location?> { cont ->
-                    val provider = providers.firstOrNull { lm.isProviderEnabled(it) && it != LocationManager.PASSIVE_PROVIDER } ?: run { cont.resume(null); return@suspendCancellableCoroutine }
-                    val cs = android.os.CancellationSignal()
-                    cont.invokeOnCancellation { cs.cancel() }
-                    lm.getCurrentLocation(provider, cs, Executors.newSingleThreadExecutor()) { l -> if (cont.isActive) cont.resume(l) }
-                }
-            }
-            if (fresh != null) loc = fresh
-        }
-        val l = loc ?: return ToolResult.error("No location fix is available; is location turned on?")
+        val l = com.neuraldeck.chat.util.currentLocation(c) ?: return ToolResult.error("No location fix is available; is location turned on?")
         val sb = StringBuilder("Latitude ${"%.5f".format(l.latitude)}, longitude ${"%.5f".format(l.longitude)}")
         if (l.hasAccuracy()) sb.append(" (±${l.accuracy.toInt()} m)")
         sb.append(", from ${l.provider}, ${((System.currentTimeMillis() - l.time) / 1000)} s ago")
@@ -261,11 +246,9 @@ class ReminderTool : Tool() {
         val c = ctx.app
         ReminderReceiver.ensureChannel(c)
         val id = (millis / 1000).toInt() xor msg.hashCode()
-        val pi = PendingIntent.getBroadcast(c, id, Intent(c, ReminderReceiver::class.java).putExtra("message", msg).putExtra("id", id),
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
-        val am = c.getSystemService(Context.ALARM_SERVICE) as AlarmManager
-        // a one-minute window needs no exact-alarm permission
-        am.setWindow(AlarmManager.RTC_WAKEUP, millis, 60_000, pi)
+        val r = ReminderStore.Reminder(id, millis, msg)
+        ReminderStore.add(c, r)   // kept on disk, so BootReceiver can arm it again after a restart
+        ReminderStore.arm(c, r)
         return ToolResult("Reminder set for ${at.format(DateTimeFormatter.ofPattern("EEE d MMM yyyy HH:mm", Locale.getDefault()))}: $msg")
     }
 
@@ -285,6 +268,7 @@ class ReminderReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         ensureChannel(context)
         val msg = intent.getStringExtra("message") ?: "Reminder"
+        ReminderStore.remove(context, intent.getIntExtra("id", 1))
         val open = PendingIntent.getActivity(context, 0, context.packageManager.getLaunchIntentForPackage(context.packageName),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
         val n = NotificationCompat.Builder(context, CHANNEL)
