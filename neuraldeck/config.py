@@ -351,6 +351,11 @@ def _compute(src: dict = None, make_dirs: bool = True) -> dict:
     # string. Empty means "not installed here" and the service is hidden.
     COMFY_CMD = _cmd("comfy_cmd", [])
     TTS_CMD = _cmd("tts_cmd", [])
+    # With no tts_cmd, the Servers panel offers Kokoro in Docker: a small
+    # speech model whose voices read like a person, faster than real time
+    # on the CPU, speaking the OpenAI speech API the proxy relays.
+    TTS_KOKORO = _bool("tts_kokoro", True)
+    TTS_KOKORO_IMAGE = str(get("tts_kokoro_image", "ghcr.io/remsky/kokoro-fastapi-cpu:latest"))
 
     # ── launch defaults (the dashboard's launch form starts from these) ─────────
     CTX_DEFAULT = _int("ctx", 32768)
@@ -460,6 +465,8 @@ def _compute(src: dict = None, make_dirs: bool = True) -> dict:
         'FFMPEG': FFMPEG,
         'COMFY_CMD': COMFY_CMD,
         'TTS_CMD': TTS_CMD,
+        'TTS_KOKORO': TTS_KOKORO,
+        'TTS_KOKORO_IMAGE': TTS_KOKORO_IMAGE,
         'CTX_DEFAULT': CTX_DEFAULT,
         'SLOTS_DEFAULT': SLOTS_DEFAULT,
         'SPEC_DEFAULT': SPEC_DEFAULT,

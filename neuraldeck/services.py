@@ -8,6 +8,7 @@ elsewhere on the machine.
 """
 
 import os
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -51,6 +52,31 @@ def _sd_cmd() -> list:
     return cmd + list(config.SD_EXTRA_ARGS)
 
 
+KOKORO_CONTAINER = "neuraldeck-kokoro"
+
+
+def _tts_cmd() -> list:
+    """The configured TTS server, or Kokoro in Docker when there is none
+    and Docker is here. The container's 8880 is published on the TTS port,
+    loopback only, so the proxy's default endpoint reaches it unchanged."""
+    if config.TTS_CMD:
+        return list(config.TTS_CMD)
+    if config.TTS_KOKORO and shutil.which("docker"):
+        return ["docker", "run", "--rm", "--name", KOKORO_CONTAINER,
+                "-p", f"127.0.0.1:{config.TTS_PORT}:8880", config.TTS_KOKORO_IMAGE]
+    return []
+
+
+def _kokoro_rm():
+    """Drop a container left behind (the deck restarted, the client was
+    killed): it would hold the name and the port against the next start."""
+    try:
+        subprocess.run(["docker", "rm", "-f", KOKORO_CONTAINER], stdout=subprocess.DEVNULL,
+                       stderr=subprocess.DEVNULL, timeout=30)
+    except Exception:
+        pass
+
+
 def registry() -> dict:
     """name -> descriptor, in the order the dashboard should list them."""
     out = {
@@ -74,10 +100,14 @@ def registry() -> dict:
     }
     # The whole command line is the needle: its last word alone is often
     # something generic ("--listen", "main.py") that other processes share.
-    if config.TTS_CMD:
-        out["tts"] = {"label": "TTS server", "port": config.TTS_PORT,
-                      "needle": " ".join(config.TTS_CMD), "log": config.TTS_LOG,
-                      "cmd": config.TTS_CMD}
+    tts_cmd = _tts_cmd()
+    if tts_cmd:
+        kokoro = not config.TTS_CMD
+        out["tts"] = {"label": "Kokoro TTS (Docker)" if kokoro else "TTS server",
+                      "port": config.TTS_PORT, "needle": " ".join(tts_cmd),
+                      "log": config.TTS_LOG, "cmd": tts_cmd,
+                      "before_start": _kokoro_rm if kokoro else None,
+                      "after_stop": _kokoro_rm if kokoro else None}
     if config.COMFY_CMD:
         out["comfy"] = {"label": "ComfyUI", "port": config.COMFY_PORT,
                         "needle": " ".join(config.COMFY_CMD),
@@ -120,6 +150,10 @@ def start(name: str) -> dict:
             f"NEURALDECK_{name.upper()}_CMD, or start it yourself")
     if find(name) is not None:
         raise RuntimeError(f"{name} is already running")
+    if svc.get("before_start"):
+        svc["before_start"]()
+    if procs.port_in_use(svc["port"]):
+        raise RuntimeError(f"port {svc['port']} is already in use by something else")
     log = Path(svc["log"])
     log.parent.mkdir(parents=True, exist_ok=True)
     env = {**os.environ}
@@ -173,6 +207,8 @@ def stop(name: str) -> dict:
             (config.RUN_DIR / f"{name}.pid").unlink()
         except OSError:
             pass
+    if svc.get("after_stop"):
+        svc["after_stop"]()
     return {"stopped": name, "pid": pid, "gone": gone}
 
 

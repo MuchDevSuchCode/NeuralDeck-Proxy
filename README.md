@@ -128,7 +128,9 @@ Afterwards, start it again any time with `neuraldeck up --open`.
   * `ffmpeg` for video input;
   * `huggingface_hub` for the in-dashboard model downloader (installed by
     the installer);
-  * an OpenAI-compatible TTS server for speech output;
+  * an OpenAI-compatible TTS server for speech output, or just Docker: the
+    Servers panel then starts [Kokoro](https://github.com/remsky/Kokoro-FastAPI)
+    for you, a small speech model whose voices read like a person;
   * ComfyUI, if you want to start and stop it from the dashboard.
 * **GPU telemetry** comes from `nvidia-smi` (NVIDIA), `amd-smi` /
   `rocm-smi` / amdgpu sysfs (AMD), or Windows CIM. Without any of them the
@@ -811,12 +813,13 @@ newest 5,000 runs.
 
 ## Android app
 
-`android/` holds a native Android client (Kotlin, Jetpack Compose) with the
-Chat tab's feature set in the shape of the Gemini, ChatGPT and Claude apps:
+`android/` holds Lumen, a native Android client (Kotlin, Jetpack Compose)
+with the Chat tab's feature set, laid out like the Gemini app with a light
+and a dark theme:
 conversation drawer, streaming Markdown, thinking blocks with a
 reasoning-effort picker, a model picker with capability badges, photo and
-text-file attachments, edit/regenerate/continue/stop, the deck's themes,
-and the web UI's sampling and penalty settings. It also gives the model an
+text-file attachments, edit/regenerate/continue/stop, and the web UI's
+sampling and penalty settings. It also gives the model an
 assistant's toolset: web search and page fetch, a calculator and a
 sandboxed JavaScript runner, weather, long-term memory, search over
 earlier chats, and phone tools (location, alarms, timers, reminders,
@@ -1175,8 +1178,10 @@ them.
 
 | Key | Default | Applies | Meaning |
 | --- | --- | --- | --- |
-| `tts_cmd` | none | now | Command that starts a TTS server, one argument per entry. Empty hides the service |
-| `tts_port` | `8004` | proxy | Where the dashboard looks for the TTS server |
+| `tts_cmd` | none | now | Command that starts a TTS server, one argument per entry. Empty means Kokoro in Docker (below), or no service without Docker |
+| `tts_port` | `8004` | proxy | Where the dashboard looks for the TTS server (Kokoro's container is published here) |
+| `tts_kokoro` | `true` | now | With no `tts_cmd` and Docker installed, offer Kokoro as the TTS server. The first start pulls the image |
+| `tts_kokoro_image` | `ghcr.io/remsky/kokoro-fastapi-cpu:latest` | now | The Kokoro image; `kokoro-fastapi-gpu` for an NVIDIA box |
 | `comfy_cmd` | none | now | Command that starts ComfyUI. Empty hides the service |
 | `comfy_port` | `8188` | now | ComfyUI's port |
 
