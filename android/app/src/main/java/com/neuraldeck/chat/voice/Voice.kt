@@ -38,7 +38,7 @@ sealed interface VoiceState {
 /** Which voice reads a reply. */
 enum class VoiceEngine(val label: String) {
     /** The server's voice when the proxy has a speech backend, the phone's otherwise. */
-    AUTO("Server, else phone"),
+    AUTO("Auto"),
     SERVER("Server"),
     PHONE("Phone"),
 }
@@ -91,7 +91,7 @@ class Voice(private val app: Application, private val scope: CoroutineScope) {
      * (`onError` gets a line for the failures worth showing).
      */
     fun listen(onHeard: (String?) -> Unit, onError: (String) -> Unit) = main.post {
-        stopSpeaking()
+        stopSpeakingNow()
         cancelListening()
         if (!recognitionAvailable) { onError("This phone has no speech recogniser"); onHeard(null); return@post }
         this.onHeard = onHeard
@@ -157,7 +157,7 @@ class Voice(private val app: Application, private val scope: CoroutineScope) {
 
     /** Reads `text` (a reply, Markdown and all) aloud; `onDone` runs when it ends or is stopped. */
     fun speak(text: String, opts: SpeakOptions = SpeakOptions(), onDone: () -> Unit) = main.post {
-        stopSpeaking()
+        stopSpeakingNow()
         cancelListening()
         val plain = spokenText(text)
         if (plain.isBlank()) { onDone(); return@post }
@@ -177,7 +177,10 @@ class Voice(private val app: Application, private val scope: CoroutineScope) {
         }
     }
 
-    fun stopSpeaking() = main.post {
+    fun stopSpeaking() = main.post { stopSpeakingNow() }
+
+    /** The stop itself, for code already on the main thread: a posted stop would land after what it was meant to precede. */
+    private fun stopSpeakingNow() {
         speakJob?.cancel(); speakJob = null
         releasePlayer()
         runCatching { tts?.stop() }
@@ -268,7 +271,8 @@ class Voice(private val app: Application, private val scope: CoroutineScope) {
     private var ttsReady = false
     private var ttsWaiters = ArrayList<(Boolean) -> Unit>()
     private var utterance = 0
-    private var utteranceDone: (() -> Unit)? = null
+    /** Runs when the current utterance ends; true means the engine reported an error. */
+    private var utteranceDone: ((Boolean) -> Unit)? = null
 
     private fun engine(ready: (Boolean) -> Unit) {
         if (ttsReady) { ready(true); return }
@@ -281,10 +285,10 @@ class Voice(private val app: Application, private val scope: CoroutineScope) {
                     tts?.language = Locale.getDefault()
                     tts?.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
                         override fun onStart(utteranceId: String?) {}
-                        override fun onDone(utteranceId: String?) { main.post { if (utteranceId == "lumen-$utterance") utteranceDone?.invoke() } }
+                        override fun onDone(utteranceId: String?) { main.post { if (utteranceId == "lumen-$utterance") utteranceDone?.invoke(false) } }
                         @Deprecated("Deprecated in Java")
-                        override fun onError(utteranceId: String?) { main.post { if (utteranceId == "lumen-$utterance") utteranceDone?.invoke() } }
-                        override fun onError(utteranceId: String?, errorCode: Int) { main.post { if (utteranceId == "lumen-$utterance") utteranceDone?.invoke() } }
+                        override fun onError(utteranceId: String?) { main.post { if (utteranceId == "lumen-$utterance") utteranceDone?.invoke(true) } }
+                        override fun onError(utteranceId: String?, errorCode: Int) { main.post { if (utteranceId == "lumen-$utterance") utteranceDone?.invoke(true) } }
                     })
                 }
                 val w = ttsWaiters; ttsWaiters = ArrayList()
@@ -301,7 +305,7 @@ class Voice(private val app: Application, private val scope: CoroutineScope) {
                 val lang = Locale.getDefault().language
                 val list = runCatching { tts!!.voices }.getOrNull().orEmpty()
                     .filter { it.locale.language == lang && !it.features.contains(TextToSpeech.Engine.KEY_FEATURE_NOT_INSTALLED) }
-                    .sortedWith(compareByDescending<android.speech.tts.Voice> { it.quality }.thenBy { it.isNetworkConnectionRequired }.thenBy { it.name })
+                    .sortedWith(compareBy<android.speech.tts.Voice> { it.isNetworkConnectionRequired }.thenByDescending { it.quality }.thenBy { it.name })
                     .map { PhoneVoice(it.name, phoneVoiceLabel(it)) }
                 cont.resume(list)
             }
@@ -323,31 +327,49 @@ class Voice(private val app: Application, private val scope: CoroutineScope) {
             engine { ok ->
                 val t = tts
                 if (!ok || t == null) { if (cont.isActive) cont.resume(Unit); return@engine }
-                runCatching {
-                    val voices = t.voices.orEmpty()
-                    val pick = voices.firstOrNull { it.name == opts.phoneVoice }
+                // The chosen voice, else the best one that lives on the phone: an
+                // engine's "online" voices rank highest but fail without its
+                // account or network, and a voice listed yet not downloaded
+                // speaks silence.
+                val picked = runCatching {
+                    val voices = t.voices.orEmpty().filter { !it.features.contains(TextToSpeech.Engine.KEY_FEATURE_NOT_INSTALLED) }
+                    voices.firstOrNull { it.name == opts.phoneVoice }
                         ?: voices.filter { it.locale.language == Locale.getDefault().language }
-                            .maxWithOrNull(compareBy<android.speech.tts.Voice> { it.quality }.thenBy { !it.isNetworkConnectionRequired })
-                    if (pick != null) t.voice = pick
-                }
+                            .maxWithOrNull(compareBy<android.speech.tts.Voice> { !it.isNetworkConnectionRequired }.thenBy { it.quality })
+                }.getOrNull()
+                if (picked != null) runCatching { t.voice = picked }
                 t.setSpeechRate(opts.speed.coerceIn(0.5f, 2f))
-                val id = "lumen-${++utterance}"
-                utteranceDone = { utteranceDone = null; if (cont.isActive) cont.resume(Unit) }
                 val max = TextToSpeech.getMaxSpeechInputLength() - 1
                 val chunks = chunk(plain, max)
-                var rc = TextToSpeech.ERROR
-                for ((i, c) in chunks.withIndex()) {
-                    // only the last chunk carries the id the listener waits for
-                    rc = t.speak(c, if (i == 0) TextToSpeech.QUEUE_FLUSH else TextToSpeech.QUEUE_ADD, null, if (i == chunks.lastIndex) id else "lumen-part")
+                fun say(): Boolean {
+                    val id = "lumen-${++utterance}"
+                    var rc = TextToSpeech.ERROR
+                    for ((i, c) in chunks.withIndex()) {
+                        // only the last chunk carries the id the listener waits for
+                        rc = t.speak(c, if (i == 0) TextToSpeech.QUEUE_FLUSH else TextToSpeech.QUEUE_ADD, null, if (i == chunks.lastIndex) id else "lumen-part")
+                    }
+                    return rc == TextToSpeech.SUCCESS
                 }
-                if (rc != TextToSpeech.SUCCESS) utteranceDone?.invoke()
+                var retried = false
+                utteranceDone = { failed ->
+                    if (failed && !retried && picked != null) {
+                        // the chosen voice could not render: once more with the engine's own default
+                        retried = true
+                        runCatching { t.voice = t.defaultVoice }
+                        if (!say()) { utteranceDone = null; if (cont.isActive) cont.resume(Unit) }
+                    } else {
+                        utteranceDone = null
+                        if (cont.isActive) cont.resume(Unit)
+                    }
+                }
+                if (!say()) utteranceDone?.invoke(true)
             }
         }
         cont.invokeOnCancellation { main.post { runCatching { tts?.stop() } } }
     }
 
     fun shutdown() = main.post {
-        stopSpeaking()
+        stopSpeakingNow()
         cancelListening()
         runCatching { tts?.shutdown() }
         tts = null; ttsReady = false

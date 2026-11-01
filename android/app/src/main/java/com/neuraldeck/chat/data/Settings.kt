@@ -1,6 +1,10 @@
 package com.neuraldeck.chat.data
 
 import com.neuraldeck.chat.voice.VoiceEngine
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.decodeFromJsonElement
+import kotlinx.serialization.json.encodeToJsonElement
+import kotlinx.serialization.json.jsonObject
 
 import android.content.Context
 import androidx.datastore.core.DataStore
@@ -59,6 +63,13 @@ data class Settings(
     val deckSyncChats: Boolean = true,
     /** Offer the deck's built-in tools (web search, documents, images, …) to the model. */
     val deckTools: Boolean = true,
+    // about me: all optional; whatever is filled in goes into the system message
+    val meName: String = "",
+    val mePronouns: String = "",
+    val meBirthday: String = "",
+    val meAddress: String = "",
+    val meOccupation: String = "",
+    val meNotes: String = "",
     // general
     val systemMessage: String = "",
     val titleUseFirstLine: Boolean = true,
@@ -158,8 +169,45 @@ data class Settings(
             return u
         }
 
+    /** What the user chose to share, as a block for the system message; null when nothing is filled in. */
+    fun aboutMe(): String? {
+        val lines = listOfNotNull(
+            meName.trim().ifBlank { null }?.let { "Preferred name: $it (address them this way)" },
+            mePronouns.trim().ifBlank { null }?.let { "Pronouns: $it" },
+            meBirthday.trim().ifBlank { null }?.let { "Birthday: " + birthdayInWords(it) },
+            meOccupation.trim().ifBlank { null }?.let { "Occupation: $it" },
+            meAddress.trim().ifBlank { null }?.let { "Home address: " + it.replace(Regex("\\s*\\n\\s*"), ", ") },
+            meNotes.trim().ifBlank { null }?.let { "More, in their words: $it" },
+        )
+        if (lines.isEmpty()) return null
+        return "About the user (they shared this; use it when it helps, and do not recite it unasked):\n" + lines.joinToString("\n") { "- $it" }
+    }
+
     companion object {
         const val DEFAULT_SERVER = "http://halo.lan:8080"
+
+        /** "14 March 1990 (age 35)" from an ISO date; anything else is passed through. */
+        fun birthdayInWords(iso: String): String {
+            val d = runCatching { java.time.LocalDate.parse(iso) }.getOrNull() ?: return iso
+            val age = java.time.Period.between(d, java.time.LocalDate.now()).years
+            return d.format(java.time.format.DateTimeFormatter.ofPattern("d MMMM yyyy", java.util.Locale.ENGLISH)) + " (age $age)"
+        }
+
+        private val diffJson = Json { encodeDefaults = true; ignoreUnknownKeys = true; coerceInputValues = true }
+
+        /**
+         * `cur` with every field that differs between `base` and `draft`
+         * taken from `draft`: a settings page's edits, applied without
+         * undoing what changed elsewhere while the page was open.
+         */
+        fun merge(cur: Settings, base: Settings, draft: Settings): Settings {
+            if (base == draft) return cur
+            val b = diffJson.encodeToJsonElement(base).jsonObject
+            val d = diffJson.encodeToJsonElement(draft).jsonObject
+            val c = diffJson.encodeToJsonElement(cur).jsonObject.toMutableMap()
+            for ((k, v) in d) if (b[k] != v) c[k] = v
+            return diffJson.decodeFromJsonElement(JsonObject(c))
+        }
         const val DEFAULT_TITLE_PROMPT =
             "Generate a concise title (3-8 words, no quotes, no trailing punctuation) for a conversation " +
                 "that starts with this exchange.\n\nUser: {{USER}}\n\nAssistant: {{ASSISTANT}}\n\nTitle:"
@@ -185,9 +233,11 @@ class SettingsRepository(private val context: Context) {
     suspend fun reset() {
         context.settingsStore.edit { prefs ->
             val cur = decode(prefs[key])
-            // keep the connection; reset everything else
+            // keep the connection and what the user told us about themselves; reset everything else
             prefs[key] = json.encodeToString(Settings(serverUrl = cur.serverUrl, apiKey = cur.apiKey, lastModel = cur.lastModel,
-                deckUrl = cur.deckUrl, deckUser = cur.deckUser, deckSession = cur.deckSession))
+                deckUrl = cur.deckUrl, deckUser = cur.deckUser, deckSession = cur.deckSession,
+                meName = cur.meName, mePronouns = cur.mePronouns, meBirthday = cur.meBirthday, meAddress = cur.meAddress,
+                meOccupation = cur.meOccupation, meNotes = cur.meNotes))
         }
     }
 }

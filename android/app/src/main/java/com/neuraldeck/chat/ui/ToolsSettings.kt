@@ -63,8 +63,7 @@ fun ToolsSettings(vm: ChatViewModel, s: Settings, up: ((Settings) -> Settings) -
     SwitchRow("Enable tools", "Send the active tools with every request to models whose template supports calls.", s.toolsEnabled) { v -> up { it.copy(toolsEnabled = v) } }
     if (!s.toolsEnabled) return
 
-    IntRow("Agentic turns", s.agenticMaxTurns, "10", help = "How many tool rounds one message may take before stopping.") { v -> up { it.copy(agenticMaxTurns = v ?: 10) } }
-    SwitchRow("Tell the model today's date", "Adds today's date to the system message. The date only: a clock there would change every minute and make the server re-read the whole conversation each message.", s.injectDateTime) { v -> up { it.copy(injectDateTime = v) } }
+    SliderRow("Agentic turns", s.agenticMaxTurns.toFloat(), 1f..30f, steps = 28, help = "How many tool rounds one message may take before stopping.", format = { it.toInt().toString() }) { v -> up { it.copy(agenticMaxTurns = v.toInt()) } }
     Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
             Text("Memories", style = MaterialTheme.typography.bodyLarge)
@@ -75,7 +74,7 @@ fun ToolsSettings(vm: ChatViewModel, s: Settings, up: ((Settings) -> Settings) -
         Spacer(Modifier.width(8.dp))
         Switch(checked = s.useMemories, onCheckedChange = { v -> up { it.copy(useMemories = v) } })
     }
-    EnumRow("Web search provider", SearchProvider.entries, s.searchProvider, { it.label },
+    SegmentedRow("Web search provider", SearchProvider.entries, s.searchProvider, { it.label },
         help = "DuckDuckGo needs no key. SearXNG needs an instance with JSON output enabled. Brave needs an API key.") { v -> up { it.copy(searchProvider = v) } }
     if (s.searchProvider == SearchProvider.SEARXNG) TextRow("SearXNG URL", s.searxngUrl, placeholder = "https://searx.example.com", keyboard = KeyboardType.Uri) { v -> up { it.copy(searxngUrl = v) } }
     if (s.searchProvider == SearchProvider.BRAVE) TextRow("Brave Search API key", s.braveApiKey, secret = true) { v -> up { it.copy(braveApiKey = v) } }
@@ -84,8 +83,8 @@ fun ToolsSettings(vm: ChatViewModel, s: Settings, up: ((Settings) -> Settings) -
     if (groups.none { it.label == com.neuraldeck.chat.tools.DeckTool.GROUP }) {
         Text(com.neuraldeck.chat.tools.DeckTool.GROUP, style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 16.dp, bottom = 4.dp))
         Text(when {
-            !s.deckTools -> "Off (NeuralDeck deck → Deck tools)."
-            deckState !is DeckState.SignedIn -> "Sign in to the deck (Settings → NeuralDeck deck) to get its tool pack: web search, news, Wikipedia, documents, spreadsheets, pictures, Python, GitHub, the deck itself, scheduled tasks and more."
+            !s.deckTools -> "Off (Settings → Account → Deck tools)."
+            deckState !is DeckState.SignedIn -> "Sign in to the deck (the account circle → Sign in… → Username) to get its tool pack: web search, news, Wikipedia, documents, spreadsheets, pictures, Python, GitHub, the deck itself, scheduled tasks and more."
             !deckTools.enabled -> "The deck has tool calls off for everyone (deck Settings → Chat Tools → Universal Tool Calls)."
             deckTools.error != null -> "Could not load the deck's tools: ${deckTools.error}"
             else -> "The deck offers no tools to this account right now."
@@ -126,7 +125,7 @@ fun ToolsSettings(vm: ChatViewModel, s: Settings, up: ((Settings) -> Settings) -
         }
     }
     OutlinedButton(onClick = { addMcp = true }, modifier = Modifier.padding(vertical = 8.dp)) { Text("Add MCP server") }
-    IntRow("MCP request timeout (seconds)", s.mcpTimeoutSeconds, "300") { v -> up { it.copy(mcpTimeoutSeconds = v ?: 300) } }
+    SliderRow("MCP request timeout", s.mcpTimeoutSeconds.toFloat(), 30f..900f, steps = 28, format = { "${it.toInt()} s" }) { v -> up { it.copy(mcpTimeoutSeconds = (Math.round(v / 30f) * 30)) } }
 
     if (addMcp) {
         var url by remember { mutableStateOf("") }

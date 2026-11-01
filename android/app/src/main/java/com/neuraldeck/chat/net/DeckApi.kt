@@ -108,11 +108,11 @@ class DeckApi {
         close()
         val parsed = text?.let { runCatching { json.parseToJsonElement(it) }.getOrNull() }
         val msg = errText(parsed, text?.trim()?.take(200)?.ifEmpty { null } ?: "HTTP $code")
-        throw DeckException(code, if (code == 401) "sign in to the deck (Settings → NeuralDeck deck)" else msg)
+        throw DeckException(code, if (code == 401) "sign in to the deck (Settings → Account)" else msg)
     }
 
     private fun req(path: String, slowCall: Boolean = false): Request.Builder {
-        if (!configured) throw DeckException(0, "no deck address is set (Settings → NeuralDeck deck)")
+        if (!configured) throw DeckException(0, "no deck address is set (Settings → Account)")
         return Request.Builder().url(base.trimEnd('/') + path).header("X-NeuralDeck", "android")
     }
 

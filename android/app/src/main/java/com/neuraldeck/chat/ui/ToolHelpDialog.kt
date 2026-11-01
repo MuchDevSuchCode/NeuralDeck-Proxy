@@ -55,7 +55,7 @@ fun ToolHelpDialog(vm: ChatViewModel, onClose: () -> Unit, onSettings: () -> Uni
     val deckLine = when (val d = deckState) {
         is DeckState.SignedIn -> if (!deckTools.enabled) "The deck has tool calls off for everyone (deck Settings → Chat Tools → Universal Tool Calls)." else "Signed in to the deck as ${d.user.label}: its tools run there and keys stay there."
         is DeckState.Connecting -> "Connecting to the deck…"
-        is DeckState.SignedOut -> "Not signed in to the deck" + (d.message?.let { ": $it" } ?: "") + ". Sign in under Settings → NeuralDeck deck for web search, documents, images and more."
+        is DeckState.SignedOut -> "Not signed in to the deck" + (d.message?.let { ": $it" } ?: "") + ". Sign in from the account circle (Sign in… → Username) for web search, documents, images and more."
     }
 
     AlertDialog(

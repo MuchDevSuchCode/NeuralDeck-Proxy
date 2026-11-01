@@ -152,7 +152,7 @@ fun ChatScreen(vm: ChatViewModel, onOpenSettings: () -> Unit) {
 
     val imageTool = deckTools.tools.any { it.name == "generate_image" }
     val toolsAvailable = settings.toolsEnabled && (selected?.caps?.tools ?: true)
-    val userName = (deckState as? DeckState.SignedIn)?.user?.takeIf { it.auth }?.name
+    val userName = settings.meName.trim().ifBlank { null } ?: (deckState as? DeckState.SignedIn)?.user?.takeIf { it.auth }?.name
 
     ModalNavigationDrawer(
         drawerState = drawerState,

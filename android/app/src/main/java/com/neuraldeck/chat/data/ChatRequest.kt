@@ -68,6 +68,10 @@ object ChatRequest {
     /** The system message: the user's text, plus the date and remembered facts when enabled. */
     fun systemText(settings: Settings, memories: List<String>, hasTools: Boolean): String {
         val sb = StringBuilder(settings.systemMessage.trim())
+        settings.aboutMe()?.let { about ->
+            if (sb.isNotEmpty()) sb.append("\n\n")
+            sb.append(about)
+        }
         if (settings.injectDateTime) {
             if (sb.isNotEmpty()) sb.append("\n\n")
             sb.append("Today's date: ").append(com.neuraldeck.chat.tools.DateTimeTool.brief()).append('.')

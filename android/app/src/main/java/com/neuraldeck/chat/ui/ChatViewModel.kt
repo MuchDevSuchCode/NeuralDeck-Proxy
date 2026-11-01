@@ -1,6 +1,7 @@
 package com.neuraldeck.chat.ui
 
 import android.app.Application
+import com.neuraldeck.chat.util.currentAddress
 import com.neuraldeck.chat.net.DeckService
 import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
@@ -267,9 +268,13 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    /** Waits for the first model list; false when the proxy is unreachable or slow. */
+    /**
+     * Waits for the model list. The first state after a cold start can be an
+     * error from the default address before the saved one is read, so only
+     * a connected proxy counts; false when none shows up in time.
+     */
     private suspend fun awaitReady(): Boolean =
-        withTimeoutOrNull(15_000) { connection.first { it !is Connection.Connecting } } is Connection.Ok
+        withTimeoutOrNull(15_000) { connection.first { it is Connection.Ok } } != null
 
     /** After a spoken turn: read the reply, then listen again when hands-free is on. */
     private fun afterReply(content: String) {
@@ -427,7 +432,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Mirrors chats with the deck account. `quiet` swallows errors (startup, resume); a manual sync reports them. */
     fun syncChats(quiet: Boolean = false, throttleMs: Long = 0L) {
-        if (!deckSignedIn || !settings.value.deckSyncChats) { if (!quiet) toasts.tryEmit("Sign in to the deck first (Settings → NeuralDeck deck)"); return }
+        if (!deckSignedIn || !settings.value.deckSyncChats) { if (!quiet) toasts.tryEmit("Sign in to the deck first (the account circle → Sign in…)"); return }
         if (throttleMs > 0 && System.currentTimeMillis() - lastSync < throttleMs) return
         lastSync = System.currentTimeMillis()
         viewModelScope.launch {
@@ -552,6 +557,31 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun setEffort(e: Effort) = updateSettings { it.copy(reasoningEffort = e) }
+
+    /**
+     * A settings page's edits: the fields that differ between `base` and
+     * `draft` go into the store; `then` runs once the live settings carry
+     * them, so a test or sign-in that follows sees the new values.
+     */
+    fun saveSettings(base: Settings, draft: Settings, then: (() -> Unit)? = null) {
+        viewModelScope.launch {
+            var merged: Settings? = null
+            settingsRepo.update { cur -> Settings.merge(cur, base, draft).also { merged = it } }
+            withTimeoutOrNull(2_000) { settings.first { it == merged } }
+            then?.invoke()
+        }
+    }
+
+    /** The street address where the phone is, for About me; null (with a toast) when it cannot be had. */
+    suspend fun currentAddress(): String? {
+        val perms = listOf(android.Manifest.permission.ACCESS_FINE_LOCATION, android.Manifest.permission.ACCESS_COARSE_LOCATION)
+        fun granted() = perms.any { androidx.core.content.ContextCompat.checkSelfPermission(ndApp, it) == android.content.pm.PackageManager.PERMISSION_GRANTED }
+        if (!granted()) permissionRequester?.invoke(perms)
+        if (!granted()) { toasts.tryEmit("Lumen needs the location permission for that"); return null }
+        val a = currentAddress(ndApp)
+        if (a == null) toasts.tryEmit("No location fix is available; is location turned on?")
+        return a
+    }
 
     fun updateSettings(transform: (Settings) -> Settings) {
         viewModelScope.launch { settingsRepo.update(transform) }
@@ -694,7 +724,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
         val tool = tools.deckTools.value.takeIf { it.enabled && settings.value.deckTools }?.tools?.firstOrNull { it.name == "generate_image" }
         if (tool == null) {
             toasts.tryEmit(when {
-                !deckSignedIn -> "Image generation needs the deck: sign in under Settings → NeuralDeck deck"
+                !deckSignedIn -> "Image generation needs the deck: the account circle → Sign in… → Username"
                 !tools.deckTools.value.enabled -> "Tool calls are turned off for everyone (deck Settings → Chat Tools)"
                 else -> "Image generation is not available: start sd-server from the deck's Servers panel"
             })
