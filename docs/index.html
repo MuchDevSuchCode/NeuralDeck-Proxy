@@ -206,7 +206,7 @@
     </div>
     <div class="cards">
 <div class="card"><h3>Dashboard</h3><p>live CPU/GPU/VRAM/thermal telemetry, every running model server with the flags it was launched with, KV-cache occupancy, a roofline estimate, per-service start/stop, logs, and model management: launch, relaunch, delete, and download from Hugging Face.</p></div>
-<div class="card"><h3>Chat</h3><p>the llama.cpp web UI&#x27;s feature set in the look of Lumen, the Gemini-style chat app: a sidebar with the account, date-grouped conversations (search, pin, rename, export/import) and a collapsible rail, avatar rows instead of bubbles, a greeting with suggestion cards, a rounded composer card, and a lightbox for pictures. Underneath: a model picker with capability icons (vision, audio, video, reasoning, tools, speculative decoding), streaming markdown with code, tables and math, reasoning effort, edit/regenerate/continue/stop, image, PDF, text, audio, video and voice attachments, all sampling and penalty parameters, and tool calling with permission prompts: the deck&#x27;s own weather, web search, page-fetch and clock tools, llama-server built-ins, a sandboxed JavaScript tool and MCP servers (relayed through the deck to avoid CORS), with a platform-wide switch and a per-chat switch.</p></div>
+<div class="card"><h3>Lumen</h3><p>the chat tab, the llama.cpp web UI&#x27;s feature set in the look of the Lumen Android app (see below): Gemini-style tonal greys with blue as the one accent, the spark gradient, a drawer with a search pill, date-grouped chats (pin, rename, export/import) and a collapsible rail, the user&#x27;s words in a bubble and every reply under the spark, a gradient greeting with suggestion pills, a rounded composer card with Tools and Image chips, and a lightbox for pictures. Underneath: a model picker with capability icons (vision, audio, video, reasoning, tools, speculative decoding), streaming markdown with code, tables and math, reasoning effort, edit/regenerate/continue/stop, image, PDF, text, audio, video and voice attachments, all sampling and penalty parameters, and tool calling with permission prompts: the deck&#x27;s own weather, web search, page-fetch and clock tools, llama-server built-ins, a sandboxed JavaScript tool and MCP servers (relayed through the deck to avoid CORS), with a platform-wide switch and a per-chat switch.</p></div>
 <div class="card"><h3>Prompt Lab</h3><p>send a prompt to any loaded model and watch it stream, with time-to-first-token, prefill/decode throughput and draft acceptance measured per run.</p></div>
 <div class="card"><h3>Benchmarks</h3><p>every request through the stack is recorded, from the Prompt Lab, from a standard prompt, or from any other client on your network. Compare models, backends and speculation settings on medians.</p></div>
 <div class="card"><h3>Settings</h3><p>point NeuralDeck at your model folders and server builds from the page itself, with a file picker, validation, and an honest account of which changes apply at once and which need a restart.</p></div>
@@ -496,7 +496,7 @@ Manage Users has a set of checkboxes, one per view, and an <strong>Admin</strong
 <li><strong>Dashboard</strong>: telemetry, the model list, launching and stopping
 models, the Servers panel and its logs, deleting models, the Hugging
 Face downloader.</li>
-<li><strong>Chat</strong>: the Chat tab, including its tools and MCP relay.</li>
+<li><strong>Chat</strong>: the Lumen tab, including its tools and MCP relay.</li>
 <li><strong>Prompt Lab</strong>: sending prompts and recording their timings.</li>
 <li><strong>Benchmarks</strong>: reading, deleting and clearing the benchmark history.</li>
 <li><strong>Settings</strong>: reading and saving settings, the folder picker, and
@@ -600,8 +600,8 @@ the header restores the default arrangement.</p>
 cyberpunk look), <strong>Dark</strong>, <strong>Light</strong>, <strong>System</strong> (Dark or Light, following
 the device), and <strong>llama.cpp</strong>: the llama.cpp web UI's own look, as
 <strong>llama.cpp Light</strong>, <strong>llama.cpp Dark</strong>, or plain <strong>llama.cpp</strong> to follow the
-device. The choice is remembered per browser. The Chat tab keeps Lumen's
-own palette whichever theme is picked, dark or light to match it.</p>
+device. The choice is remembered per browser. The Lumen tab keeps the
+Android app's palette whichever theme is picked, dark or light to match it.</p>
 <h3 id="launching-a-model"><a class="hash" href="#launching-a-model" aria-label="Link to this section">#</a>Launching a model</h3>
 <p>The Models panel lists every model found in your model directories. Icons
 show what each can do:</p>

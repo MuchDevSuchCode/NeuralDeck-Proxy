@@ -288,7 +288,7 @@ _VIEW_OF_PATH = [
     (re.compile(r"^/api/(settings|browse|restart)"), "settings"),
 ]
 _ADMIN_RE = re.compile(r"^/api/(users|tokens)")
-_VIEW_NAMES = {"dash": "Dashboard", "chat": "Chat", "prompt": "Prompt Lab",
+_VIEW_NAMES = {"dash": "Dashboard", "chat": "Lumen", "prompt": "Prompt Lab",
                "bench": "Benchmarks", "settings": "Settings"}
 
 

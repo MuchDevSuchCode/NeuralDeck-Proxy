@@ -8,11 +8,13 @@ runs on **Linux and Windows** (macOS for everything but GPU telemetry).
   model server with the flags it was launched with, KV-cache occupancy, a
   roofline estimate, per-service start/stop, logs, and model management:
   launch, relaunch, delete, and download from Hugging Face.
-* **Chat**: the llama.cpp web UI's feature set in the look of Lumen, the
-  Gemini-style chat app: a sidebar with the account, date-grouped
-  conversations (search, pin, rename, export/import) and a collapsible
-  rail, avatar rows instead of bubbles, a greeting with suggestion cards,
-  a rounded composer card, and a lightbox for pictures. Underneath: a
+* **Lumen**: the chat tab, the llama.cpp web UI's feature set in the look
+  of the Lumen Android app (see below): Gemini-style tonal greys with blue
+  as the one accent, the spark gradient, a drawer with a search pill,
+  date-grouped chats (pin, rename, export/import) and a collapsible rail,
+  the user's words in a bubble and every reply under the spark, a
+  gradient greeting with suggestion pills, a rounded composer card with
+  Tools and Image chips, and a lightbox for pictures. Underneath: a
   model picker with capability icons (vision, audio, video, reasoning,
   tools, speculative decoding), streaming markdown with code, tables and
   math, reasoning effort, edit/regenerate/continue/stop, image, PDF, text,
@@ -357,7 +359,7 @@ Manage Users has a set of checkboxes, one per view, and an **Admin** box:
 * **Dashboard**: telemetry, the model list, launching and stopping
   models, the Servers panel and its logs, deleting models, the Hugging
   Face downloader.
-* **Chat**: the Chat tab, including its tools and MCP relay.
+* **Chat**: the Lumen tab, including its tools and MCP relay.
 * **Prompt Lab**: sending prompts and recording their timings.
 * **Benchmarks**: reading, deleting and clearing the benchmark history.
 * **Settings**: reading and saving settings, the folder picker, and
@@ -420,8 +422,8 @@ the header restores the default arrangement.
 cyberpunk look), **Dark**, **Light**, **System** (Dark or Light, following
 the device), and **llama.cpp**: the llama.cpp web UI's own look, as
 **llama.cpp Light**, **llama.cpp Dark**, or plain **llama.cpp** to follow the
-device. The choice is remembered per browser. The Chat tab keeps Lumen's
-own palette whichever theme is picked, dark or light to match it.
+device. The choice is remembered per browser. The Lumen tab keeps the
+Android app's palette whichever theme is picked, dark or light to match it.
 
 ### Launching a model
 
