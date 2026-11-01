@@ -937,6 +937,8 @@
   :root dialog.lm-dialog .cs-nav button:hover { color:var(--lm-fg); background:var(--lm-hover); }
   :root dialog.lm-dialog .cs-nav button.active { background:var(--lm-primary-c); color:var(--lm-on-primary-c); }
   #cs-body { overflow-y:auto; padding-right:8px; }
+  .cs-intro { color:var(--lm-muted-fg); font-size:13px; line-height:1.5; margin:0 0 4px; }
+  .cs-grp { margin:18px 0 0; font-size:12px; font-weight:500; color:var(--lm-primary); }
   .cs-f { padding:12px 0; border-bottom:1px solid var(--lm-border); }
   .cs-f > label { display:flex; gap:12px; align-items:center; color:var(--lm-fg); font-size:14px; font-weight:500; }
   .cs-f > label > span { flex:1; }
@@ -4084,6 +4086,14 @@ const csCb=(key,label,help,def=false,o={})=>({key,label,help,type:"checkbox",def
 const csIn=(key,label,help,def,o={})=>({key,label,help,type:"input",def,...o});
 const csNum=(key,label,help,o={})=>({key,label,help,type:"input",def:undefined,num:true,param:key,...o});
 const CS_SECTIONS=[
+  {slug:"me", title:"About me", custom:()=>csAboutHTML(), fields:[
+    csIn("meName","Preferred name","How Lumen addresses you; also the greeting on a new chat.",""),
+    {key:"mePronouns",label:"Pronouns",help:"Pick one or write your own.",type:"input",def:"",datalist:["she/her","he/him","they/them"],placeholder:"not set"},
+    {key:"meBirthday",label:"Birthday",help:"Lumen also works out your age from it.",type:"date",def:""},
+    csIn("meOccupation","Occupation","",""),
+    {key:"meAddress",label:"Home address",help:"For directions, weather, deliveries and anything local.",type:"textarea",def:""},
+    {key:"meNotes",label:"More about you",help:"",type:"textarea",def:"",placeholder:"Household, pets, diet, how you like answers written…"},
+  ]},
   {slug:"general", title:"General", fields:[
     {key:"theme",label:"Theme",help:"Choose the color theme. System follows your device; NeuralDeck is the deck's own look; llama.cpp is the llama.cpp web UI's. This is the same setting as the header's theme picker.",
       type:"select",def:"neuraldeck",options:[["system","System"],["light","Light"],["dark","Dark"],["neuraldeck","NeuralDeck"],
@@ -4203,6 +4213,7 @@ function csApply(key){
       "enableContinueGeneration","showSystemMessage","systemMessage","showToolCallInProgress"].includes(key)) chatRenderLog();
   if(key==="showBuildVersion") chatBuildLine();
   if(key==="theme") chatSideFoot();
+  if(/^me[A-Z]/.test(key||"")){ chatSideFoot(); if(chatCur&&!chatCur.messages.length) chatRenderLog(); }
   chatComposerSync();
 }
 function chatToggleSide(){
@@ -4211,9 +4222,9 @@ function chatToggleSide(){
 }
 function chatSideFoot(){
   const a=$("lm-acct"); if(!a)return;
-  const n=ME.auth?(ME.name||""):"";
+  const n=chatDisplayName();
   a.innerHTML=n?`<span class="lm-avatar">${escH((n.trim()[0]||"?").toUpperCase())}</span>`:svgI("person");
-  a.title=n?`Signed in as ${n}`:"Account";
+  a.title=ME.auth?`Signed in as ${ME.name}`:"Account";
   const light=/light$/.test(document.documentElement.dataset.theme||"");
   $("sb-theme").innerHTML=svgI(light?"moon":"sun"); $("sb-theme").title=light?"Switch to a dark theme":"Switch to a light theme";
   chatStatusLine();
@@ -4315,7 +4326,7 @@ function csFieldHTML(f){
     const sv=csServerParams()[f.param];
     if(sv!==undefined&&sv!==null&&sv!=="") src=Array.isArray(sv)?sv.join(";"):typeof sv==="number"?+sv.toFixed(4):String(sv);
   }
-  const ph=f.param?(src!==""?`server default: ${src}`:"server default"):"";
+  const ph=f.param?(src!==""?`server default: ${src}`:"server default"):(f.placeholder||"");
   const srcNote=f.param?`<span class="cs-src">${v!==undefined&&v!==null&&v!==""?"· custom":"· from server"}</span>`:"";
   let ctl;
   if(f.type==="select")
@@ -4323,9 +4334,60 @@ function csFieldHTML(f){
   else if(f.type==="textarea")
     ctl=`<textarea id="${id}" data-k="${f.key}" class="pl-input" rows="${f.key==="customCss"||f.key==="customJson"?6:3}" placeholder="${escA(ph)}">${escH(v??"")}</textarea>`;
   else
-    ctl=`<input id="${id}" data-k="${f.key}" class="pl-input" ${f.key==="apiKey"?'type="password" autocomplete="off"':f.num?'inputmode="decimal"':""} value="${escA(v??"")}" placeholder="${escA(ph)}">`;
-  return `<div class="cs-f"><label for="${id}"><span>${escH(f.label)}${exp}${srcNote}</span></label>${ctl}${help}</div>`;
+    ctl=`<input id="${id}" data-k="${f.key}" class="pl-input" ${f.key==="apiKey"?'type="password" autocomplete="off"':f.num?'inputmode="decimal"':f.type==="date"?'type="date"':""}${
+      f.datalist?` list="dl-${f.key}"`:""} value="${escA(v??"")}" placeholder="${escA(ph)}">`+
+      (f.datalist?`<datalist id="dl-${f.key}">${f.datalist.map(o=>`<option value="${escA(o)}">`).join("")}</datalist>`:"");
+  return `<div class="cs-f"><label for="${id}"><span>${escH(f.label)}${exp}${srcNote}</span></label>${ctl}${f.help?help:""}</div>`;
 }
+// About me: the phone's page, as a form of its own
+function csAboutHTML(){
+  const f=k=>csFieldHTML(CS_FIELDS[k]);
+  return `<p class="cs-intro">Everything here is optional. What you fill in is added to Lumen's instructions, so it can call you by name,
+    plan around your birthday or give directions from home. It is kept in this browser and goes only to your own server, with each request.</p>
+    <div class="cs-grp">Who you are</div>${f("meName")}${f("mePronouns")}${f("meBirthday")}${f("meOccupation")}
+    <div class="cs-grp">Where you live</div>${f("meAddress")}
+    <div class="cs-f"><label><span>Use my location</span></label><div class="help">Fill in the address from where this device is now (the browser asks first; the spot is looked up with OpenStreetMap).</div>
+      <div style="margin-top:8px"><button class="tonal" onclick="csLocate(this)">Locate</button></div></div>
+    <div class="cs-grp">Anything else</div>${f("meNotes")}`;
+}
+async function csLocate(btn){
+  if(!navigator.geolocation){ toast("this browser has no location service","err"); return; }
+  if(!window.isSecureContext){ toast("location needs a secure page (https, or localhost)","err"); return; }
+  btn.disabled=true; const was=btn.textContent; btn.textContent="Finding…";
+  try{
+    const pos=await new Promise((ok,no)=>navigator.geolocation.getCurrentPosition(ok,no,{timeout:15000,maximumAge:60000}));
+    const {latitude:lat,longitude:lon}=pos.coords;
+    const r=await fetch(`https://nominatim.openstreetmap.org/reverse?format=jsonv2&zoom=18&addressdetails=1&lat=${lat}&lon=${lon}`,{headers:{Accept:"application/json"}});
+    if(!r.ok) throw new Error("the address lookup answered "+r.status);
+    const j=await r.json(), a=j.address||{};
+    const line1=[a.house_number,a.road].filter(Boolean).join(" "), city=a.city||a.town||a.village||a.hamlet||a.municipality||"";
+    const addr=[line1,[city,a.state,a.postcode].filter(Boolean).join(", "),a.country].filter(Boolean).join("\n")||j.display_name||"";
+    if(!addr) throw new Error("no address at that spot");
+    csSet("meAddress",addr); const ta=$("csf-meAddress"); if(ta) ta.value=addr;
+    toast("address filled in from your location","ok");
+  }catch(e){ toast("couldn't find the address: "+(e&&e.message||e),"err"); }
+  finally{ btn.disabled=false; btn.textContent=was; }
+}
+// what the user chose to share, as a block for the system message; "" when nothing is filled in
+function chatBirthdayWords(iso){
+  const m=/^(\d{4})-(\d{2})-(\d{2})$/.exec(iso||""); if(!m)return iso;
+  const d=new Date(+m[1],+m[2]-1,+m[3]), now=new Date();
+  let age=now.getFullYear()-d.getFullYear(); if(now<new Date(now.getFullYear(),d.getMonth(),d.getDate())) age--;
+  return d.toLocaleDateString("en-GB",{day:"numeric",month:"long",year:"numeric"})+` (age ${age})`;
+}
+function chatAboutMe(){
+  const t=k=>String(CS[k]||"").trim(), lines=[];
+  if(t("meName")) lines.push(`Preferred name: ${t("meName")} (address them this way)`);
+  if(t("mePronouns")) lines.push(`Pronouns: ${t("mePronouns")}`);
+  if(t("meBirthday")) lines.push("Birthday: "+chatBirthdayWords(t("meBirthday")));
+  if(t("meOccupation")) lines.push(`Occupation: ${t("meOccupation")}`);
+  if(t("meAddress")) lines.push("Home address: "+t("meAddress").replace(/\s*\n\s*/g,", "));
+  if(t("meNotes")) lines.push("More, in their words: "+t("meNotes"));
+  return lines.length?"About the user (they shared this; use it when it helps, and do not recite it unasked):\n"+lines.map(l=>"- "+l).join("\n"):"";
+}
+function chatSystemText(){ return [String(CS.systemMessage||"").trim(),chatAboutMe()].filter(Boolean).join("\n\n"); }
+// the name Lumen greets by: the preferred name, else the deck account
+function chatDisplayName(){ const n=String(CS.meName||"").trim()||(ME.auth?(ME.name||""):""); return n?n.charAt(0).toUpperCase()+n.slice(1):""; }
 function csRenderBody(){
   const s=CS_SECTIONS.find(x=>x.slug===csSection);
   $("cs-body").innerHTML=s.custom?s.custom():s.fields.map(csFieldHTML).join("");
@@ -5104,7 +5166,7 @@ function chatRenderLog(){
       {l:"Help me plan",q:"Help me plan "},has("generate_image")?{img:true,l:"A watercolor of",q:"/image a watercolor of "}:null,
       cap.vision?{l:"Describe a photo I attach",q:"Describe a photo I attach"}:null,
       has("run_python")?{l:"Write and run a Python script",q:"Write a Python script that "}:null,{l:"Summarize this:",q:"Summarize this: "}].filter(Boolean);
-    const name=ME.auth&&ME.name?ME.name.charAt(0).toUpperCase()+ME.name.slice(1):"";
+    const name=chatDisplayName();
     log.innerHTML=sys+`<div class="chat-empty"><h1>Hello${name?", "+escH(name):""}</h1><p class="greet-sub">${running?"How can I help you today?":"No model is loaded yet."}</p>`+
       (running?`<div class="sugg">${sugg.map(s=>`<button class="sugg-card" data-q="${escA(s.q)}">${s.img?sparkSVG():""}<span>${escH(s.l)}</span></button>`).join("")}</div>`
         :`<p class="state">The proxy is up but no model is running. Start one from the Dashboard's Models panel.</p>`)+`</div>`;
@@ -5222,7 +5284,7 @@ function chatUserContent(m,blind,imgTool=false){
   return parts;
 }
 function chatApiMessages(msgs,model){
-  const out=[], sys=(CS.systemMessage||"").trim(), blind=chatBlind(model), imgTool=blind&&chatImageToolOn(model);
+  const out=[], sys=chatSystemText(), blind=chatBlind(model), imgTool=blind&&chatImageToolOn(model);
   if(sys) out.push({role:"system",content:sys});
   for(const m of msgs){
     if(m.role==="user"){ out.push({role:"user",content:chatUserContent(m,blind,imgTool)}); continue; }

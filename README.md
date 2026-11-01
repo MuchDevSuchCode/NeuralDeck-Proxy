@@ -22,7 +22,13 @@ runs on **Linux and Windows** (macOS for everything but GPU telemetry).
   and tool calling with permission prompts: the deck's own weather, web
   search, page-fetch and clock tools, llama-server built-ins, a sandboxed
   JavaScript tool and MCP servers (relayed through the deck to avoid
-  CORS), with a platform-wide switch and a per-chat switch.
+  CORS), with a platform-wide switch and a per-chat switch. **About me**
+  (Lumen Settings → About me), as on the phone: a preferred name,
+  pronouns, birthday, occupation, home address (filled from the browser's
+  location on request) and anything else, all optional; whatever is filled
+  in joins the system message so the model can use it, and the name is the
+  greeting on a new chat. It stays in the browser and goes only to your
+  own server.
 * **Prompt Lab**: send a prompt to any loaded model and watch it stream,
   with time-to-first-token, prefill/decode throughput and draft acceptance
   measured per run.
