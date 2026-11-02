@@ -3629,7 +3629,7 @@ function tokRender(){
   $("tok-port").textContent=d.proxy_port;
   st.textContent=n?`REQUIRED · ${n} token${n===1?"":"s"}`:"OPEN · no tokens"; st.className="meta "+(n?"on":"open");
   const legacy=' disabled title="made before the deck kept secrets — Regenerate it once, then it can be shown and copied"';
-  $("tok-rows").innerHTML=d.tokens.map(t=>`<tr data-id="${escA(t.id)}"><td>${escH(t.name)||"—"}</td>`
+  $("tok-rows").innerHTML=d.tokens.map(t=>`<tr data-id="${escA(t.id)}"><td>${escH(t.name)||"—"}${t.user?` <span class="tok-legacy" title="issued when ${escA(t.user)} signed in from an app; revoked with the account, a password reset or losing Lumen access">at sign-in</span>`:""}</td>`
     +`<td class="tok-cell"><code class="tok-val">${escH(t.prefix)}…</code>`
     +`<button class="ibtn tok-eye" onclick="tokShow('${escA(t.id)}',this)" aria-label="Show token" title="show"${t.showable?"":legacy}>${svgI("eye")}</button>`
     +`<button class="ibtn" onclick="tokCopyId('${escA(t.id)}')" aria-label="Copy token" title="copy"${t.showable?"":legacy}>${svgI("copy")}</button>`

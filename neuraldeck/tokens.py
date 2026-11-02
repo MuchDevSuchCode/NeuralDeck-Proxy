@@ -8,6 +8,13 @@ directory (mode 0600): the SHA-256 the proxy checks against, and, so the
 page can show a token again, the secret itself. Revoking is deleting the
 row; regenerating gives a row a new secret and keeps its name and history.
 
+An app that signs in to the dashboard with a deck account (Lumen on the
+phone) can ask for a token in the same call: the account gets one of its
+own, made on first sign-in and handed back on every one after, so the app
+never needs a token pasted into it. Such a row carries the account's name
+in ``user``; deleting the account, resetting its password or taking away
+its Lumen access revokes it.
+
 The dashboard talks to the proxy on the user's behalf (the Chat tab, the
 Prompt Lab) and needs no token of its own: both processes run as the same
 user, so they share ``proxy_internal.key`` (mode 0600), which the proxy
@@ -87,7 +94,7 @@ def _hash(secret: str) -> str:
 def _public(t: dict) -> dict:
     return {"id": t["id"], "name": t.get("name") or "", "prefix": t.get("prefix", ""),
             "created": t.get("created"), "rotated": t.get("rotated"), "last_used": t.get("last_used"),
-            "showable": bool(t.get("secret"))}
+            "showable": bool(t.get("secret")), "user": t.get("user")}
 
 
 def list_tokens() -> list:
@@ -104,17 +111,54 @@ def _fresh() -> str:
     return PREFIX + secrets.token_urlsafe(32)
 
 
+def _row(name: str, user=None) -> tuple:
+    secret = _fresh()
+    row = {"id": secrets.token_hex(6), "name": (name or "").strip()[:64],
+           "prefix": secret[:len(PREFIX) + 6], "hash": _hash(secret), "secret": secret,
+           "created": int(time.time()), "last_used": None}
+    if user is not None:
+        row["user"] = user
+    return row, secret
+
+
 def create(name: str) -> tuple:
     """A new token: (its public row, the secret)."""
-    name = (name or "").strip()[:64]
-    secret = _fresh()
-    row = {"id": secrets.token_hex(6), "name": name, "prefix": secret[:len(PREFIX) + 6],
-           "hash": _hash(secret), "secret": secret, "created": int(time.time()), "last_used": None}
+    row, secret = _row(name)
     with _lock:
         tokens = list(_read())
         tokens.append(row)
         _write(tokens)
     return _public(row), secret
+
+
+def for_user(user: str, rotate: bool = False) -> tuple:
+    """The token issued to a deck account at sign-in: (public row, secret),
+    made on first use. An existing one is handed back as it is, or given a
+    new secret when ``rotate`` (or when its secret is not on file)."""
+    with _lock:
+        tokens = list(_read())
+        for t in tokens:
+            if t.get("user") == user:
+                if rotate or not t.get("secret"):
+                    new = _fresh()
+                    t.update({"prefix": new[:len(PREFIX) + 6], "hash": _hash(new), "secret": new,
+                              "rotated": int(time.time())})
+                    _write(tokens)
+                return _public(t), t["secret"]
+        row, secret = _row(f"Lumen ({user})" if user else "Lumen", user)
+        tokens.append(row)
+        _write(tokens)
+    return _public(row), secret
+
+
+def revoke_user(user: str) -> int:
+    """Revoke the token a deck account was issued; how many went."""
+    with _lock:
+        tokens = list(_read())
+        keep = [t for t in tokens if t.get("user") != user]
+        if len(keep) != len(tokens):
+            _write(keep)
+        return len(tokens) - len(keep)
 
 
 def secret(token_id: str):

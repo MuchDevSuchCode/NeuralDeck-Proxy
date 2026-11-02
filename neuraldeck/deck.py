@@ -376,10 +376,30 @@ def _set_cookie(resp: Response, sid: str) -> None:
                     samesite="lax", path="/")
 
 
+def _app_token(me: dict, rotate: bool = False) -> dict:
+    """What an app signing in gets for the proxy: ``proxy_token``, the
+    account's own token (made on first sign-in), or None when the proxy is
+    open (no tokens yet: making one would lock out every other client) or
+    the account has no Lumen access."""
+    if not tokens.required():
+        return {"proxy_token": None, "proxy_open": True}
+    if "chat" not in me.get("access", []) or me.get("must_change"):
+        return {"proxy_token": None, "proxy_open": False}
+    try:
+        row, secret = tokens.for_user(me.get("name") or "", rotate)
+    except OSError as e:
+        raise HTTPException(500, f"could not write {tokens.FILE}: {e}")
+    return {"proxy_token": secret, "proxy_token_id": row["id"], "proxy_open": False}
+
+
 @app.post("/api/login")
 async def login(request: Request, body: dict):
+    """Sign in. An app adds ``"token": true`` to be handed the proxy token
+    for the account as well (see ``_app_token``)."""
     if not config.DECK_AUTH:
-        return {"name": "", "role": "admin", "must_change": False, "auth": False}
+        me = {"name": "", "role": "admin", "access": list(users.VIEWS), "must_change": False}
+        extra = await asyncio.to_thread(_app_token, me) if body.get("token") else {}
+        return {**me, "auth": False, **extra}
     try:
         me = await asyncio.to_thread(users.authenticate, body.get("name"), body.get("password"),
                                      request.client.host if request.client else "")
@@ -389,7 +409,8 @@ async def login(request: Request, body: dict):
         await asyncio.sleep(0.5)   # a small brake on guessing
         raise HTTPException(401, "wrong user name or password")
     sid = await asyncio.to_thread(users.new_session, me["name"])
-    resp = JSONResponse({**me, "auth": True})
+    extra = await asyncio.to_thread(_app_token, me) if body.get("token") else {}
+    resp = JSONResponse({**me, "auth": True, **extra})
     _set_cookie(resp, sid)
     return resp
 
@@ -405,6 +426,24 @@ async def logout(request: Request):
 @app.get("/api/me")
 async def me(request: Request):
     return {**_user(request), "auth": bool(config.DECK_AUTH)}
+
+
+@app.post("/api/me/token")
+async def me_token(request: Request, body: dict = None):
+    """The signed-in account's proxy token, for an app that is already
+    signed in; ``{"rotate": true}`` gives it a new secret."""
+    return await asyncio.to_thread(_app_token, _user(request), bool((body or {}).get("rotate")))
+
+
+@app.delete("/api/me/token")
+async def me_token_revoke(request: Request):
+    """Signing an app out: revoke the account's proxy token."""
+    name = _user(request).get("name") or ""
+    try:
+        n = await asyncio.to_thread(tokens.revoke_user, name)
+    except OSError as e:
+        raise HTTPException(500, f"could not write {tokens.FILE}: {e}")
+    return {"revoked": n}
 
 
 @app.post("/api/me/password")
@@ -440,6 +479,7 @@ async def users_create(body: dict):
 async def users_delete(name: str, request: Request):
     try:
         await asyncio.to_thread(users.delete, name, _user(request).get("name"))
+        await asyncio.to_thread(tokens.revoke_user, name)
     except users.UserError as e:
         raise HTTPException(e.status, str(e))
     return {"users": users.list_users()}
@@ -451,6 +491,7 @@ async def users_password(name: str, body: dict):
     try:
         await asyncio.to_thread(users.set_password, name, body.get("password"), True)
         await asyncio.to_thread(users.drop_user_sessions, name)
+        await asyncio.to_thread(tokens.revoke_user, name)
     except users.UserError as e:
         raise HTTPException(e.status, str(e))
     return {"users": users.list_users()}
@@ -459,9 +500,10 @@ async def users_password(name: str, body: dict):
 @app.post("/api/users/{name}/role")
 async def users_role(name: str, body: dict, request: Request):
     try:
-        await asyncio.to_thread(users.set_role, name, body.get("role"), _user(request).get("name"))
+        u = await asyncio.to_thread(users.set_role, name, body.get("role"), _user(request).get("name"))
     except users.UserError as e:
         raise HTTPException(e.status, str(e))
+    await _drop_token_without_chat(u)
     return {"users": users.list_users()}
 
 
@@ -469,11 +511,18 @@ async def users_role(name: str, body: dict, request: Request):
 async def users_access(name: str, body: dict, request: Request):
     """{"role": "admin"|"user"} and/or {"access": ["dash", "chat", ...]}."""
     try:
-        await asyncio.to_thread(users.set_access, name, _user(request).get("name"),
-                                body.get("role"), body.get("access"))
+        u = await asyncio.to_thread(users.set_access, name, _user(request).get("name"),
+                                    body.get("role"), body.get("access"))
     except users.UserError as e:
         raise HTTPException(e.status, str(e))
+    await _drop_token_without_chat(u)
     return {"users": users.list_users()}
+
+
+async def _drop_token_without_chat(u) -> None:
+    """An account that loses Lumen loses the proxy token it was issued."""
+    if isinstance(u, dict) and "chat" not in u.get("access", []):
+        await asyncio.to_thread(tokens.revoke_user, u.get("name"))
 
 
 # ---------------------------------------------------------------------------

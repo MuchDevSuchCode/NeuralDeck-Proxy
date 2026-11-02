@@ -1197,6 +1197,19 @@ error shape (OpenAI or Anthropic).
   and copy icons are greyed out ("regenerate to show") until they are
   regenerated once.
 * Revoking the last token makes the proxy open again.
+* **Tokens issued at sign-in.** An app that signs in with a deck account
+  never needs a token pasted into it: it adds `"token": true` to
+  `POST /api/login` (`{"name", "password", "token": true}`) and the reply
+  carries `proxy_token`, a token of the account's own, named
+  "Lumen (*name*)" and tagged *at sign-in* in the table. It is made on the
+  first such sign-in and the same one comes back on every sign-in after,
+  on any device. An app already signed in gets it from `POST /api/me/token`
+  (`{"rotate": true}` gives it a new secret) and gives it up with
+  `DELETE /api/me/token`. Deleting the account, an admin password reset or
+  taking away its Lumen access revokes it. Accounts without Lumen access
+  get none, and while the proxy is open the reply says `"proxy_open": true`
+  with no token, since making the first token would close the proxy to
+  every other client.
 * Changes take effect at once: the proxy re-reads the file when it changes.
 * The Chat tab and Prompt Lab keep working without a token. They reach the
   proxy through the dashboard, which signs its own requests with a key the

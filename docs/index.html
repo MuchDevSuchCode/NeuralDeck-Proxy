@@ -1266,28 +1266,15 @@ with a few seconds to undo.</li>
 <p>History is kept in <code>bench.jsonl</code> in the data directory, capped at the
 newest 5,000 runs.</p>
 <h2 id="android-app"><a class="hash" href="#android-app" aria-label="Link to this section">#</a>Android app</h2>
-<p><code>android/</code> holds Lumen, a native Android client (Kotlin, Jetpack Compose)
-with the Chat tab's feature set, laid out like the Gemini app with a light
-and a dark theme:
-conversation drawer, streaming Markdown, thinking blocks with a
-reasoning-effort picker, a model picker with capability badges, photo and
-text-file attachments, edit/regenerate/continue/stop, and the web UI's
-sampling and penalty settings. It also gives the model an
-assistant's toolset: web search and page fetch, a calculator and a
-sandboxed JavaScript runner, weather, long-term memory, search over
-earlier chats, and phone tools (location, alarms, timers, reminders,
-calendar, contacts, maps, apps, clipboard, SMS/email drafts), plus
-llama-server's built-in tools and MCP servers, each with an Off/Ask/Allow
-policy. Signed in to the dashboard with an account, it also gets the
-deck's own tool pack (web search, Wikipedia, documents, spreadsheets,
-files, Python, GitHub, the deck itself, scheduled tasks, Home Assistant,
-email), image generation with sd-server's live preview and the <code>/image</code>
-command, download chips for the files tools make, and chats kept per
-account so the phone and the web Chat tab share one history. It talks to
-the proxy's <code>/v1</code> API (with a proxy token once one exists) and to the
-dashboard's <code>/api</code>, both on your LAN, so inference stays local. Build it
-with <code>./gradlew :app:assembleDebug</code> in <code>android/</code>; see
-<a href="https://github.com/MuchDevSuchCode/NeuralDeck-Proxy/blob/main/android/README.md">android/README.md</a>.</p>
+<p>Lumen, the native Android client (Kotlin, Jetpack Compose), lives in its
+own repository: <strong><a href="https://github.com/MuchDevSuchCode/lumen-android">MuchDevSuchCode/lumen-android</a></strong>.
+It is laid out like the Gemini app and talks to this proxy's <code>/v1</code> API
+(with a proxy token once one exists) and to the dashboard's <code>/api</code>: the
+models and their sampling settings, the deck's tool pack and image
+generation, chats shared with the web Lumen tab per account, voice turns
+and Live, an assistant overlay that can read the screen, a quick-settings
+tile and widget, reminders, and favorite and locked chats. Building and
+installing it are covered in that repository's README.</p>
 <h2 id="using-the-proxy"><a class="hash" href="#using-the-proxy" aria-label="Link to this section">#</a>Using the proxy</h2>
 <p>Point any OpenAI-compatible client at <strong><code>http://localhost:8080/v1</code></strong> (or
 the machine's address from elsewhere on your network). Until you generate a
@@ -1967,6 +1954,19 @@ Tokens made by an older NeuralDeck have no stored secret, so their eye
 and copy icons are greyed out (&quot;regenerate to show&quot;) until they are
 regenerated once.</li>
 <li>Revoking the last token makes the proxy open again.</li>
+<li><strong>Tokens issued at sign-in.</strong> An app that signs in with a deck account
+never needs a token pasted into it: it adds <code>&quot;token&quot;: true</code> to
+<code>POST /api/login</code> (<code>{&quot;name&quot;, &quot;password&quot;, &quot;token&quot;: true}</code>) and the reply
+carries <code>proxy_token</code>, a token of the account's own, named
+&quot;Lumen (<em>name</em>)&quot; and tagged <em>at sign-in</em> in the table. It is made on the
+first such sign-in and the same one comes back on every sign-in after,
+on any device. An app already signed in gets it from <code>POST /api/me/token</code>
+(<code>{&quot;rotate&quot;: true}</code> gives it a new secret) and gives it up with
+<code>DELETE /api/me/token</code>. Deleting the account, an admin password reset or
+taking away its Lumen access revokes it. Accounts without Lumen access
+get none, and while the proxy is open the reply says <code>&quot;proxy_open&quot;: true</code>
+with no token, since making the first token would close the proxy to
+every other client.</li>
 <li>Changes take effect at once: the proxy re-reads the file when it changes.</li>
 <li>The Chat tab and Prompt Lab keep working without a token. They reach the
 proxy through the dashboard, which signs its own requests with a key the
