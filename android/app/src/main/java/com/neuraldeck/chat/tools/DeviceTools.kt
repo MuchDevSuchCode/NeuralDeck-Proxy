@@ -1,6 +1,10 @@
 package com.neuraldeck.chat.tools
 
 import android.Manifest
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.doubleOrNull
+import androidx.core.app.NotificationManagerCompat
+import java.time.LocalTime
 import android.app.AlarmManager
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -228,22 +232,31 @@ class SetTimerTool : Tool() {
 /** schedule_reminder: a notification from this app at a given time. */
 class ReminderTool : Tool() {
     override val name = "schedule_reminder"
-    override val description = "Schedule a reminder notification from this app at a date and time (device timezone). Use for \"remind me to … at …\"."
+    override val description = "Schedule a reminder notification from this app (device timezone). Use for \"remind me to … at …\" and \"remind me in …\"."
     override val parameters = schema(
-        str("when", "Date and time in ISO 8601 local form, e.g. 2025-03-14T09:30"),
+        str("when", "When to remind: ISO 8601 local (2025-03-14T09:30), a time of day (19:15 or 7:15 pm, meaning today, or tomorrow if that has passed), or a duration from now (\"in 5 minutes\", \"2 hours\")"),
+        num("in_minutes", "Minutes from now, as an alternative to when"),
         str("message", "What to remind about"),
-        required = listOf("when", "message"),
+        required = listOf("message"),
     )
     override val group = "Device"
     override val permissions: List<String> get() = if (Build.VERSION.SDK_INT >= 33) listOf(Manifest.permission.POST_NOTIFICATIONS) else emptyList()
 
     override suspend fun run(args: JsonObject, ctx: ToolContext): ToolResult {
-        val whenS = args.string("when") ?: return ToolResult.error("when is required")
         val msg = args.string("message") ?: return ToolResult.error("message is required")
-        val at = parseLocal(whenS) ?: return ToolResult.error("Could not parse \"$whenS\"; use ISO 8601 like 2025-03-14T09:30")
+        val now = ZonedDateTime.now()
+        val minutes = args["in_minutes"]?.let { (it as? JsonPrimitive)?.doubleOrNull }
+        val whenS = args.string("when")
+        val at = when {
+            minutes != null -> now.plusSeconds((minutes * 60).toLong())
+            whenS != null -> parseWhen(whenS, now) ?: return ToolResult.error("Could not read \"$whenS\". Give when as ISO 8601 like 2025-03-14T09:30, a time like 19:15, or a duration like \"in 5 minutes\" (or in_minutes). It is now ${DateTimeTool.now()}.")
+            else -> return ToolResult.error("when or in_minutes is required. It is now ${DateTimeTool.now()}.")
+        }
         val millis = at.toInstant().toEpochMilli()
-        if (millis < System.currentTimeMillis() + 5_000) return ToolResult.error("That time is in the past (now is ${DateTimeTool.brief()})")
+        if (millis < System.currentTimeMillis() + 5_000) return ToolResult.error("That time is in the past; it is now ${DateTimeTool.now()}.")
         val c = ctx.app
+        if (!NotificationManagerCompat.from(c).areNotificationsEnabled())
+            return ToolResult.error("Notifications are turned off for Lumen, so a reminder could not be shown. Tell the user to turn them on under Android Settings → Apps → Lumen → Notifications, then try again.")
         ReminderReceiver.ensureChannel(c)
         val id = (millis / 1000).toInt() xor msg.hashCode()
         val r = ReminderStore.Reminder(id, millis, msg)
@@ -253,6 +266,37 @@ class ReminderTool : Tool() {
     }
 
     companion object {
+        private val DURATION = Regex("""(?i)^(?:in\s+)?\+?(\d+(?:\.\d+)?)\s*(min(?:ute)?s?|m|h(?:ou)?rs?|h|d(?:ay)?s?)$""")
+        private val CLOCK = Regex("""(?i)^(?:(today|tomorrow)\s+)?(?:at\s+)?(\d{1,2})(?::(\d{2}))?\s*(am|pm)?$""")
+
+        /** ISO 8601, a date, a time of day (today, else tomorrow), or a duration from now. */
+        fun parseWhen(s: String, now: ZonedDateTime): ZonedDateTime? {
+            val t = s.trim()
+            parseLocal(t)?.let { return it }
+            DURATION.matchEntire(t)?.let { m ->
+                val n = m.groupValues[1].toDouble()
+                val unit = m.groupValues[2].lowercase()
+                val seconds = when {
+                    unit.startsWith("m") -> n * 60
+                    unit.startsWith("h") -> n * 3600
+                    else -> n * 86400
+                }
+                return now.plusSeconds(seconds.toLong())
+            }
+            CLOCK.matchEntire(t)?.let { m ->
+                var hour = m.groupValues[2].toInt()
+                val minute = m.groupValues[3].ifEmpty { "0" }.toInt()
+                val ampm = m.groupValues[4].lowercase()
+                if (ampm == "pm" && hour < 12) hour += 12
+                if (ampm == "am" && hour == 12) hour = 0
+                if (hour > 23 || minute > 59) return null
+                var at = now.with(LocalTime.of(hour, minute))
+                if (m.groupValues[1].equals("tomorrow", ignoreCase = true) || (m.groupValues[1].isEmpty() && !at.isAfter(now))) at = at.plusDays(1)
+                return at
+            }
+            return null
+        }
+
         fun parseLocal(s: String): ZonedDateTime? {
             val t = s.trim()
             runCatching { return ZonedDateTime.parse(t) }

@@ -977,8 +977,8 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
                 if (n > 0) MessageStats(usagePrompt, n, null, if (gen > 0) n / gen else null, (tEnd - t0) / 1000.0, estimated = true) else null
             }
             // an inline <think> block the server did not split out
-            var finalContent = content.toString()
-            var finalThink = think.toString()
+            var finalContent = content.toString().trim()
+            var finalThink = think.toString().trim()
             if (finalContent.contains("<think>")) {
                 val (c, t) = ChatRequest.splitThink(finalContent); finalContent = c; finalThink = (finalThink + " " + t).trim()
             }
@@ -1064,7 +1064,11 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
                     val missing = tool.permissions.filter { androidx.core.content.ContextCompat.checkSelfPermission(app, it) != android.content.pm.PackageManager.PERMISSION_GRANTED }
                     val ok = missing.isEmpty() || ctx.requestPermissions(missing) ||
                         (tool.anyPermission && tool.permissions.any { androidx.core.content.ContextCompat.checkSelfPermission(app, it) == android.content.pm.PackageManager.PERMISSION_GRANTED })
-                    if (!ok) { list[i] = list[i].copy(status = "error", result = "The user did not grant the permission this tool needs"); persist(); continue }
+                    if (!ok) {
+                        val names = tool.permissions.joinToString(", ") { it.substringAfterLast('.').lowercase().replace('_', ' ') }
+                        list[i] = list[i].copy(status = "error", result = "Lumen does not have the $names permission, so this tool could not run. Tell the user they can grant it under Android Settings → Apps → Lumen → Permissions.")
+                        persist(); continue
+                    }
                 }
                 list[i] = list[i].copy(status = "running"); persist()
                 if (tool is DeckTool && tool.name == "generate_image") {

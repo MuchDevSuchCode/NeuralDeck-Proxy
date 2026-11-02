@@ -230,7 +230,8 @@ fun statsText(s: MessageStats): String {
     val parts = ArrayList<String>()
     s.predictedTokens?.let { parts.add("$it tokens") }
     s.predictedPerSecond?.let { parts.add(String.format("%.1f tok/s", it)) }
-    s.promptPerSecond?.let { pps -> s.promptTokens?.let { parts.add("prompt $it @ ${String.format("%.0f", pps)}/s") } }
+    // a cached prompt is "processed" in no time at all, which llama reports as a rate in the millions: not a number worth showing
+    s.promptPerSecond?.takeIf { it < 50_000 }?.let { pps -> s.promptTokens?.takeIf { it > 0 }?.let { parts.add("prompt $it @ ${String.format("%.0f", pps)}/s") } }
     s.seconds?.let { parts.add(String.format("%.1fs", it)) }
     return parts.joinToString(" · ") + if (s.estimated) " (est.)" else ""
 }
@@ -316,6 +317,11 @@ fun ToolCallCard(
             Column(Modifier.weight(1f)) {
                 Text(toolTitle(call.name), style = MaterialTheme.typography.labelLarge, color = scheme.onSurface)
                 Text(listOfNotNull(statusText, call.source).joinToString(" · "), style = MaterialTheme.typography.labelSmall, color = statusColor)
+                if (!expanded && (call.status == "error" || call.status == "denied")) {
+                    val reason = call.result?.lineSequence()?.firstOrNull { it.isNotBlank() }?.trim()
+                    if (!reason.isNullOrEmpty()) Text(reason, style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant, maxLines = 3,
+                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, modifier = Modifier.padding(top = 2.dp))
+                }
             }
             if (call.status == "running") { CircularProgressIndicator(Modifier.size(14.dp), strokeWidth = 2.dp); Spacer(Modifier.width(8.dp)) }
             Icon(if (expanded) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore, null, tint = scheme.onSurfaceVariant)

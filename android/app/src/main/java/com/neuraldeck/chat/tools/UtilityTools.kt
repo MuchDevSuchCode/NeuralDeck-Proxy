@@ -54,6 +54,9 @@ class DateTimeTool : Tool() {
             val now = ZonedDateTime.now()
             return now.format(DateTimeFormatter.ofPattern("EEEE d MMMM yyyy (zzz)", Locale.getDefault()))
         }
+
+        /** The date and the time of day, for a tool telling the model what "now" is. */
+        fun now(): String = ZonedDateTime.now().format(DateTimeFormatter.ofPattern("EEEE d MMMM yyyy HH:mm (zzz)", Locale.getDefault()))
     }
 }
 
