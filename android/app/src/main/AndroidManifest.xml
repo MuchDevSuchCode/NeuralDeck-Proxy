@@ -64,7 +64,22 @@
                 <data android:mimeType="text/plain" />
                 <data android:mimeType="image/*" />
             </intent-filter>
-            <!-- the digital-assistant gesture and a headset's voice button open Lumen listening -->
+            <!-- App Actions: "Hey Google, search for … on Lumen" -->
+            <meta-data android:name="android.app.shortcuts" android:resource="@xml/shortcuts" />
+        </activity>
+
+        <!-- Lumen over the app in use: the assistant gesture, the tile, the widget, the lock screen.
+             Its own task, out of Recents, so closing it leaves the app underneath as it was. -->
+        <activity
+            android:name=".OverlayActivity"
+            android:exported="true"
+            android:theme="@style/Theme.Lumen.Overlay"
+            android:launchMode="singleTask"
+            android:taskAffinity="com.neuraldeck.chat.overlay"
+            android:excludeFromRecents="true"
+            android:windowSoftInputMode="adjustResize"
+            android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|uiMode">
+            <!-- the assist gesture when Lumen is not the full assistant, and a headset's voice button -->
             <intent-filter>
                 <action android:name="android.intent.action.ASSIST" />
                 <category android:name="android.intent.category.DEFAULT" />
@@ -73,9 +88,42 @@
                 <action android:name="android.intent.action.VOICE_COMMAND" />
                 <category android:name="android.intent.category.DEFAULT" />
             </intent-filter>
-            <!-- App Actions: "Hey Google, search for … on Lumen" -->
-            <meta-data android:name="android.app.shortcuts" android:resource="@xml/shortcuts" />
         </activity>
+
+        <!-- the digital assistant: picking Lumen under default apps binds this -->
+        <service
+            android:name=".assist.AssistService"
+            android:exported="true"
+            android:permission="android.permission.BIND_VOICE_INTERACTION">
+            <intent-filter><action android:name="android.service.voice.VoiceInteractionService" /></intent-filter>
+            <meta-data android:name="android.voice_interaction" android:resource="@xml/interaction_service" />
+        </service>
+        <service
+            android:name=".assist.AssistSessionService"
+            android:exported="true"
+            android:permission="android.permission.BIND_VOICE_INTERACTION" />
+        <service
+            android:name=".assist.LumenRecognitionService"
+            android:exported="true">
+            <intent-filter><action android:name="android.speech.RecognitionService" /></intent-filter>
+            <meta-data android:name="android.speech" android:resource="@xml/recognizer" />
+        </service>
+
+        <!-- quick settings: Ask Lumen -->
+        <service
+            android:name=".assist.LumenTileService"
+            android:exported="true"
+            android:icon="@drawable/ic_spark_mono"
+            android:label="@string/tile_label"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter><action android:name="android.service.quicksettings.action.QS_TILE" /></intent-filter>
+        </service>
+
+        <!-- the home-screen bar -->
+        <receiver android:name=".assist.LumenWidget" android:exported="true" android:label="@string/tile_label">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_ask_info" />
+        </receiver>
 
         <!-- schedule_reminder posts its notification through this receiver -->
         <receiver android:name=".tools.ReminderReceiver" android:exported="false" />

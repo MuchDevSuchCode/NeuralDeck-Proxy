@@ -170,11 +170,11 @@ object ChatRequest {
     }
 
     /** Title generation body: a short, non-streaming, thinking-off request. */
-    fun titleBody(model: ModelInfo, prompt: String): JsonObject = buildJsonObject {
+    fun titleBody(model: ModelInfo, prompt: String, maxTokens: Int = 32): JsonObject = buildJsonObject {
         put("model", model.id)
         put("messages", buildJsonArray { add(buildJsonObject { put("role", "user"); put("content", prompt) }) })
         put("stream", false)
-        put("max_tokens", 32)
+        put("max_tokens", maxTokens)
         put("temperature", 0.3)
         if (model.kind == "llama.cpp") put("reasoning_format", "auto")
         putJsonObject("chat_template_kwargs") { put("enable_thinking", false) }

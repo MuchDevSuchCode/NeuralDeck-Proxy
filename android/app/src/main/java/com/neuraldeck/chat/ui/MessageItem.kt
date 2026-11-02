@@ -190,7 +190,7 @@ fun AssistantMessage(
             ToolMedia(c, if (generating) content else laterText)
         }
         if (content.isNotEmpty()) {
-            MarkdownText(content + if (generating) " ▍" else "", modifier = Modifier.fillMaxWidth())
+            RichMarkdown(content, generating, modifier = Modifier.fillMaxWidth())
         }
         if (message.error.isNotBlank() && !generating) {
             Text(message.error, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall,

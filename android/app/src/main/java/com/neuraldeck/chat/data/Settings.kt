@@ -90,6 +90,12 @@ data class Settings(
     val phoneVoice: String = "",
     /** Speech rate: 1 is normal. */
     val voiceSpeed: Double = 1.0,
+    /** In Live, talking over a reply cuts it short. */
+    val liveInterrupt: Boolean = true,
+    /** The assistant gesture, tile and widget work on the lock screen (tools off there). */
+    val lockScreenAssist: Boolean = true,
+    /** Three next questions under each reply. */
+    val followUps: Boolean = true,
     // display
     val showMessageStats: Boolean = true,
     val showThoughtInProgress: Boolean = true,

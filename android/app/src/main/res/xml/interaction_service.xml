@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Lumen as the phone's digital assistant: the gesture opens a session, which shows the overlay
+     with the screen's text and screenshot; the recognizer hands speech on to the phone's own. -->
+<voice-interaction-service xmlns:android="http://schemas.android.com/apk/res/android"
+    android:sessionService="com.neuraldeck.chat.assist.AssistSessionService"
+    android:recognitionService="com.neuraldeck.chat.assist.LumenRecognitionService"
+    android:supportsAssist="true"
+    android:supportsLaunchVoiceAssistFromKeyguard="true" />

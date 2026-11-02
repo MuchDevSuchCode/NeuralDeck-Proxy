@@ -36,6 +36,7 @@ import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.Image
 import androidx.compose.material.icons.outlined.Mic
+import androidx.compose.material.icons.outlined.GraphicEq
 import androidx.compose.material.icons.outlined.VolumeOff
 import com.neuraldeck.chat.voice.VoiceState
 import androidx.compose.material.icons.outlined.Stop
@@ -84,6 +85,10 @@ fun Composer(
     voice: VoiceState, onMic: () -> Unit, onStopVoice: () -> Unit,
     onRemoveAttachment: (Int) -> Unit, onAttachImage: (Uri) -> Unit, onAttachFile: (Uri) -> Unit,
     onSend: (String) -> Unit, onStop: () -> Unit,
+    /** Live: shown in place of the send button while there is nothing to send, as Gemini does. */
+    onLive: (() -> Unit)? = null,
+    /** Open with the keyboard up (the widget's text pill). */
+    autoFocus: Boolean = false,
 ) {
     // a TextFieldValue, so text put in from outside (a suggestion, a share, the Image chip) leaves the cursor at its end
     var field by rememberSaveable(stateSaver = TextFieldValue.Saver) { mutableStateOf(TextFieldValue("")) }
@@ -94,6 +99,7 @@ fun Composer(
         if (takeFocus) runCatching { focus.requestFocus() }
     }
     var attachMenu by remember { mutableStateOf(false) }
+    LaunchedEffect(autoFocus) { if (autoFocus) runCatching { focus.requestFocus() } }
     LaunchedEffect(Unit) {
         sharedText.collect { shared -> if (shared != null) { setText(shared); sharedText.value = null } }
     }
@@ -194,7 +200,12 @@ fun Composer(
                         }
                     } else {
                         val ready = canSend && (text.isNotBlank() || attachments.isNotEmpty())
-                        FilledIconButton(onClick = { val t = text; setText("", takeFocus = false); onSend(t) }, enabled = ready, modifier = Modifier.size(40.dp),
+                        if (!ready && onLive != null && voice == VoiceState.Idle && text.isBlank() && attachments.isEmpty()) {
+                            FilledIconButton(onClick = onLive, modifier = Modifier.size(40.dp),
+                                colors = IconButtonDefaults.filledIconButtonColors(containerColor = MaterialTheme.colorScheme.primaryContainer, contentColor = MaterialTheme.colorScheme.onPrimaryContainer)) {
+                                Icon(Icons.Outlined.GraphicEq, contentDescription = "Live", Modifier.size(20.dp))
+                            }
+                        } else FilledIconButton(onClick = { val t = text; setText("", takeFocus = false); onSend(t) }, enabled = ready, modifier = Modifier.size(40.dp),
                             colors = IconButtonDefaults.filledIconButtonColors(
                                 containerColor = MaterialTheme.colorScheme.primary, contentColor = MaterialTheme.colorScheme.onPrimary,
                                 disabledContainerColor = MaterialTheme.colorScheme.surfaceContainerHighest, disabledContentColor = MaterialTheme.colorScheme.outline)) {

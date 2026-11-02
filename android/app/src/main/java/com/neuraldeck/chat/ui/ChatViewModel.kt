@@ -276,6 +276,161 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
     private suspend fun awaitReady(): Boolean =
         withTimeoutOrNull(15_000) { connection.first { it is Connection.Ok } } != null
 
+    // ── Live ──────────────────────────────────────────────────────────────
+
+    /** A Live conversation: null when off. `reply` is the answer being spoken, for the captions. */
+    data class LiveState(val paused: Boolean = false, val heard: String = "", val reply: String = "", val quiet: Int = 0)
+    private val _live = MutableStateFlow<LiveState?>(null)
+    val live: StateFlow<LiveState?> = _live
+    val voiceAudible: StateFlow<Boolean> = voice.audible
+    private val bargeIn = com.neuraldeck.chat.voice.BargeIn(app)
+    /** The running generation came from Live: its reply is streamed into the voice. */
+    private var liveTurn = false
+    private var liveJobs: List<Job> = emptyList()
+
+    private suspend fun micGranted(): Boolean {
+        val perm = android.Manifest.permission.RECORD_AUDIO
+        if (androidx.core.content.ContextCompat.checkSelfPermission(ndApp, perm) == android.content.pm.PackageManager.PERMISSION_GRANTED) return true
+        if (permissionRequester?.invoke(listOf(perm)) == true) return true
+        toasts.tryEmit("Lumen needs the microphone to listen"); return false
+    }
+
+    fun startLive() {
+        viewModelScope.launch {
+            if (!micGranted()) return@launch
+            if (_streaming.value != null) stop()
+            voiceTurn = false
+            voice.stopListening(); voice.stopSpeaking()
+            _live.value = LiveState()
+            liveJobs.forEach { it.cancel() }
+            liveJobs = listOf(
+                // the reply, sentence by sentence, into the voice as it arrives
+                viewModelScope.launch {
+                    _streaming.collect { st ->
+                        if (liveTurn && st != null && st.content.isNotEmpty()) {
+                            voice.feed(st.messageId, st.content)
+                            _live.value = _live.value?.copy(reply = st.content)
+                        }
+                    }
+                },
+                // talking over the reply interrupts it, but only while sound is actually coming out
+                viewModelScope.launch {
+                    voice.audible.collect { on ->
+                        if (on && _live.value?.paused == false && settings.value.liveInterrupt) bargeIn.start(viewModelScope) { liveInterrupt() }
+                        else bargeIn.stop()
+                    }
+                },
+            )
+            liveListen()
+        }
+    }
+
+    fun endLive() {
+        if (_live.value == null) return
+        _live.value = null
+        liveJobs.forEach { it.cancel() }; liveJobs = emptyList()
+        bargeIn.stop()
+        voice.stopListening(); voice.stopSpeaking()
+        if (liveTurn) { liveTurn = false; stop() }
+    }
+
+    fun liveTogglePause() {
+        val l = _live.value ?: return
+        if (l.paused) { _live.value = l.copy(paused = false, quiet = 0); liveListen() }
+        else {
+            _live.value = l.copy(paused = true)
+            bargeIn.stop(); voice.stopListening(); voice.stopSpeaking()
+            if (liveTurn) { liveTurn = false; stop() }
+        }
+    }
+
+    /** Cut the reply short (a tap, or the user talking over it) and listen. */
+    fun liveInterrupt() {
+        if (_live.value == null) return
+        bargeIn.stop()
+        val wasStreaming = liveTurn
+        liveTurn = false
+        voice.stopSpeaking()
+        if (wasStreaming) stop()
+        _live.value = _live.value?.copy(paused = false)
+        liveListen()
+    }
+
+    private fun liveListen() {
+        val l = _live.value ?: return
+        if (l.paused) return
+        voice.listen(onHeard = { heard ->
+            val cur = _live.value ?: return@listen
+            if (heard.isNullOrBlank()) {
+                // silence twice in a row: hold rather than beep forever
+                val q = cur.quiet + 1
+                _live.value = if (q >= 2) cur.copy(paused = true, quiet = 0) else cur.copy(quiet = q)
+                if (q < 2) liveListen()
+                return@listen
+            }
+            _live.value = cur.copy(heard = heard, reply = "", quiet = 0)
+            viewModelScope.launch {
+                if (!awaitReady()) { toasts.tryEmit("Not connected to the proxy"); _live.value = _live.value?.copy(paused = true); return@launch }
+                liveTurn = true
+                voice.beginStream(speakOptions())
+                if (!send(heard)) { liveTurn = false; voice.stopSpeaking(); liveListen() }
+            }
+        }, onError = { toasts.tryEmit(it); _live.value = _live.value?.copy(paused = true) })
+    }
+
+    /** A Live reply finished: speak what is left, then listen for the next turn. */
+    private fun liveAfter(o: RoundOutcome?) {
+        liveTurn = false
+        if (o == null || o.stopped) return
+        if (o.error.isNotEmpty()) toasts.tryEmit(o.error)
+        voice.endStream(o.msgId, if (o.error.isEmpty()) o.content else "") {
+            if (_live.value?.paused == false) liveListen()
+        }
+    }
+
+    // ── follow-ups ────────────────────────────────────────────────────────
+
+    /** Suggested next messages for the last reply, keyed by that reply's id. */
+    val followUps = MutableStateFlow<Pair<String, List<String>>?>(null)
+
+    private suspend fun suggestFollowUps(cid: String, model: ModelInfo, msgId: String, reply: String) {
+        val s = settings.value
+        val user = db.messages().list(cid).lastOrNull { it.role == "user" }?.content ?: return
+        val prompt = "Here is the end of a conversation.\n\nUser: ${user.take(800)}\n\nAssistant: ${reply.take(2000)}\n\n" +
+            "Write three short follow-up messages the user might send next, in the user's own voice, each under ten words. " +
+            "One per line. No numbering, no quotes, nothing else."
+        val raw = runCatching { api.complete(s.baseUrl, s.apiKey, ChatRequest.titleBody(model, prompt, maxTokens = 80)) }.getOrNull() ?: return
+        val items = ChatRequest.splitThink(raw).first.lines()
+            .map { it.trim().trimStart('-', '*', '•', ' ').replace(Regex("^\\d+[.)]\\s*"), "").trim().trim('"', '\u201c', '\u201d', '\'') }
+            .filter { it.length in 3..100 }.distinct().take(3)
+        if (items.isEmpty()) return
+        // only if that reply is still the last thing in the open chat
+        if (_currentId.value == cid && db.messages().list(cid).lastOrNull()?.id == msgId && _streaming.value == null) followUps.value = msgId to items
+    }
+
+    // ── the overlay ───────────────────────────────────────────────────────
+
+    /** The screen the assistant was called over, as two attachments: its picture when there is one, and its text. */
+    fun addScreen(screen: com.neuraldeck.chat.assist.Screen) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val add = ArrayList<Attachment>()
+            val label = SCREEN_PREFIX + screen.app.ifBlank { "screen" }
+            screen.shot?.let { path ->
+                val src = java.io.File(path)
+                if (src.exists()) {
+                    val dst = java.io.File(Images.dir(ndApp), "${UUID.randomUUID()}.jpg")
+                    runCatching { src.copyTo(dst, overwrite = true) }.onSuccess { add += Attachment("image", "$label.jpg", "image/jpeg", dst.absolutePath) }
+                }
+            }
+            if (screen.text.isNotBlank()) add += Attachment("text", "$label.txt", "text/plain",
+                "The user is looking at this screen" + (if (screen.app.isNotBlank()) " in ${screen.app}" else "") + ". Its visible text:\n" + screen.text)
+            _pending.value = _pending.value + add
+        }
+    }
+
+    /** A chat started on the lock screen runs without tools: nothing personal is read or done before an unlock. */
+    fun lockScreenMode() { if (_currentId.value == null) _pendingNoTools.value = true }
+
     /** After a spoken turn: read the reply, then listen again when hands-free is on. */
     private fun afterReply(content: String) {
         if (!voiceTurn) return
@@ -593,6 +748,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
     // ── conversations ─────────────────────────────────────────────────────
 
     fun newChat() {
+        followUps.value = null
         _currentId.value = null
         _pickedModel.value = ""
         discardPending()
@@ -600,6 +756,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun openConversation(id: String) {
+        followUps.value = null
         _currentId.value = id
         _pickedModel.value = ""
         discardPending()
@@ -727,16 +884,18 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
         return cid
     }
 
-    fun send(text: String) {
+    /** Sends a message; true when a model reply is now on its way (Live waits on that). */
+    fun send(text: String): Boolean {
         val atts = _pending.value
-        if (text.isBlank() && atts.isEmpty()) return
-        if (_streaming.value != null) return
+        if (text.isBlank() && atts.isEmpty()) return false
+        if (_streaming.value != null) return false
+        followUps.value = null
         when (val cmd = ImageCommand.parse(text)) {
-            is ImageCommand.Error -> { toasts.tryEmit(cmd.message); return }
-            is ImageCommand.Run -> { runImageCommand(text, cmd, atts); return }
+            is ImageCommand.Error -> { toasts.tryEmit(cmd.message); return false }
+            is ImageCommand.Run -> { runImageCommand(text, cmd, atts); return false }
             ImageCommand.NotCommand -> {}
         }
-        val model = selectedModel.value ?: run { toasts.tryEmit("No model is loaded on the server"); return }
+        val model = selectedModel.value ?: run { toasts.tryEmit("No model is loaded on the server"); return false }
         _pending.value = emptyList()
         viewModelScope.launch {
             val now = System.currentTimeMillis()
@@ -747,6 +906,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
                 attachmentsJson = ChatRequest.json.encodeToString(atts), createdAt = now, position = pos))
             generate(cid, model, pos + 1, isFirstExchange = pos == 0)
         }
+        return true
     }
 
     /** `/image …`: straight to the deck's image model, with no chat model in between. */
@@ -883,8 +1043,13 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
             } finally {
                 withContext(NonCancellable) { _streaming.value = null; _toolAsk.value = null; pushChat(cid) }
             }
+            val wasVoice = voiceTurn || liveTurn
+            if (liveTurn) liveAfter(outcome)
             val o = outcome ?: run { voiceTurn = false; return@launch }
             if (o.error.isEmpty() && !o.stopped) afterReply(o.content) else voiceTurn = false
+            if (o.error.isEmpty() && !o.stopped && !wasVoice && s.followUps && o.content.isNotBlank()) {
+                viewModelScope.launch { suggestFollowUps(cid, model, o.msgId, o.content) }
+            }
             if (o.error.isNotEmpty()) toasts.tryEmit(o.error)
             else if (isFirstExchange && s.titleUseLlm && !o.stopped) {
                 val history = db.messages().list(cid).filter { it.position < position }
@@ -1125,9 +1290,15 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     override fun onCleared() {
+        bargeIn.stop()
+        liveJobs.forEach { it.cancel() }
         voice.shutdown()
         streamJob?.cancel()
         super.onCleared()
+    }
+    companion object {
+        /** Attachment names that came from the screen, so the overlay knows they are already added. */
+        const val SCREEN_PREFIX = "Screen · "
     }
 }
 

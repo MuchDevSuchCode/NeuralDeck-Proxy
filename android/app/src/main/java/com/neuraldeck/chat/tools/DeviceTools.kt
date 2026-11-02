@@ -332,7 +332,7 @@ class ReminderReceiver : BroadcastReceiver() {
             Intent(context, ReminderReceiver::class.java).setAction(a).putExtra("id", id).putExtra("message", msg),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
         val n = NotificationCompat.Builder(context, CHANNEL)
-            .setSmallIcon(R.drawable.ic_launcher_foreground).setContentTitle("Reminder").setContentText(msg)
+            .setSmallIcon(R.drawable.ic_spark_mono).setContentTitle("Reminder").setContentText(msg)
             .setStyle(NotificationCompat.BigTextStyle().bigText(msg)).setContentIntent(open).setAutoCancel(true)
             .setCategory(NotificationCompat.CATEGORY_REMINDER)
             .addAction(0, "Snooze $SNOOZE_MINUTES min", action(ACTION_SNOOZE, 1))

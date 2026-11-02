@@ -17,6 +17,9 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -100,7 +103,8 @@ class Voice(private val app: Application, private val scope: CoroutineScope) {
         cancelListening()
         if (!recognitionAvailable) { onError("This phone has no speech recogniser"); onHeard(null); return@post }
         this.onHeard = onHeard
-        val r = SpeechRecognizer.createSpeechRecognizer(app)
+        val r = com.neuraldeck.chat.assist.Recognizers.external(app)?.let { SpeechRecognizer.createSpeechRecognizer(app, it) }
+            ?: SpeechRecognizer.createSpeechRecognizer(app)
         recognizer = r
         r.setRecognitionListener(object : RecognitionListener {
             override fun onReadyForSpeech(params: Bundle?) { _state.value = VoiceState.Listening("") }
@@ -160,6 +164,112 @@ class Voice(private val app: Application, private val scope: CoroutineScope) {
     private var speakJob: Job? = null
     private var player: MediaPlayer? = null
 
+    /** Sound is coming out right now (not just "a reply is on its way"): Live shows Speaking and listens for interruptions only then. */
+    private val _audible = MutableStateFlow(false)
+    val audible: StateFlow<Boolean> = _audible.asStateFlow()
+
+    // ── streaming speech, for Live: sentences are spoken as the reply arrives ──
+
+    private var stream: Channel<String>? = null
+    private var streamKey = ""
+    private var streamText = ""
+    private var streamUsed = 0
+    private var streamDone: (() -> Unit)? = null
+
+    /** Opens a stream: what `feed` hands over is spoken in order until `endStream`. */
+    fun beginStream(opts: SpeakOptions) = main.post {
+        stopSpeakingNow()
+        cancelListening()
+        val ch = Channel<String>(Channel.UNLIMITED)
+        stream = ch; streamKey = ""; streamText = ""; streamUsed = 0; streamDone = null
+        _state.value = VoiceState.Speaking
+        speakJob = scope.launch {
+            try { consume(ch, opts) } catch (e: CancellationException) { return@launch }
+            main.post {
+                releasePlayer(); _audible.value = false
+                if (stream === ch) stream = null
+                val cb = streamDone; streamDone = null
+                if (_state.value is VoiceState.Speaking) _state.value = VoiceState.Idle
+                cb?.invoke()
+            }
+        }
+    }
+
+    /** The reply so far (Markdown, growing); `key` names the message, which changes between tool rounds. */
+    fun feed(key: String, text: String) = main.post {
+        val ch = stream ?: return@post
+        if (key != streamKey) { flushRest(ch); streamKey = key; streamText = ""; streamUsed = 0 }
+        streamText = text
+        val cut = sentenceCut(text, streamUsed)
+        if (cut > streamUsed) { send(ch, text.substring(streamUsed, cut)); streamUsed = cut }
+    }
+
+    /** The reply is complete: speak what is left, then call `onDone` once the last word has been said. */
+    fun endStream(key: String, finalText: String, onDone: () -> Unit) = main.post {
+        val ch = stream ?: run { onDone(); return@post }
+        if (key != streamKey) { flushRest(ch); streamKey = key; streamUsed = 0 }
+        streamText = finalText
+        flushRest(ch)
+        streamDone = onDone
+        ch.close()
+    }
+
+    private fun flushRest(ch: Channel<String>) {
+        if (streamUsed < streamText.length) send(ch, streamText.substring(streamUsed))
+        streamUsed = streamText.length
+    }
+
+    private fun send(ch: Channel<String>, md: String) {
+        val plain = spokenText(md)
+        if (plain.isNotBlank()) ch.trySend(plain)
+    }
+
+    /**
+     * The end of the last whole sentence after `from`, or `from` when there is
+     * none yet. A fenced code block still open is never cut into.
+     */
+    private fun sentenceCut(t: String, from: Int): Int {
+        var cut = from
+        var i = t.length - 2
+        while (i >= from) {
+            val c = t[i]
+            if ((c == '.' || c == '!' || c == '?' || c == ':' || c == '\n') && t[i + 1].isWhitespace()) { cut = i + 1; break }
+            i--
+        }
+        if (cut - from < 12 && !(cut > from && t[cut - 1] == '\n')) return from
+        val fences = Regex("```").findAll(t.substring(0, cut)).count()
+        if (fences % 2 == 1) cut = minOf(cut, t.lastIndexOf("```", cut))
+        return maxOf(cut, from)
+    }
+
+    /** Speaks the stream's pieces in order; the server renders the next one while this one plays. */
+    private suspend fun consume(ch: Channel<String>, opts: SpeakOptions) = coroutineScope {
+        val server = synth?.takeIf { opts.engine != VoiceEngine.PHONE }
+        var useServer = server != null
+        val clips = Channel<Pair<String, Deferred<Pair<ByteArray, String>?>?>>(2)
+        launch {
+            for (piece in ch) {
+                val d = if (useServer && server != null) async(Dispatchers.IO) {
+                    try { server(piece, opts.serverVoice, opts.speed) } catch (e: CancellationException) { throw e } catch (e: Exception) { null }
+                } else null
+                clips.send(piece to d)
+            }
+            clips.close()
+        }
+        for ((piece, d) in clips) {
+            val clip = d?.await()
+            _audible.value = true
+            if (clip != null) {
+                val file = withContext(Dispatchers.IO) { File(app.cacheDir, "tts-${System.nanoTime()}.${ext(clip.second)}").apply { writeBytes(clip.first) } }
+                play(file)
+            } else {
+                if (d != null) useServer = false     // the server failed: the rest goes to the phone
+                speakOnPhone(piece, opts)
+            }
+        }
+        _audible.value = false
+    }
+
     /** Reads `text` (a reply, Markdown and all) aloud; `onDone` runs when it ends or is stopped. */
     fun speak(text: String, opts: SpeakOptions = SpeakOptions(), onDone: () -> Unit) = main.post {
         stopSpeakingNow()
@@ -172,12 +282,13 @@ class Voice(private val app: Application, private val scope: CoroutineScope) {
         speakJob = scope.launch {
             var spokenByServer = false
             try {
+                _audible.value = true
                 if (server != null) spokenByServer = speakFromServer(plain, opts, server)
                 if (!spokenByServer) speakOnPhone(plain, opts)
             } catch (e: CancellationException) {
                 return@launch
             } finally {
-                main.post { releasePlayer(); if (_state.value is VoiceState.Speaking) spoken() }
+                main.post { releasePlayer(); _audible.value = false; if (_state.value is VoiceState.Speaking) spoken() }
             }
         }
     }
@@ -187,6 +298,8 @@ class Voice(private val app: Application, private val scope: CoroutineScope) {
     /** The stop itself, for code already on the main thread: a posted stop would land after what it was meant to precede. */
     private fun stopSpeakingNow() {
         speakJob?.cancel(); speakJob = null
+        stream?.close(); stream = null; streamDone = null
+        _audible.value = false
         releasePlayer()
         runCatching { tts?.stop() }
         if (_state.value is VoiceState.Speaking) {

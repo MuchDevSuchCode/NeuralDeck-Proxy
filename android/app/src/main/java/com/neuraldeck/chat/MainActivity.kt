@@ -43,6 +43,7 @@ class MainActivity : ComponentActivity() {
         }
         handleShare(intent)
         handleVoice(intent)
+        handleOpen(intent)
         setContent {
             val settings by vm.settings.collectAsStateWithLifecycle()
             LumenTheme(mode = settings.theme) {
@@ -55,7 +56,17 @@ class MainActivity : ComponentActivity() {
         super.onNewIntent(intent)
         handleShare(intent)
         handleVoice(intent)
+        handleOpen(intent)
     }
+
+    /** "Open Lumen" from the overlay: the chat it started. */
+    private fun handleOpen(intent: Intent?) {
+        val id = intent?.getStringExtra(EXTRA_OPEN_CHAT) ?: return
+        vm.openConversation(id)
+        intent.removeExtra(EXTRA_OPEN_CHAT)
+    }
+
+    companion object { const val EXTRA_OPEN_CHAT = "openChat" }
 
     override fun onResume() {
         super.onResume()

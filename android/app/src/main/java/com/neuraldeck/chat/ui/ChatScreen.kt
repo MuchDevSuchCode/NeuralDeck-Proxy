@@ -81,12 +81,14 @@ fun AppRoot(vm: ChatViewModel) {
         DeckLinks(settings.deckBase, settings.deckSession, vm.deck.client, vm::openGenerated)
     }
     CompositionLocalProvider(LocalDeckLinks provides links) {
+        val live by vm.live.collectAsStateWithLifecycle()
         if (showSettings) {
             BackHandler { showSettings = false }
             SettingsScreen(vm, onBack = { showSettings = false })
         } else {
             ChatScreen(vm, onOpenSettings = { showSettings = true })
         }
+        if (live != null) LiveScreen(vm)
     }
 }
 
@@ -112,6 +114,7 @@ fun ChatScreen(vm: ChatViewModel, onOpenSettings: () -> Unit) {
     val deckState by vm.deckState.collectAsStateWithLifecycle()
     val deckTools by vm.deckTools.collectAsStateWithLifecycle()
     val voiceState by vm.voiceState.collectAsStateWithLifecycle()
+    val followUps by vm.followUps.collectAsStateWithLifecycle()
 
     val drawerState = rememberDrawerState(DrawerValue.Closed)
     val scope = rememberCoroutineScope()
@@ -139,11 +142,12 @@ fun ChatScreen(vm: ChatViewModel, onOpenSettings: () -> Unit) {
     LaunchedEffect(dragged) { if (dragged) follow = false }
     LaunchedEffect(atBottom) { if (atBottom) follow = true }
     val showSystem = settings.showSystemMessage && settings.systemMessage.isNotBlank()
-    val itemCount = messages.size + 1 + if (showSystem) 1 else 0
+    val showFollowUps = streaming == null && messages.isNotEmpty() && followUps?.first == messages.last().id
+    val itemCount = messages.size + 1 + (if (showSystem) 1 else 0) + (if (showFollowUps) 1 else 0)
     val tail = streaming?.content?.length ?: 0
     val tailThink = streaming?.think?.length ?: 0
     val tailTools = streaming?.toolCalls?.joinToString { it.status } ?: ""
-    LaunchedEffect(messages.size, tail, tailThink, tailTools, toolAsk?.call?.id, currentId, streaming?.progress, streaming?.imageProgress?.step) {
+    LaunchedEffect(messages.size, tail, tailThink, tailTools, toolAsk?.call?.id, currentId, streaming?.progress, streaming?.imageProgress?.step, showFollowUps) {
         if (follow && messages.isNotEmpty()) listState.scrollToItem(itemCount - 1)
     }
     LaunchedEffect(currentId) { follow = true }
@@ -254,6 +258,7 @@ fun ChatScreen(vm: ChatViewModel, onOpenSettings: () -> Unit) {
                     voice = voiceState, onMic = vm::startVoice, onStopVoice = vm::stopVoice,
                     onRemoveAttachment = vm::removeAttachment, onAttachImage = vm::addImage, onAttachFile = vm::addFile,
                     onSend = vm::send, onStop = { vm.stopVoice(); vm.stop() },
+                    onLive = vm::startLive,
                 )
             },
             snackbarHost = { SnackbarHost(snackbar) },
@@ -295,6 +300,11 @@ fun ChatScreen(vm: ChatViewModel, onOpenSettings: () -> Unit) {
                                     onDelete = { vm.deleteMessage(m) },
                                 )
                             }
+                            Spacer(Modifier.height(16.dp))
+                        }
+                        val fu = followUps
+                        if (streaming == null && fu != null && fu.first == messages.last().id) item(key = "followups") {
+                            FollowUpChips(fu.second) { vm.send(it) }
                             Spacer(Modifier.height(16.dp))
                         }
                         item(key = "tail") { Spacer(Modifier.height(8.dp)) }

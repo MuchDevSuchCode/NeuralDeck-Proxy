@@ -356,6 +356,7 @@ private fun ChatPage(f: Form) {
     val d = f.d
     Group("Instructions") {
         TextRow("System message", d.systemMessage, multiline = true, help = "How the model should behave. Blank gives a short default that explains the tools.", capitalize = true) { v -> f.edit { it.copy(systemMessage = v) } }
+        SwitchRow("Suggest follow-ups", "After each reply, offer three next questions to tap. One small extra request.", d.followUps) { v -> f.edit { it.copy(followUps = v) } }
         SwitchRow("Tell the model today's date", "The date only: a clock would change every minute and make the server re-read the whole conversation each message.", d.injectDateTime) { v -> f.edit { it.copy(injectDateTime = v) } }
         EnumRow("Reasoning effort", Effort.entries, d.reasoningEffort, { it.label },
             help = "Default leaves thinking to the model's template; Off disables it; Low, Medium and High set a thinking budget.") { v -> f.edit { it.copy(reasoningEffort = v) } }
@@ -379,6 +380,7 @@ private fun VoicePage(vm: ChatViewModel, f: Form) {
     Group("Speaking", help = "The microphone in the composer uses the phone's speech recogniser.") {
         SwitchRow("Read replies aloud", "When you spoke the question, the answer is spoken back.", d.voiceReplies) { v -> f.edit { it.copy(voiceReplies = v) } }
         SwitchRow("Hands-free turns", "After a spoken reply, listen again for the next question. Say nothing to end the conversation.", d.voiceHandsFree, enabled = d.voiceReplies) { v -> f.edit { it.copy(voiceHandsFree = v) } }
+        SwitchRow("Live: interrupt by talking", "In Live, start speaking to cut a reply short. Tapping the screen always works.", d.liveInterrupt) { v -> f.edit { it.copy(liveInterrupt = v) } }
     }
     Group("The voice") {
         SegmentedRow("Read by", VoiceEngine.entries, d.voiceEngine, { it.label },
@@ -430,7 +432,8 @@ private fun VoicePage(vm: ChatViewModel, f: Form) {
         }
     }
     val ctx = androidx.compose.ui.platform.LocalContext.current
-    Group("Assistant", help = "Pick Lumen as the digital assistant and the assistant gesture (a swipe from a bottom corner, or the side key when it is set to the assistant) opens it listening. “Hey Google, open Lumen” works as well.") {
+    Group("Assistant", help = "Pick Lumen as the digital assistant and the assistant gesture (a swipe from a bottom corner) opens Lumen as a sheet over the app you are in, listening, with “Add this screen” to ask about what is showing. Turn on “Use text from screen” and “Use screenshot” in that same Android page for it. A quick-settings tile and a home-screen widget open the same sheet.") {
+        SwitchRow("Use on the lock screen", "The gesture, the tile and the widget work without unlocking. Those chats run with tools off, and opening the full app asks to unlock.", d.lockScreenAssist) { v -> f.edit { it.copy(lockScreenAssist = v) } }
         ButtonRow("Make Lumen the assistant app", "Opens the phone's digital assistant setting.", label = "Open") {
             val open = listOf(android.provider.Settings.ACTION_VOICE_INPUT_SETTINGS, android.provider.Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS, android.provider.Settings.ACTION_SETTINGS)
             for (a in open) if (runCatching { ctx.startActivity(android.content.Intent(a).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)) }.isSuccess) break
