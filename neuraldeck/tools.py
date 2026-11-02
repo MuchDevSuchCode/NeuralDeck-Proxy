@@ -68,6 +68,7 @@ from urllib.parse import quote, urlsplit
 import httpx
 
 from . import chats, config, docgen
+from .speech_text import speakable
 
 # deck.py fills this in at startup: live telemetry, the launcher, the
 # scheduler, the event loop. Without it the deck-side tools are not offered.
@@ -103,7 +104,7 @@ DEFINITIONS = [
          "latitude": {"type": "number"}, "longitude": {"type": "number"},
          "days": {"type": "integer", "description": "Forecast days, 1–7 (default 3)."},
          "units": {"type": "string", "enum": ["metric", "imperial"],
-                   "description": "imperial (°F, mph, in) or metric (°C, km/h, mm). Default imperial; "
+                   "description": "imperial (degrees Fahrenheit, mph, in) or metric (degrees Celsius, km/h, mm). Default imperial; "
                                   "use metric only when the user asks for it."}}),
     _fn("web_search",
         "Search the web. Returns titles, URLs and snippets; call fetch_url on a result to read it. "
@@ -450,7 +451,10 @@ def get_weather(args: dict) -> dict:
         if r.status_code != 200:
             raise ToolError(f"Open-Meteo answered {r.status_code}")
         d = r.json()
-    tidy = {"mp/h": " mph", "km/h": " km/h", "inch": " in", "mm": " mm"}   # Open-Meteo's unit labels
+    # Open-Meteo's unit labels; temperatures spelled out so a reply read
+    # aloud says "degrees Fahrenheit", not "F"
+    tidy = {"mp/h": " mph", "km/h": " km/h", "inch": " in", "mm": " mm",
+            "°F": " degrees Fahrenheit", "°C": " degrees Celsius"}
     cu = d.get("current", {})
     cuu = {k: tidy.get(v, v) for k, v in d.get("current_units", {}).items()}
     out = {"location": where["name"], "timezone": d.get("timezone"),
@@ -1477,7 +1481,7 @@ def speak(args: dict, user=None) -> dict:
     if len(text) > 4000:
         raise ToolError("text is limited to 4000 characters")
     voice = (args.get("voice") or getattr(config, "TTS_DEFAULT_VOICE", "") or "").strip()
-    body = {"model": "tts-1", "input": text, "response_format": "mp3"}
+    body = {"model": "tts-1", "input": speakable(text), "response_format": "mp3"}
     if voice:
         body["voice"] = voice
     base = getattr(config, "TTS_ENDPOINT", "").rstrip("/")

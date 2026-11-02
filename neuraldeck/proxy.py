@@ -47,6 +47,7 @@ from fastapi.responses import JSONResponse, Response, StreamingResponse
 from starlette.background import BackgroundTask
 
 from . import config, tokens
+from .speech_text import speakable
 
 LLAMA_ENDPOINT = config.LLAMA_ENDPOINT
 WHISPER_ENDPOINT = config.WHISPER_ENDPOINT
@@ -1275,6 +1276,8 @@ async def tts_speech(request: Request):
         if isinstance(payload, dict):
             # OpenAI's spec requires model and voice; fill this stack's
             # defaults so a bare {"input": "..."} works.
+            if isinstance(payload.get("input"), str):
+                payload["input"] = speakable(payload["input"])
             payload.setdefault("model", config.TTS_DEFAULT_MODEL)
             if config.TTS_DEFAULT_VOICE:
                 payload.setdefault("voice", config.TTS_DEFAULT_VOICE)
