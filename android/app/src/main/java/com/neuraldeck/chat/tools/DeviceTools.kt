@@ -311,21 +311,43 @@ class ReminderTool : Tool() {
 class ReminderReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         ensureChannel(context)
+        val id = intent.getIntExtra("id", 1)
         val msg = intent.getStringExtra("message") ?: "Reminder"
-        ReminderStore.remove(context, intent.getIntExtra("id", 1))
+        val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        when (intent.action) {
+            ACTION_DISMISS -> { nm.cancel(id); return }
+            ACTION_SNOOZE -> {
+                // the same reminder, SNOOZE_MINUTES on; kept on disk like any other so a reboot does not lose it
+                nm.cancel(id)
+                val r = ReminderStore.Reminder(id, System.currentTimeMillis() + SNOOZE_MINUTES * 60_000L, msg)
+                ReminderStore.add(context, r)
+                ReminderStore.arm(context, r)
+                return
+            }
+        }
+        ReminderStore.remove(context, id)
         val open = PendingIntent.getActivity(context, 0, context.packageManager.getLaunchIntentForPackage(context.packageName),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+        fun action(a: String, code: Int) = PendingIntent.getBroadcast(context, id * 4 + code,
+            Intent(context, ReminderReceiver::class.java).setAction(a).putExtra("id", id).putExtra("message", msg),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
         val n = NotificationCompat.Builder(context, CHANNEL)
             .setSmallIcon(R.drawable.ic_launcher_foreground).setContentTitle("Reminder").setContentText(msg)
             .setStyle(NotificationCompat.BigTextStyle().bigText(msg)).setContentIntent(open).setAutoCancel(true)
+            .setCategory(NotificationCompat.CATEGORY_REMINDER)
+            .addAction(0, "Snooze $SNOOZE_MINUTES min", action(ACTION_SNOOZE, 1))
+            .addAction(0, "Dismiss", action(ACTION_DISMISS, 2))
             .setPriority(NotificationCompat.PRIORITY_HIGH).build()
         if (Build.VERSION.SDK_INT < 33 || ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED) {
-            (context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager).notify(intent.getIntExtra("id", 1), n)
+            nm.notify(id, n)
         }
     }
 
     companion object {
         const val CHANNEL = "reminders"
+        const val ACTION_SNOOZE = "com.neuraldeck.chat.REMINDER_SNOOZE"
+        const val ACTION_DISMISS = "com.neuraldeck.chat.REMINDER_DISMISS"
+        const val SNOOZE_MINUTES = 10
         fun ensureChannel(c: Context) {
             val nm = c.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
             if (nm.getNotificationChannel(CHANNEL) == null)

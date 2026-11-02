@@ -33,12 +33,19 @@ object ReminderStore {
 
     private fun save(c: Context, l: List<Reminder>) { runCatching { file(c).writeText(json.encodeToString(l)) } }
 
-    /** Schedules the notification. A one-minute window needs no exact-alarm permission. */
+    /**
+     * Schedules the notification on the minute. Without the exact-alarm grant
+     * Android may stretch a window for a background app by many minutes, so a
+     * windowed alarm is only the fallback.
+     */
     fun arm(c: Context, r: Reminder) {
         val pi = PendingIntent.getBroadcast(c, r.id, Intent(c, ReminderReceiver::class.java).putExtra("message", r.message).putExtra("id", r.id),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
         val am = c.getSystemService(Context.ALARM_SERVICE) as AlarmManager
-        am.setWindow(AlarmManager.RTC_WAKEUP, maxOf(r.at, System.currentTimeMillis() + 1_000), 60_000, pi)
+        val at = maxOf(r.at, System.currentTimeMillis() + 1_000)
+        val exact = android.os.Build.VERSION.SDK_INT < 31 || am.canScheduleExactAlarms()
+        if (exact) runCatching { am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pi); return }
+        am.setWindow(AlarmManager.RTC_WAKEUP, at, 60_000, pi)
     }
 }
 
