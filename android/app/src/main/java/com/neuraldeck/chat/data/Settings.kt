@@ -94,6 +94,8 @@ data class Settings(
     val liveInterrupt: Boolean = true,
     /** The assistant gesture, tile and widget work on the lock screen (tools off there). */
     val lockScreenAssist: Boolean = true,
+    /** The assistant gesture sends the screen with the first question. */
+    val assistScreen: Boolean = true,
     /** Three next questions under each reply. */
     val followUps: Boolean = true,
     // display

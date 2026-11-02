@@ -55,7 +55,7 @@ import com.neuraldeck.chat.assist.ScreenContext
  * screen over, and the same composer as the app.
  */
 @Composable
-fun OverlayPanel(vm: ChatViewModel, locked: Boolean, typeFirst: Boolean, onClose: () -> Unit, onOpenApp: () -> Unit) {
+fun OverlayPanel(vm: ChatViewModel, locked: Boolean, typeFirst: Boolean, autoScreen: Boolean, onClose: () -> Unit, onOpenApp: () -> Unit) {
     val messages by vm.messages.collectAsStateWithLifecycle()
     val streaming by vm.streaming.collectAsStateWithLifecycle()
     val toolAsk by vm.toolAsk.collectAsStateWithLifecycle()
@@ -87,6 +87,8 @@ fun OverlayPanel(vm: ChatViewModel, locked: Boolean, typeFirst: Boolean, onClose
                 .background(MaterialTheme.colorScheme.background)
                 .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {},
         ) {
+          // the sheet is not a Surface, so text and icons get the theme's colour here rather than black
+          androidx.compose.runtime.CompositionLocalProvider(androidx.compose.material3.LocalContentColor provides MaterialTheme.colorScheme.onBackground) {
             Box(Modifier.fillMaxWidth().padding(top = 8.dp), contentAlignment = Alignment.Center) {
                 Box(Modifier.size(width = 32.dp, height = 4.dp).clip(CircleShape).background(MaterialTheme.colorScheme.outlineVariant))
             }
@@ -133,17 +135,28 @@ fun OverlayPanel(vm: ChatViewModel, locked: Boolean, typeFirst: Boolean, onClose
             val s = screen
             // offered once per call: after it has gone into a message it is part of the chat
             var screenUsed by remember(s?.at) { mutableStateOf(false) }
-            if (s != null && !screenUsed && (s.text.isNotBlank() || s.shot != null) && pending.none { it.name.startsWith(ChatViewModel.SCREEN_PREFIX) }) {
+            // called by the gesture: the screen goes with the first question by itself, the picture only to a model that can see
+            LaunchedEffect(s?.at) {
+                if (!autoScreen || s == null) return@LaunchedEffect
+                kotlinx.coroutines.delay(700)          // the text and the screenshot arrive separately
+                val now = ScreenContext.state.value ?: return@LaunchedEffect
+                if (screenUsed || vm.messages.value.isNotEmpty() || (now.text.isBlank() && now.shot == null)) return@LaunchedEffect
+                screenUsed = true
+                vm.addScreen(now, includeShot = vm.selectedModel.value?.caps?.vision != false)
+            }
+            // the chip stays on offer until the screen has actually been sent, so removing the attachment can be undone
+            val screenSent = messages.any { m -> m.role == "user" && m.attachmentsJson.contains(ChatViewModel.SCREEN_PREFIX) }
+            if (s != null && !screenSent && (s.text.isNotBlank() || s.shot != null) && pending.none { it.name.startsWith(ChatViewModel.SCREEN_PREFIX) }) {
                 Row(
                     Modifier.padding(start = 16.dp, top = 4.dp).clip(RoundedCornerShape(12.dp))
-                        .background(MaterialTheme.colorScheme.surfaceContainerHigh).clickable { screenUsed = true; vm.addScreen(s) }
+                        .background(MaterialTheme.colorScheme.primaryContainer).clickable { screenUsed = true; vm.addScreen(s) }
                         .padding(horizontal = 12.dp, vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Icon(Icons.Outlined.Screenshot, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.primary)
+                    Icon(Icons.Outlined.Screenshot, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onPrimaryContainer)
                     Spacer(Modifier.width(8.dp))
                     Text(if (s.app.isNotBlank()) "Add this screen · ${s.app}" else "Add this screen",
-                        style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onPrimaryContainer, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
             SnackbarHost(snackbar)
@@ -158,6 +171,7 @@ fun OverlayPanel(vm: ChatViewModel, locked: Boolean, typeFirst: Boolean, onClose
                 onSend = vm::send, onStop = { vm.stopVoice(); vm.stop() },
                 onLive = vm::startLive, autoFocus = typeFirst,
             )
+          }
         }
     }
 }

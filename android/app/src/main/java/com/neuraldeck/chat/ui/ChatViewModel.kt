@@ -411,11 +411,11 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
     // ── the overlay ───────────────────────────────────────────────────────
 
     /** The screen the assistant was called over, as two attachments: its picture when there is one, and its text. */
-    fun addScreen(screen: com.neuraldeck.chat.assist.Screen) {
+    fun addScreen(screen: com.neuraldeck.chat.assist.Screen, includeShot: Boolean = true) {
         viewModelScope.launch(Dispatchers.IO) {
             val add = ArrayList<Attachment>()
             val label = SCREEN_PREFIX + screen.app.ifBlank { "screen" }
-            screen.shot?.let { path ->
+            screen.shot?.takeIf { includeShot }?.let { path ->
                 val src = java.io.File(path)
                 if (src.exists()) {
                     val dst = java.io.File(Images.dir(ndApp), "${UUID.randomUUID()}.jpg")

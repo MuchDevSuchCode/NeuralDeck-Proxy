@@ -71,6 +71,7 @@ class OverlayActivity : ComponentActivity() {
                 CompositionLocalProvider(LocalDeckLinks provides links) {
                     if (live != null) LiveScreen(vm)
                     else OverlayPanel(vm, locked = locked, typeFirst = intent.getStringExtra(EXTRA_MODE) == MODE_TYPE,
+                        autoScreen = intent.getStringExtra(EXTRA_MODE) == MODE_ASSIST && settings.assistScreen,
                         onClose = ::close, onOpenApp = ::openApp)
                 }
             }

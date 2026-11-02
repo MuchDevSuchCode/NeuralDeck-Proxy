@@ -433,6 +433,7 @@ private fun VoicePage(vm: ChatViewModel, f: Form) {
     }
     val ctx = androidx.compose.ui.platform.LocalContext.current
     Group("Assistant", help = "Pick Lumen as the digital assistant and the assistant gesture (a swipe from a bottom corner) opens Lumen as a sheet over the app you are in, listening, with “Add this screen” to ask about what is showing. Turn on “Use text from screen” and “Use screenshot” in that same Android page for it. A quick-settings tile and a home-screen widget open the same sheet.") {
+        SwitchRow("Include the screen", "When the gesture opens Lumen, the screen's text goes with your first question, and a screenshot too for a model that can see pictures. They show above the composer, so you can remove them before sending.", d.assistScreen) { v -> f.edit { it.copy(assistScreen = v) } }
         SwitchRow("Use on the lock screen", "The gesture, the tile and the widget work without unlocking. Those chats run with tools off, and opening the full app asks to unlock.", d.lockScreenAssist) { v -> f.edit { it.copy(lockScreenAssist = v) } }
         ButtonRow("Make Lumen the assistant app", "Opens the phone's digital assistant setting.", label = "Open") {
             val open = listOf(android.provider.Settings.ACTION_VOICE_INPUT_SETTINGS, android.provider.Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS, android.provider.Settings.ACTION_SETTINGS)
