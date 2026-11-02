@@ -1,5 +1,0 @@
-<resources>
-    <string name="app_name">Lumen</string>
-    <string name="widget_desc">Ask Lumen by typing, by voice, or in Live</string>
-    <string name="tile_label">Ask Lumen</string>
-</resources>

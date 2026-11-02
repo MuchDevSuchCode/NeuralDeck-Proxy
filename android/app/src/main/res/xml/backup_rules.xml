@@ -1,6 +1,0 @@
-<?xml version="1.0" encoding="utf-8"?>
-<!-- Android 11 and older: the settings store holds the proxy token, the deck session and
-     search keys, so it stays out of cloud backups; chats and memories are backed up. -->
-<full-backup-content>
-    <exclude domain="file" path="datastore/" />
-</full-backup-content>

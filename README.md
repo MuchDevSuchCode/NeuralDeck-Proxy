@@ -867,28 +867,15 @@ newest 5,000 runs.
 
 ## Android app
 
-`android/` holds Lumen, a native Android client (Kotlin, Jetpack Compose)
-with the Chat tab's feature set, laid out like the Gemini app with a light
-and a dark theme:
-conversation drawer, streaming Markdown, thinking blocks with a
-reasoning-effort picker, a model picker with capability badges, photo and
-text-file attachments, edit/regenerate/continue/stop, and the web UI's
-sampling and penalty settings. It also gives the model an
-assistant's toolset: web search and page fetch, a calculator and a
-sandboxed JavaScript runner, weather, long-term memory, search over
-earlier chats, and phone tools (location, alarms, timers, reminders,
-calendar, contacts, maps, apps, clipboard, SMS/email drafts), plus
-llama-server's built-in tools and MCP servers, each with an Off/Ask/Allow
-policy. Signed in to the dashboard with an account, it also gets the
-deck's own tool pack (web search, Wikipedia, documents, spreadsheets,
-files, Python, GitHub, the deck itself, scheduled tasks, Home Assistant,
-email), image generation with sd-server's live preview and the `/image`
-command, download chips for the files tools make, and chats kept per
-account so the phone and the web Chat tab share one history. It talks to
-the proxy's `/v1` API (with a proxy token once one exists) and to the
-dashboard's `/api`, both on your LAN, so inference stays local. Build it
-with `./gradlew :app:assembleDebug` in `android/`; see
-[android/README.md](android/README.md).
+Lumen, the native Android client (Kotlin, Jetpack Compose), lives in its
+own repository: **[MuchDevSuchCode/lumen-android](https://github.com/MuchDevSuchCode/lumen-android)**.
+It is laid out like the Gemini app and talks to this proxy's `/v1` API
+(with a proxy token once one exists) and to the dashboard's `/api`: the
+models and their sampling settings, the deck's tool pack and image
+generation, chats shared with the web Lumen tab per account, voice turns
+and Live, an assistant overlay that can read the screen, a quick-settings
+tile and widget, reminders, and favorite and locked chats. Building and
+installing it are covered in that repository's README.
 
 ## Using the proxy
 

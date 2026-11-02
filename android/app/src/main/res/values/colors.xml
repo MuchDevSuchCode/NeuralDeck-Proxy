@@ -1,7 +1,0 @@
-<resources>
-    <color name="window_bg">#FFFFFFFF</color>
-    <color name="ic_launcher_background">#FF1A1C2E</color>
-    <color name="widget_bg">#FFF0F4F9</color>
-    <color name="widget_btn">#FFDDE3EA</color>
-    <color name="widget_fg">#FF1F1F1F</color>
-</resources>
