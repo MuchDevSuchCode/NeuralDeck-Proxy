@@ -32,6 +32,7 @@ from . import config
 FILE = config.DATA_DIR / "users.json"
 SESSIONS = config.DATA_DIR / "sessions.json"
 INITIAL = config.DATA_DIR / "admin-initial-password.txt"
+HF_FILE = config.DATA_DIR / "hf_tokens.json"   # each account's own Hugging Face token
 ROLES = ("admin", "user")
 VIEWS = ("dash", "chat", "prompt", "bench", "settings")
 DEFAULT_ACCESS = ["dash", "chat", "prompt", "bench"]
@@ -197,6 +198,7 @@ def delete(name: str, by: str) -> None:
             raise UserError(400, "that is the last admin; make another admin first")
         _write(FILE, [u for u in users if u.get("name") != name])
     drop_user_sessions(name)
+    set_hf_token(name, None)
 
 
 def set_access(name: str, by: str, role=None, access=None) -> dict:
@@ -333,3 +335,31 @@ def drop_session(sid) -> None:
 def drop_user_sessions(name: str) -> None:
     with _lock:
         _write(SESSIONS, [s for s in _sessions() if s.get("name") != name])
+
+
+# ── Hugging Face tokens ────────────────────────────────────────────────────
+# One per account, entered on the Account dialog (or by an app) and handed
+# back to that account's apps so they can download models from Hugging Face
+# themselves. Kept in hf_tokens.json (mode 0600), never in users.json, and
+# never shown to anyone but the account that saved it. Sign-in off keeps
+# one under the name "".
+
+HF_RE = re.compile(r"^hf_[A-Za-z0-9]{20,200}$")
+
+
+def hf_token(name: str):
+    """The account's saved row {"token", "hf_user", "saved"}, or None."""
+    with _lock:
+        return next((dict(r) for r in _read(HF_FILE) if r.get("name") == name), None)
+
+
+def set_hf_token(name: str, token, hf_user=None) -> None:
+    """Save (or with token None, forget) an account's Hugging Face token."""
+    with _lock:
+        rows = _read(HF_FILE)
+        keep = [r for r in rows if r.get("name") != name]
+        if token:
+            keep.append({"name": name, "token": token, "hf_user": hf_user, "saved": int(time.time())})
+        elif len(keep) == len(rows):
+            return
+        _write(HF_FILE, keep)

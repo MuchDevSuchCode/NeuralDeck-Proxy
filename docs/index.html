@@ -1967,6 +1967,18 @@ taking away its Lumen access revokes it. Accounts without Lumen access
 get none, and while the proxy is open the reply says <code>&quot;proxy_open&quot;: true</code>
 with no token, since making the first token would close the proxy to
 every other client.</li>
+<li><strong>Hugging Face tokens for apps.</strong> Each account can keep its own Hugging
+Face token (account menu → Account → Hugging Face Token), checked with
+Hugging Face when saved. It is handed to that account's apps, so Lumen on
+the phone can download models to run on the device, gated ones included:
+<code>POST /api/login</code> with <code>&quot;token&quot;: true</code> returns it as <code>hf_token</code> (or null),
+and <code>GET /api/me/hf-token</code> returns <code>{&quot;hf_token&quot;, &quot;set&quot;, &quot;hint&quot;, &quot;hf_user&quot;, &quot;saved&quot;}</code>. <code>PUT /api/me/hf-token</code> with <code>{&quot;hf_token&quot;: &quot;hf_...&quot;}</code>
+saves one (400 if Hugging Face refuses it; saved unchecked when Hugging
+Face cannot be reached) and <code>DELETE</code> forgets it. Tokens are kept in
+<code>hf_tokens.json</code> in the data directory (mode 0600), apart from the
+accounts file, and no account, admins included, can read another's
+through the dashboard. Deleting an account deletes its token. This is
+separate from the token the dashboard itself uses to download models.</li>
 <li>Changes take effect at once: the proxy re-reads the file when it changes.</li>
 <li>The Chat tab and Prompt Lab keep working without a token. They reach the
 proxy through the dashboard, which signs its own requests with a key the

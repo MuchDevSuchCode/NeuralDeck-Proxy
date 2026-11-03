@@ -1210,6 +1210,19 @@ error shape (OpenAI or Anthropic).
   get none, and while the proxy is open the reply says `"proxy_open": true`
   with no token, since making the first token would close the proxy to
   every other client.
+* **Hugging Face tokens for apps.** Each account can keep its own Hugging
+  Face token (account menu → Account → Hugging Face Token), checked with
+  Hugging Face when saved. It is handed to that account's apps, so Lumen on
+  the phone can download models to run on the device, gated ones included:
+  `POST /api/login` with `"token": true` returns it as `hf_token` (or null),
+  and `GET /api/me/hf-token` returns `{"hf_token", "set", "hint",
+  "hf_user", "saved"}`. `PUT /api/me/hf-token` with `{"hf_token": "hf_..."}`
+  saves one (400 if Hugging Face refuses it; saved unchecked when Hugging
+  Face cannot be reached) and `DELETE` forgets it. Tokens are kept in
+  `hf_tokens.json` in the data directory (mode 0600), apart from the
+  accounts file, and no account, admins included, can read another's
+  through the dashboard. Deleting an account deletes its token. This is
+  separate from the token the dashboard itself uses to download models.
 * Changes take effect at once: the proxy re-reads the file when it changes.
 * The Chat tab and Prompt Lab keep working without a token. They reach the
   proxy through the dashboard, which signs its own requests with a key the

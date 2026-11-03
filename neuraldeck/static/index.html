@@ -1460,6 +1460,18 @@
         onkeydown="if(event.key==='Enter')pwChange()">
       <button class="primary" onclick="pwChange()">Change Password</button>
     </div>
+    <h3 class="dlg-h" style="margin-top:14px">Hugging Face Token <span class="meta" id="hf-state"></span></h3>
+    <div class="advisory" style="margin:0 0 10px">
+      Your own token from <a href="https://huggingface.co/settings/tokens" target="_blank" rel="noopener">huggingface.co/settings/tokens</a>
+      (read access is enough). It is kept with your account and handed to your apps when they sign in, so Lumen on the phone
+      can download models to run on the device, gated ones included. No other account, admins included, can see it here.
+    </div>
+    <div class="tok-new" style="flex-wrap:wrap; margin-top:0">
+      <input id="hf-tok" class="pl-input" type="password" placeholder="hf_…" autocomplete="off" spellcheck="false" aria-label="Hugging Face token"
+        onkeydown="if(event.key==='Enter')hfSave()">
+      <button class="primary" onclick="hfSave()">Save Token</button>
+      <button class="danger" id="hf-del" onclick="hfDrop()" hidden>Remove</button>
+    </div>
   <div id="users-panel" class="dlg-sec" hidden>
     <h3 class="dlg-h">Users <span class="meta" id="users-count"></span></h3>
     <div class="advisory" style="margin:0 0 10px">
@@ -3543,6 +3555,23 @@ function acctOpen(which){
   const d=$("acct-dialog"); if(!d.open)d.showModal();
   usersLoad().then(()=>{ if(which==="users"&&ME.role==="admin") $("users-panel").scrollIntoView({block:"start"}); });
   if(which==="acct") $("pw-cur").focus();
+  hfLoad();
+}
+function hfRender(d){
+  $("hf-state").textContent=d.set?`SET · ${d.hint}${d.hf_user?" · "+d.hf_user:""}`:"NOT SET";
+  $("hf-state").className="meta "+(d.set?"on":"open"); $("hf-del").hidden=!d.set;
+}
+async function hfLoad(){ try{ hfRender(await api("/api/me/hf-token","GET",undefined,{quiet:true})); }catch(e){} }
+async function hfSave(){
+  const v=$("hf-tok").value.trim(); if(!v){ $("hf-tok").focus(); return; }
+  let d; try{ d=await api("/api/me/hf-token","PUT",{hf_token:v}); }catch(e){ return; }
+  $("hf-tok").value=""; hfRender(d);
+  toast(d.checked?`Hugging Face token saved (${d.hf_user})`:"token saved; Hugging Face could not be reached to check it","ok");
+}
+async function hfDrop(){
+  if(!confirm("Remove your Hugging Face token? Your apps lose it at their next sign-in."))return;
+  try{ hfRender(await api("/api/me/hf-token","DELETE")); }catch(e){ return; }
+  toast("Hugging Face token removed","ok");
 }
 async function signOut(){
   if(!confirm(`Sign out ${ME.name}?`))return;

@@ -392,13 +392,20 @@ def _app_token(me: dict, rotate: bool = False) -> dict:
     return {"proxy_token": secret, "proxy_token_id": row["id"], "proxy_open": False}
 
 
+def _app_extras(me: dict) -> dict:
+    """Everything an app signing in is handed: the proxy token and the
+    account's Hugging Face token (``hf_token``, or None)."""
+    hf = users.hf_token(me.get("name") or "")
+    return {**_app_token(me), "hf_token": hf["token"] if hf else None}
+
+
 @app.post("/api/login")
 async def login(request: Request, body: dict):
-    """Sign in. An app adds ``"token": true`` to be handed the proxy token
-    for the account as well (see ``_app_token``)."""
+    """Sign in. An app adds ``"token": true`` to be handed the account's
+    proxy token and Hugging Face token as well (see ``_app_extras``)."""
     if not config.DECK_AUTH:
         me = {"name": "", "role": "admin", "access": list(users.VIEWS), "must_change": False}
-        extra = await asyncio.to_thread(_app_token, me) if body.get("token") else {}
+        extra = await asyncio.to_thread(_app_extras, me) if body.get("token") else {}
         return {**me, "auth": False, **extra}
     try:
         me = await asyncio.to_thread(users.authenticate, body.get("name"), body.get("password"),
@@ -409,7 +416,7 @@ async def login(request: Request, body: dict):
         await asyncio.sleep(0.5)   # a small brake on guessing
         raise HTTPException(401, "wrong user name or password")
     sid = await asyncio.to_thread(users.new_session, me["name"])
-    extra = await asyncio.to_thread(_app_token, me) if body.get("token") else {}
+    extra = await asyncio.to_thread(_app_extras, me) if body.get("token") else {}
     resp = JSONResponse({**me, "auth": True, **extra})
     _set_cookie(resp, sid)
     return resp
@@ -444,6 +451,66 @@ async def me_token_revoke(request: Request):
     except OSError as e:
         raise HTTPException(500, f"could not write {tokens.FILE}: {e}")
     return {"revoked": n}
+
+
+def _hf_public(row) -> dict:
+    """What the account sees of its Hugging Face token. The whole token is
+    included: it is the account's own, and its apps need it to download."""
+    if not row:
+        return {"hf_token": None, "set": False}
+    t = row["token"]
+    return {"hf_token": t, "set": True, "hint": f"{t[:5]}…{t[-4:]}",
+            "hf_user": row.get("hf_user"), "saved": row.get("saved")}
+
+
+def _hf_whoami(token: str):
+    """Ask Hugging Face whose token it is: the user name, False when it is
+    refused, or None when Hugging Face cannot be reached."""
+    try:
+        r = httpx.get("https://huggingface.co/api/whoami-v2", timeout=10,
+                      headers={"Authorization": f"Bearer {token}"})
+    except httpx.HTTPError:
+        return None
+    if r.status_code in (401, 403):
+        return False
+    try:
+        return r.json().get("name") if r.status_code == 200 else None
+    except ValueError:
+        return None
+
+
+@app.get("/api/me/hf-token")
+async def me_hf_token(request: Request):
+    """The signed-in account's Hugging Face token, for its apps."""
+    return _hf_public(await asyncio.to_thread(users.hf_token, _user(request).get("name") or ""))
+
+
+@app.put("/api/me/hf-token")
+async def me_hf_token_set(request: Request, body: dict):
+    """Save the account's Hugging Face token ({"hf_token": "hf_..."}),
+    checked with Hugging Face first when it can be reached."""
+    token = (body.get("hf_token") or "").strip()
+    if not users.HF_RE.match(token):
+        raise HTTPException(400, "a Hugging Face token starts with hf_ "
+                                 "(make one at huggingface.co/settings/tokens)")
+    who = await asyncio.to_thread(_hf_whoami, token)
+    if who is False:
+        raise HTTPException(400, "Hugging Face refused that token")
+    name = _user(request).get("name") or ""
+    try:
+        await asyncio.to_thread(users.set_hf_token, name, token, who)
+    except OSError as e:
+        raise HTTPException(500, f"could not write {users.HF_FILE}: {e}")
+    return {**_hf_public(await asyncio.to_thread(users.hf_token, name)), "checked": who is not None}
+
+
+@app.delete("/api/me/hf-token")
+async def me_hf_token_drop(request: Request):
+    try:
+        await asyncio.to_thread(users.set_hf_token, _user(request).get("name") or "", None)
+    except OSError as e:
+        raise HTTPException(500, f"could not write {users.HF_FILE}: {e}")
+    return _hf_public(None)
 
 
 @app.post("/api/me/password")
