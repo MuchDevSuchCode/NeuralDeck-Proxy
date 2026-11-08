@@ -294,8 +294,42 @@ DEFINITIONS += [
          "service": {"type": "string", "description": "For call: the service, e.g. turn_on."},
          "data": {"type": "object", "description": "For call: the service data."}},
         required=["action"]),
+    _fn("email_search",
+        "Search the user's own mailbox and list matching messages, newest first: id, date, "
+        "sender, subject and a snippet. Use it for questions about their email (trips, flights, "
+        "orders, bills, appointments, what someone said), then email_read the ones that matter. "
+        "The query takes Gmail-style search on any mailbox: words must all appear, OR between "
+        "words means either, plus from:, to:, subject:, after:YYYY/MM/DD, before:, newer_than:30d, "
+        "is:unread; e.g. 'flight OR itinerary OR boarding OR reservation newer_than:60d'. Search "
+        "broadly with OR in one call rather than one word at a time.",
+        {"query": {"type": "string", "description": "Gmail-style search text."},
+         "from": {"type": "string", "description": "Only messages from this sender (address or name)."},
+         "subject": {"type": "string", "description": "Only messages whose subject contains this."},
+         "since": {"type": "string", "description": "Only messages on or after this date, YYYY-MM-DD."},
+         "before": {"type": "string", "description": "Only messages before this date, YYYY-MM-DD."},
+         "unread_only": {"type": "boolean"},
+         "folder": {"type": "string", "description": "A folder from email_folders; default all mail (Gmail) or the inbox."},
+         "limit": {"type": "integer", "description": "Messages to list, 1–50 (default 15)."}}),
+    _fn("email_read",
+        "Read one message from the user's mailbox in full: headers, the text of the body (HTML "
+        "turned to text) and the names of its attachments. Reading does not mark it read.",
+        {"id": {"type": "string", "description": "The id email_search gave."},
+         "folder": {"type": "string", "description": "The folder email_search searched, when it was not the default."},
+         "max_chars": {"type": "integer", "description": "Body length cap, 500–40000 (default 15000)."}},
+        required=["id"]),
+    _fn("email_folders", "The folders (labels) in the user's mailbox.", {}),
+    _fn("flight_status",
+        "Live status of a commercial flight from FlightAware: scheduled, estimated and actual "
+        "gate and runway times (in each airport's local time), terminals, gates, delays, "
+        "cancellation or diversion, and the aircraft. Give the airline code and number as on "
+        "the ticket (UA 1234, AA100, DL 45, WN 2203).",
+        {"flight": {"type": "string", "description": "Airline code and flight number, e.g. UA1234."},
+         "date": {"type": "string", "description": "The departure date YYYY-MM-DD (local to the departure "
+                                                   "airport); omit for the nearest flights."}},
+        required=["flight"]),
     _fn("send_email",
-        "Send an email through the deck's configured SMTP server. Confirm the recipient and "
+        "Send an email from the user's own mailbox when they have connected one (Account → "
+        "Email), otherwise through the deck's SMTP server. Confirm the recipient and "
         "content with the user before sending.",
         {"to": {"type": "string", "description": "Recipient address(es), comma separated."},
          "subject": {"type": "string"}, "body": {"type": "string", "description": "Plain text."}},
@@ -1591,7 +1625,168 @@ def home_assistant(args: dict) -> dict:
 
 # ── email ───────────────────────────────────────────────────────────────────
 
-def send_email(args: dict) -> dict:
+# ── the user's mailbox (mail.py) ───────────────────────────────────────────
+
+def _mailbox(user):
+    from . import mail
+    row = mail.get((user or {}).get("name") or "")
+    if not row:
+        raise ToolError("no mailbox is connected for this account (account menu → Account → Email)")
+    return mail, row
+
+
+def email_search(args: dict, user=None) -> dict:
+    mail, row = _mailbox(user)
+    try:
+        return mail.search(row, args)
+    except mail.MailError as e:
+        raise ToolError(str(e))
+
+
+def email_read(args: dict, user=None) -> dict:
+    mail, row = _mailbox(user)
+    try:
+        return mail.read(row, args)
+    except mail.MailError as e:
+        raise ToolError(str(e))
+
+
+def email_folders(args: dict, user=None) -> dict:
+    mail, row = _mailbox(user)
+    try:
+        return {"folders": mail.folders(row)}
+    except mail.MailError as e:
+        raise ToolError(str(e))
+
+
+# ── flight status (FlightAware's public flight page) ───────────────────────
+
+# airline IATA code -> ICAO, which FlightAware's flight pages are keyed by
+_AIRLINE_ICAO = {
+    "AA": "AAL", "UA": "UAL", "DL": "DAL", "WN": "SWA", "AS": "ASA", "B6": "JBU", "NK": "NKS",
+    "F9": "FFT", "G4": "AAY", "HA": "HAL", "SY": "SCX", "MX": "MXY", "XP": "CXP", "QX": "QXE",
+    "OO": "SKW", "YX": "RPA", "9E": "EDV", "MQ": "ENY", "OH": "JIA", "YV": "ASH", "ZW": "AWI",
+    "G7": "GJS", "PT": "PDT", "C5": "UCA", "AC": "ACA", "WS": "WJA", "PD": "POE", "TS": "TSC",
+    "F8": "FLE", "AM": "AMX", "Y4": "VOI", "VB": "VIV", "CM": "CMP", "AV": "AVA", "LA": "LAN",
+    "G3": "GLO", "AD": "AZU", "BA": "BAW", "VS": "VIR", "AF": "AFR", "KL": "KLM", "LH": "DLH",
+    "LX": "SWR", "OS": "AUA", "SN": "BEL", "IB": "IBE", "AY": "FIN", "SK": "SAS", "EI": "EIN",
+    "TP": "TAP", "AZ": "ITY", "FR": "RYR", "U2": "EZY", "W6": "WZZ", "TK": "THY", "EK": "UAE",
+    "QR": "QTR", "EY": "ETD", "SV": "SVA", "LY": "ELY", "ET": "ETH", "QF": "QFA", "VA": "VOZ",
+    "NZ": "ANZ", "SQ": "SIA", "CX": "CPA", "JL": "JAL", "NH": "ANA", "KE": "KAL", "OZ": "AAR",
+    "CI": "CAL", "BR": "EVA", "CA": "CCA", "MU": "CES", "CZ": "CSN", "AI": "AIC", "PR": "PAL",
+    "TG": "THA", "MH": "MAS", "GA": "GIA", "VN": "HVN", "5J": "CEB",
+}
+
+_FA_UA = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130 Safari/537.36"
+
+
+def _fa_time(ts, tz):
+    if not ts:
+        return None
+    ZoneInfo = zoneinfo.ZoneInfo
+    try:
+        z = ZoneInfo((tz or "").lstrip(":")) if tz else None
+    except Exception:
+        z = None
+    return _dt.datetime.fromtimestamp(ts, z or _dt.timezone.utc).strftime("%a %d %b %H:%M %Z")
+
+
+def _fa_leg(a: dict) -> dict:
+    o, d = a.get("origin") or {}, a.get("destination") or {}
+    def times(key, tz):
+        t = a.get(key) or {}
+        return {k: _fa_time(t.get(k), tz) for k in ("scheduled", "estimated", "actual") if t.get(k)}
+    def delay(key):
+        t = a.get(key) or {}
+        if t.get("scheduled") and (t.get("actual") or t.get("estimated")):
+            return round(((t.get("actual") or t["estimated"]) - t["scheduled"]) / 60)
+        return None
+    status = a.get("flightStatus") or ""
+    if a.get("cancelled"):
+        status = "cancelled"
+    elif a.get("diverted"):
+        status = "diverted"
+    elif not status:
+        status = "landed" if (a.get("landingTimes") or {}).get("actual") else \
+                 "departed" if (a.get("takeoffTimes") or {}).get("actual") else "scheduled"
+    return {"flight": a.get("displayIdent") or a.get("friendlyIdent"), "status": status,
+            "from": {"airport": f"{o.get('iata') or o.get('icao')} {o.get('friendlyName') or ''}".strip(),
+                     "city": o.get("friendlyLocation"), "terminal": o.get("terminal"), "gate": o.get("gate")},
+            "to": {"airport": f"{d.get('iata') or d.get('icao')} {d.get('friendlyName') or ''}".strip(),
+                   "city": d.get("friendlyLocation"), "terminal": d.get("terminal"), "gate": d.get("gate")},
+            "gate_departure": times("gateDepartureTimes", o.get("TZ")),
+            "takeoff": times("takeoffTimes", o.get("TZ")),
+            "landing": times("landingTimes", d.get("TZ")),
+            "gate_arrival": times("gateArrivalTimes", d.get("TZ")),
+            "departure_delay_min": delay("gateDepartureTimes"), "arrival_delay_min": delay("gateArrivalTimes"),
+            "aircraft": a.get("aircraftTypeFriendly"),
+            "_dep": (a.get("gateDepartureTimes") or {}).get("scheduled") or (a.get("takeoffTimes") or {}).get("scheduled"),
+            "_tz": o.get("TZ")}
+
+
+def flight_status(args: dict) -> dict:
+    ident = re.sub(r"[\s-]+", "", str(args.get("flight") or "")).upper()
+    m = re.fullmatch(r"([A-Z]{3}|[A-Z0-9]{2})(\d{1,4}[A-Z]?)", ident)
+    if not m:
+        raise ToolError("flight is an airline code and number, e.g. UA1234")
+    if len(m.group(1)) == 2:
+        if m.group(1) not in _AIRLINE_ICAO:
+            raise ToolError(f"the deck does not know airline code {m.group(1)}: give its three-letter "
+                            "ICAO code instead (e.g. UAL for United)")
+        ident = _AIRLINE_ICAO[m.group(1)] + m.group(2)
+    with _client() as c:
+        r = c.get(f"https://www.flightaware.com/live/flight/{ident}", headers={"User-Agent": _FA_UA})
+    if r.status_code != 200:
+        raise ToolError(f"FlightAware answered {r.status_code}")
+    m = re.search(r"var trackpollBootstrap = (\{.*?\});\s*</script>", r.text, re.S)
+    if not m:
+        raise ToolError(f"FlightAware has no flight {ident}")
+    try:
+        fl = next(iter((json.loads(m.group(1)).get("flights") or {}).values()))
+    except (ValueError, StopIteration):
+        raise ToolError(f"FlightAware has no flight {ident}")
+    legs = [_fa_leg(a) for a in ((fl.get("activityLog") or {}).get("flights") or [])]
+    if not legs:
+        raise ToolError(f"FlightAware lists no recent or upcoming {ident} flights")
+    want = (args.get("date") or "").strip()[:10]
+    if want:
+        ZoneInfo = zoneinfo.ZoneInfo
+        def local_date(l):
+            try:
+                z = ZoneInfo((l["_tz"] or "UTC").lstrip(":"))
+            except Exception:
+                z = _dt.timezone.utc
+            return _dt.datetime.fromtimestamp(l["_dep"], z).strftime("%Y-%m-%d") if l["_dep"] else ""
+        picked = [l for l in legs if local_date(l) == want]
+        if not picked:
+            raise ToolError(f"FlightAware shows no {ident} departing {want}; it lists "
+                            + ", ".join(sorted({local_date(l) for l in legs if l['_dep']})))
+    else:
+        now = time.time()
+        future = sorted((l for l in legs if (l["_dep"] or 0) >= now - 6 * 3600), key=lambda l: l["_dep"] or 0)
+        past = sorted((l for l in legs if (l["_dep"] or 0) < now - 6 * 3600), key=lambda l: -(l["_dep"] or 0))
+        picked = future[:3] + past[:1]
+    for l in picked:
+        l.pop("_dep", None), l.pop("_tz", None)
+    return {"flight": ident, "source": f"https://www.flightaware.com/live/flight/{ident}", "flights": picked}
+
+
+def send_email(args: dict, user=None) -> dict:
+    from . import mail
+    own = mail.get((user or {}).get("name") or "") if user is not None else mail.get("")
+    if own:
+        to = [t.strip() for t in re.split(r"[,;\s]+", args.get("to") or "") if t.strip()]
+        if not to or not all(re.match(r"^[^@\s]+@[^@\s]+\.[^@\s]+$", t) for t in to):
+            raise ToolError("to must be one or more email addresses")
+        subject = (args.get("subject") or "").strip()[:200]
+        body = args.get("body") or ""
+        if not subject or not body.strip():
+            raise ToolError("subject and body are required")
+        try:
+            mail.send(own, to, subject, body)
+        except mail.MailError as e:
+            raise ToolError(str(e))
+        return {"sent": True, "from": own["address"], "to": to, "subject": subject}
     host = (getattr(config, "SMTP_HOST", "") or "").strip()
     sender = (getattr(config, "SMTP_FROM", "") or "").strip()
     if not host or not sender:
@@ -1637,11 +1832,14 @@ RUN = {"get_datetime": get_datetime, "get_weather": get_weather, "web_search": w
        "create_document": create_document, "create_spreadsheet": create_spreadsheet, "write_file": write_file,
        "stop_model": stop_model, "benchmark": benchmark, "generate_image": generate_image,
        "speak": speak, "schedule_task": schedule_task, "list_tasks": list_tasks,
-       "cancel_task": cancel_task, "home_assistant": home_assistant, "send_email": send_email}
+       "cancel_task": cancel_task, "home_assistant": home_assistant, "send_email": send_email,
+       "email_search": email_search, "email_read": email_read, "email_folders": email_folders,
+       "flight_status": flight_status}
 # tools that take the calling account
 PER_USER = {"search_chats", "list_documents", "search_documents", "read_document",
             "create_document", "create_spreadsheet", "write_file",
-            "generate_image", "speak", "schedule_task", "list_tasks", "cancel_task"}
+            "generate_image", "speak", "schedule_task", "list_tasks", "cancel_task",
+            "send_email", "email_search", "email_read", "email_folders"}
 _merged = False
 
 
@@ -1696,7 +1894,13 @@ def _offered(name: str, user) -> bool:
             return "scheduler" in CONTEXT
         elif name == "home_assistant":
             _ha()
+        elif name in ("email_search", "email_read", "email_folders"):
+            from . import mail
+            return mail.get((user or {}).get("name") or "") is not None
         elif name == "send_email":
+            from . import mail
+            if mail.get((user or {}).get("name") or "") is not None:
+                return True
             return bool((getattr(config, "SMTP_HOST", "") or "").strip()
                         and (getattr(config, "SMTP_FROM", "") or "").strip())
     except ToolError:
@@ -1720,7 +1924,10 @@ NEEDS = {
     "speak": "the TTS service running",
     "schedule_task": "nothing", "list_tasks": "nothing", "cancel_task": "nothing",
     "home_assistant": "a Home Assistant URL and token under Settings → Tool Integrations",
-    "send_email": "SMTP settings under Settings → Tool Integrations",
+    "send_email": "a mailbox under account menu → Account → Email, or SMTP settings under Settings → Tool Integrations",
+    "email_search": "a mailbox connected under account menu → Account → Email",
+    "email_read": "a mailbox connected under account menu → Account → Email",
+    "email_folders": "a mailbox connected under account menu → Account → Email",
 }
 
 

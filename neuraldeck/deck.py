@@ -513,6 +513,47 @@ async def me_hf_token_drop(request: Request):
     return _hf_public(None)
 
 
+@app.get("/api/me/mail")
+async def me_mail(request: Request):
+    """The account's connected mailbox, without its password."""
+    from . import mail
+    return mail.public(await asyncio.to_thread(mail.get, _user(request).get("name") or ""))
+
+
+@app.put("/api/me/mail")
+async def me_mail_set(request: Request, body: dict):
+    """Connect the account's mailbox: {"address", "password", and optionally
+    "imap_host", "imap_port", "smtp_host", "smtp_port"}. It is signed in to
+    before it is saved; a blank password keeps the saved one."""
+    from . import mail
+    name = _user(request).get("name") or ""
+    old = await asyncio.to_thread(mail.get, name)
+    try:
+        row = mail.normalize(body, old if old and old.get("address") == (body.get("address") or "").strip() else None)
+        n = await asyncio.to_thread(mail.check, row)
+        await asyncio.to_thread(mail.save, name, row)
+    except mail.MailError as e:
+        raise HTTPException(400, str(e))
+    except OSError as e:
+        raise HTTPException(500, f"could not write {mail.FILE}: {e}")
+    return {**mail.public(await asyncio.to_thread(mail.get, name)), "inbox": n}
+
+
+@app.delete("/api/me/mail")
+async def me_mail_drop(request: Request):
+    from . import mail
+    await asyncio.to_thread(mail.save, _user(request).get("name") or "", None)
+    return mail.public(None)
+
+
+@app.get("/api/mail/preset")
+async def mail_preset(address: str = ""):
+    """The servers the deck knows for an address's provider, for the form."""
+    from . import mail
+    p = mail.preset(address)
+    return {"known": bool(p), **(dict(zip(("imap_host", "imap_port", "smtp_host", "smtp_port"), p)) if p else {})}
+
+
 @app.post("/api/me/password")
 async def me_password(request: Request, body: dict):
     me = _user(request)
@@ -547,6 +588,8 @@ async def users_delete(name: str, request: Request):
     try:
         await asyncio.to_thread(users.delete, name, _user(request).get("name"))
         await asyncio.to_thread(tokens.revoke_user, name)
+        from . import mail
+        await asyncio.to_thread(mail.save, name, None)
     except users.UserError as e:
         raise HTTPException(e.status, str(e))
     return {"users": users.list_users()}

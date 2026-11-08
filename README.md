@@ -634,7 +634,25 @@ reachable, or beyond the account's access is simply not offered.
 | `speak` | a speech clip from the TTS endpoint, playable in the reply | the TTS service running |
 | `schedule_task`, `list_tasks`, `cancel_task` | prompts the deck runs on an interval or at a time of day, with these tools, each result saved as a new chat | nothing |
 | `home_assistant` | list entities, read a state, call a service | a Home Assistant URL and token |
-| `send_email` | plain-text mail through your SMTP server | SMTP settings |
+| `email_search`, `email_read`, `email_folders` | search the account's own mailbox (Gmail-style queries: `OR`, `from:`, `subject:`, `newer_than:30d`, on any IMAP server), read a message in full with its attachments' names, list folders; read-only, nothing is marked read | a mailbox connected under account menu → Account → Email |
+| `flight_status` | a flight's live status from FlightAware: scheduled, estimated and actual gate and runway times in each airport's local time, terminals, gates, delays, cancellation or diversion, aircraft | nothing |
+| `send_email` | plain-text mail from the account's own mailbox when one is connected, otherwise through the deck's SMTP server; never offered to scheduled tasks | a connected mailbox or SMTP settings |
+
+**Email.** Each account connects its own mailbox under account menu →
+**Account** → **Email**: the address and an *app password* (Gmail: Google
+Account → Security → 2-Step Verification → App passwords; iCloud, Yahoo
+and Outlook have the same). Servers fill themselves in for Gmail, Outlook,
+iCloud, Yahoo and Fastmail; others take an IMAP and an SMTP host. The deck
+signs in before saving, keeps the settings in `mail_accounts.json` in the
+data directory (mode 0600), and only that account's chats are offered the
+email tools, on the web and in the phone app, so no other account can read
+the mailbox. Folders are opened read-only and bodies fetched with PEEK, so
+reading never marks mail read. `send_email` asks before it runs in a chat
+(the phone app asks first too) and is never handed to a scheduled task;
+reading is fine there ("every morning at 7, list today's flights and their
+status"). Deleting the account disconnects its mailbox. Ask things like
+"what are my upcoming flights, and are they on time?" or "did the
+plumber reply?".
 
 They sit beside llama-server's built-ins, the JavaScript sandbox and any
 MCP servers under **Chat Settings → Tools**, where each can be unticked

@@ -1053,12 +1053,37 @@ reachable, or beyond the account's access is simply not offered.</p>
 <td data-label="Needs"><span class="cell">a Home Assistant URL and token</span></td>
 </tr>
 <tr>
+<td data-label="Tool"><span class="cell"><code>email_search</code>, <code>email_read</code>, <code>email_folders</code></span></td>
+<td data-label="Does"><span class="cell">search the account's own mailbox (Gmail-style queries: <code>OR</code>, <code>from:</code>, <code>subject:</code>, <code>newer_than:30d</code>, on any IMAP server), read a message in full with its attachments' names, list folders; read-only, nothing is marked read</span></td>
+<td data-label="Needs"><span class="cell">a mailbox connected under account menu → Account → Email</span></td>
+</tr>
+<tr>
+<td data-label="Tool"><span class="cell"><code>flight_status</code></span></td>
+<td data-label="Does"><span class="cell">a flight's live status from FlightAware: scheduled, estimated and actual gate and runway times in each airport's local time, terminals, gates, delays, cancellation or diversion, aircraft</span></td>
+<td data-label="Needs"><span class="cell">nothing</span></td>
+</tr>
+<tr>
 <td data-label="Tool"><span class="cell"><code>send_email</code></span></td>
-<td data-label="Does"><span class="cell">plain-text mail through your SMTP server</span></td>
-<td data-label="Needs"><span class="cell">SMTP settings</span></td>
+<td data-label="Does"><span class="cell">plain-text mail from the account's own mailbox when one is connected, otherwise through the deck's SMTP server; never offered to scheduled tasks</span></td>
+<td data-label="Needs"><span class="cell">a connected mailbox or SMTP settings</span></td>
 </tr>
 </tbody>
 </table></div>
+<p><strong>Email.</strong> Each account connects its own mailbox under account menu →
+<strong>Account</strong> → <strong>Email</strong>: the address and an <em>app password</em> (Gmail: Google
+Account → Security → 2-Step Verification → App passwords; iCloud, Yahoo
+and Outlook have the same). Servers fill themselves in for Gmail, Outlook,
+iCloud, Yahoo and Fastmail; others take an IMAP and an SMTP host. The deck
+signs in before saving, keeps the settings in <code>mail_accounts.json</code> in the
+data directory (mode 0600), and only that account's chats are offered the
+email tools, on the web and in the phone app, so no other account can read
+the mailbox. Folders are opened read-only and bodies fetched with PEEK, so
+reading never marks mail read. <code>send_email</code> asks before it runs in a chat
+(the phone app asks first too) and is never handed to a scheduled task;
+reading is fine there (&quot;every morning at 7, list today's flights and their
+status&quot;). Deleting the account disconnects its mailbox. Ask things like
+&quot;what are my upcoming flights, and are they on time?&quot; or &quot;did the
+plumber reply?&quot;.</p>
 <p>They sit beside llama-server's built-ins, the JavaScript sandbox and any
 MCP servers under <strong>Chat Settings → Tools</strong>, where each can be unticked
 and marked &quot;always allow&quot;. The first call of each tool in a chat asks

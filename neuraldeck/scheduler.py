@@ -149,8 +149,10 @@ async def _run(account: str, t: dict) -> tuple:
     model = _model_for(t)
     if not model:
         raise tools.ToolError("no model is loaded to run the task with")
+    # nobody is there to approve a task's calls, so nothing that sends goes with it
     defs = [d for d in tools.definitions(user)
-            if d["function"]["name"] not in ("schedule_task", "cancel_task", "list_tasks")]
+            if d["function"]["name"] not in ("schedule_task", "cancel_task", "list_tasks", "send_email")]
+    offered = {d["function"]["name"] for d in defs}
     msgs = [{"role": "system", "content": SYSTEM}, {"role": "user", "content": t["prompt"]}]
     headers = tools.CONTEXT["proxy_headers"]()
     cid = "task-" + secrets.token_hex(5)
@@ -185,6 +187,8 @@ async def _run(account: str, t: dict) -> tuple:
                 except ValueError:
                     args = {}
                 try:
+                    if name not in offered:
+                        raise tools.ToolError(f"{name} is not available in a scheduled task")
                     out = await asyncio.to_thread(tools.run, name, _resolve_image(conv, name, args), user)
                     status = "done"
                 except tools.ToolError as e:

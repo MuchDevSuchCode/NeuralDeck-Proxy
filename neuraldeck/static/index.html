@@ -1460,6 +1460,23 @@
         onkeydown="if(event.key==='Enter')pwChange()">
       <button class="primary" onclick="pwChange()">Change Password</button>
     </div>
+    <h3 class="dlg-h" style="margin-top:14px">Email <span class="meta" id="mail-state"></span></h3>
+    <div class="advisory" style="margin:0 0 10px">
+      Connect your mailbox and Lumen can search and read it for you ("what are my flights tomorrow?"), on the web and on
+      the phone. It reads without marking anything read; sending asks you first. Use an <b>app password</b>, not your
+      real one: Gmail → Google Account → Security → 2-Step Verification → App passwords; iCloud, Yahoo and Outlook have the
+      same. Gmail, Outlook, iCloud, Yahoo and Fastmail servers fill themselves in. Only your account can use it.
+    </div>
+    <div class="tok-new" style="flex-wrap:wrap; margin-top:0">
+      <input id="mail-addr" class="pl-input" type="email" placeholder="you@gmail.com" autocomplete="off" spellcheck="false" aria-label="Email address"
+        onchange="mailPreset()">
+      <input id="mail-pw" class="pl-input" type="password" placeholder="App password" autocomplete="off" aria-label="Email app password"
+        onkeydown="if(event.key==='Enter')mailSave()">
+      <input id="mail-imap" class="pl-input" placeholder="IMAP server (auto)" spellcheck="false" aria-label="IMAP server">
+      <input id="mail-smtp" class="pl-input" placeholder="SMTP server (auto)" spellcheck="false" aria-label="SMTP server">
+      <button class="primary" onclick="mailSave()">Connect</button>
+      <button class="danger" id="mail-del" onclick="mailDrop()" hidden>Disconnect</button>
+    </div>
     <h3 class="dlg-h" style="margin-top:14px">Hugging Face Token <span class="meta" id="hf-state"></span></h3>
     <div class="advisory" style="margin:0 0 10px">
       Your own token from <a href="https://huggingface.co/settings/tokens" target="_blank" rel="noopener">huggingface.co/settings/tokens</a>
@@ -3555,7 +3572,35 @@ function acctOpen(which){
   const d=$("acct-dialog"); if(!d.open)d.showModal();
   usersLoad().then(()=>{ if(which==="users"&&ME.role==="admin") $("users-panel").scrollIntoView({block:"start"}); });
   if(which==="acct") $("pw-cur").focus();
-  hfLoad();
+  hfLoad(); mailLoad();
+}
+function mailRender(d){
+  $("mail-state").textContent=d.set?`CONNECTED · ${d.address}`:"NOT CONNECTED";
+  $("mail-state").className="meta "+(d.set?"on":"open"); $("mail-del").hidden=!d.set;
+  if(d.set){ $("mail-addr").value=d.address; $("mail-imap").value=d.imap_host||""; $("mail-smtp").value=d.smtp_host||"";
+    $("mail-pw").placeholder="App password (saved; type to change)"; }
+  else $("mail-pw").placeholder="App password";
+}
+async function mailLoad(){ try{ mailRender(await api("/api/me/mail","GET",undefined,{quiet:true})); }catch(e){} }
+async function mailPreset(){
+  const a=$("mail-addr").value.trim(); if(!a.includes("@"))return;
+  try{ const p=await api("/api/mail/preset?address="+encodeURIComponent(a),"GET",undefined,{quiet:true});
+    if(p.known){ $("mail-imap").value=p.imap_host; $("mail-smtp").value=p.smtp_host; }
+    else{ $("mail-imap").value=""; $("mail-smtp").value=""; $("mail-imap").placeholder="IMAP server (needed)"; $("mail-smtp").placeholder="SMTP server (to send)"; } }catch(e){}
+}
+async function mailSave(){
+  const body={address:$("mail-addr").value.trim(),password:$("mail-pw").value,
+    imap_host:$("mail-imap").value.trim(),smtp_host:$("mail-smtp").value.trim()};
+  if(!body.address){ $("mail-addr").focus(); return; }
+  toast("signing in to your mailbox…");
+  let d; try{ d=await api("/api/me/mail","PUT",body); }catch(e){ return; }
+  $("mail-pw").value=""; mailRender(d); chatToolsRefresh();
+  toast(`mailbox connected · ${d.inbox} in the inbox`,"ok");
+}
+async function mailDrop(){
+  if(!confirm("Disconnect your mailbox? Lumen will no longer be able to read or send your email."))return;
+  try{ mailRender(await api("/api/me/mail","DELETE")); }catch(e){ return; }
+  $("mail-addr").value=$("mail-imap").value=$("mail-smtp").value=""; toast("mailbox disconnected","ok");
 }
 function hfRender(d){
   $("hf-state").textContent=d.set?`SET · ${d.hint}${d.hf_user?" · "+d.hf_user:""}`:"NOT SET";
