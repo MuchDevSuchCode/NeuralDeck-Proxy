@@ -420,11 +420,11 @@ DEFINITIONS += [
     _fn("drive_search",
         "Search the user's Google Drive by name and content: id, name, type, last change and link.",
         {"query": {"type": "string", "description": "Words to find; omit for the most recently changed files."},
-         "type": {"type": "string", "enum": ["doc", "sheet", "slides", "pdf", "folder"]},
+         "type": {"type": "string", "enum": ["doc", "sheet", "slides", "pdf", "word", "excel", "folder"]},
          "limit": {"type": "integer", "description": "1–50 (default 15)."}}),
     _fn("drive_read",
         "Read a file from the user's Google Drive as text: a Google Doc, every tab of a Sheet "
-        "(tab separated), Slides, a PDF or a text file.",
+        "(tab separated), Slides, a PDF, a Word or Excel file, or a text file.",
         {"id": {"type": "string", "description": "The file id from drive_search, or its link."},
          "max_chars": {"type": "integer", "description": "500–60000 (default 15000)."}},
         required=["id"]),

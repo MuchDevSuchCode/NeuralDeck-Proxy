@@ -242,6 +242,16 @@ def _event(e: dict, cal: str) -> dict:
     out = {"id": e.get("id"), "calendar": cal, "title": e.get("summary") or "(no title)",
            "start": st.get("dateTime") or st.get("date"), "end": en.get("dateTime") or en.get("date"),
            "all_day": "date" in st}
+    if out["all_day"] and en.get("date"):
+        # Google's end date is the day after; say the last day the event covers
+        import datetime as dt
+        try:
+            last = dt.date.fromisoformat(en["date"]) - dt.timedelta(days=1)
+            out.pop("end")
+            out["last_day"] = last.isoformat()
+            out["days"] = (last - dt.date.fromisoformat(st["date"])).days + 1
+        except ValueError:
+            pass
     for k in ("location", "status", "htmlLink", "hangoutLink"):
         if e.get(k):
             out[k] = e[k]
@@ -423,7 +433,9 @@ def flight_events(name: str, lo: str, hi: str) -> dict:
 
 _KINDS = {"doc": "application/vnd.google-apps.document", "sheet": "application/vnd.google-apps.spreadsheet",
           "slides": "application/vnd.google-apps.presentation", "pdf": "application/pdf",
-          "folder": "application/vnd.google-apps.folder"}
+          "folder": "application/vnd.google-apps.folder",
+          "word": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+          "excel": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"}
 
 
 def _file_id(v: str) -> str:
@@ -495,6 +507,26 @@ def drive_read(name: str, args: dict) -> dict:
                                           text=True, timeout=120).stdout
                 except OSError:
                     raise GoogleError("reading PDFs needs pdftotext (poppler-utils) on the deck")
+        elif mt.endswith("wordprocessingml.document") or mt.endswith("spreadsheetml.sheet"):
+            import io
+            data = s.call("GET", f"{DRIVE}/files/{fid}", params={"alt": "media"}, raw=True).content
+            try:
+                if mt.endswith("document"):
+                    import docx
+                    d = docx.Document(io.BytesIO(data))
+                    text = "\n".join(p.text for p in d.paragraphs)
+                    for t in d.tables:
+                        text += "\n\n" + "\n".join("\t".join(c.text for c in r.cells) for r in t.rows)
+                else:
+                    import openpyxl
+                    wb = openpyxl.load_workbook(io.BytesIO(data), read_only=True, data_only=True)
+                    text = "\n\n".join(f"## {ws.title}\n" + "\n".join(
+                        "\t".join("" if v is None else str(v) for v in r) for r in list(ws.iter_rows(values_only=True))[:500])
+                        for ws in wb.worksheets[:10])
+            except ImportError as e:
+                raise GoogleError(f"reading {f['name']} needs the {e.name} package on the deck")
+            except Exception as e:
+                raise GoogleError(f"could not read {f['name']}: {e}")
         else:
             raise GoogleError(f"{f['name']} is {mt}, which drive_read cannot turn into text")
     cut = len(text) > limit
@@ -601,7 +633,13 @@ def contacts_search(name: str, args: dict) -> dict:
                                     for r in other.get("results") or []) if not seen & set(p.get("emails", []))]
             except GoogleError:
                 pass
-    return {"count": len(out), "contacts": out}
+    res = {"count": len(out), "contacts": out}
+    if not out:
+        res["note"] = f"no contact matches {q!r}; it may be spelled differently, or not saved"
+    elif not any(p.get("emails") for p in out):
+        res["note"] = ("found, but no email address is saved for " + ("this contact" if len(out) == 1 else "these contacts")
+                       + "; tell the user that (with the phone number if there is one) rather than searching on")
+    return res
 
 
 # ── receipts filed to Drive ─────────────────────────────────────────────────
