@@ -69,7 +69,7 @@ def get(name: str):
 
 def public(row) -> dict:
     c = client()
-    out = {"configured": bool(c), "redirect_uri": c[2] if c else None}
+    out = {"configured": bool(c), "redirect_uri": c[2] if c else None, "client_id": c[0] if c else None}
     if not row:
         return {**out, "set": False}
     return {**out, "set": True, "email": row.get("email"), "saved": row.get("saved"),

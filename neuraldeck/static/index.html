@@ -4469,8 +4469,11 @@ function csGoogleHTML(){
   setTimeout(async()=>{ const el=$("cs-g-st"); if(!el)return;
     try{ const d=await api("/api/me/google","GET",undefined,{quiet:true});
       el.textContent=d.set?`Connected: ${d.email||"Google"}`:d.configured?"Not connected":
-        (ME.role==="admin"?"Not set up: enter a Google OAuth client under Settings → Tool Integrations first.":"Not set up on this deck yet (ask the admin).");
-      $("cs-g-btn").textContent=d.set?"Reconnect":"Connect Google"; $("cs-g-btn").disabled=!d.configured; $("cs-g-del").hidden=!d.set; }
+        (ME.role==="admin"?"Not set up yet: enter the deck's Google OAuth client below first.":"Not set up on this deck yet (ask the admin).");
+      $("cs-g-btn").textContent=d.set?"Reconnect":"Connect Google"; $("cs-g-btn").disabled=!d.configured; $("cs-g-del").hidden=!d.set;
+      if(ME.role==="admin"){ $("cs-g-admin").hidden=false;
+        $("cs-g-uri").value=d.redirect_uri||(location.protocol==="https:"?location.origin+"/api/google/callback":"");
+        if(d.configured){ $("cs-g-id").value=d.client_id||""; $("cs-g-sec").placeholder="Client secret (saved; type to change)"; } } }
     catch(e){ el.textContent="Unavailable"; } },0);
   return `<p class="cs-intro">Connect your Google account and Lumen works with your Calendar, Drive, Docs, Sheets and Contacts,
     here and in the phone app: "what's on my calendar Thursday?", "put my flights on my calendar", "what does the budget sheet say
@@ -4479,7 +4482,32 @@ function csGoogleHTML(){
     and the connection belongs to your account alone.</p>
     <div class="cs-f"><label><span>Google account</span></label><div class="help" id="cs-g-st">Checking…</div>
       <div style="margin-top:8px;display:flex;gap:8px"><button class="tonal" id="cs-g-btn" onclick="gConnect()">Connect Google</button>
-      <button class="tonal" id="cs-g-del" hidden onclick="$('cs-dialog').close();acctOpen('google')">Manage</button></div></div>`;
+      <button class="tonal" id="cs-g-del" hidden onclick="$('cs-dialog').close();acctOpen('google')">Manage</button></div></div>
+    <div id="cs-g-admin" hidden>
+      <div class="cs-grp">Deck setup (admin)</div>
+      <p class="cs-intro">The deck's Google OAuth client, made once in Google Cloud Console (APIs &amp; Services → Credentials →
+        OAuth client ID, type <b>Web application</b>) with the redirect URI below listed under Authorized redirect URIs.
+        Every account then connects its own Google with it. Also under Settings → Tool Integrations.</p>
+      <div class="cs-f"><label for="cs-g-id"><span>Client ID</span></label>
+        <input id="cs-g-id" class="pl-input" spellcheck="false" autocomplete="off" placeholder="1234-abc.apps.googleusercontent.com"></div>
+      <div class="cs-f"><label for="cs-g-sec"><span>Client secret</span></label>
+        <input id="cs-g-sec" class="pl-input" type="password" autocomplete="off" placeholder="Client secret"></div>
+      <div class="cs-f"><label for="cs-g-uri"><span>Redirect URI</span></label>
+        <input id="cs-g-uri" class="pl-input" spellcheck="false" autocomplete="off" placeholder="https://your-deck/api/google/callback">
+        <div class="help">The deck's public https address + /api/google/callback, exactly as entered at Google.</div>
+        <div style="margin-top:8px"><button class="tonal" onclick="csGoogleClientSave(this)">Save</button></div></div>
+    </div>`;
+}
+async function csGoogleClientSave(btn){
+  const id=$("cs-g-id").value.trim(), sec=$("cs-g-sec").value.trim(), uri=$("cs-g-uri").value.trim();
+  const cur=await api("/api/me/google","GET",undefined,{quiet:true}).catch(()=>({}));
+  if(!uri.startsWith("https://")&&!uri.startsWith("http://localhost")){ toast("the redirect URI must be an https address","err"); $("cs-g-uri").focus(); return; }
+  if(!cur.configured&&(!id||!sec)){ toast("enter the client ID and secret","err"); return; }
+  const body={google_redirect_uri:uri}; if(id) body.google_client_id=id; if(sec) body.google_client_secret=sec;
+  btn.disabled=true;
+  try{ await api("/api/settings","POST",body); }catch(e){ btn.disabled=false; return; }
+  btn.disabled=false; $("cs-g-sec").value="";
+  toast("Google client saved","ok"); csOpen("google");
 }
 function csAboutHTML(){
   const f=k=>csFieldHTML(CS_FIELDS[k]);

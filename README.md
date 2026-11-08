@@ -677,7 +677,8 @@ loses its sign-ins after 7 days; an unverified published app only shows
 a warning at sign-in, fine for personal use); then create an OAuth client
 of type *Web application* whose redirect URI is the deck's public https
 address + `/api/google/callback` (for example the ngrok address). Enter
-the client ID, secret and that redirect URI under **Settings → Tool
+the client ID, secret and that redirect URI on **Lumen Settings → Google**
+(admins see a Deck setup form there) or under **Settings → Tool
 Integrations**. The deck asks for Calendar (read and write), Drive (read
 everything, write only the files it makes), Docs, Sheets and Contacts
 (read). Tools that create, change or delete (`calendar_create_event`,
