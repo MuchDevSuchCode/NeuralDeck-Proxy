@@ -204,6 +204,21 @@ SCHEMA = [
        "For Gmail, an app password."),
     _f("smtp_from", "From Address", "str", "Tool Integrations",
        "What sent mail comes from.", placeholder="deck@example.com"),
+    _f("google_client_id", "Google OAuth Client ID", "str", "Tool Integrations",
+       "Lets each account connect its own Google Calendar, Drive, Docs, Sheets "
+       "and Contacts (Lumen Settings → Google). In Google Cloud Console: make a "
+       "project, enable the Calendar, Drive, Docs, Sheets and People APIs, set "
+       "up the OAuth consent screen (External, then Publish so sign-ins do not "
+       "expire after 7 days), and create an OAuth client of type Web "
+       "application with the redirect URI below.",
+       placeholder="1234-abc.apps.googleusercontent.com"),
+    _f("google_client_secret", "Google OAuth Client Secret", "secret", "Tool Integrations",
+       "The client secret of that OAuth client."),
+    _f("google_redirect_uri", "Google Redirect URI", "str", "Tool Integrations",
+       "The deck's public https address followed by /api/google/callback, "
+       "exactly as entered in the OAuth client (Google refuses plain http "
+       "except for localhost).",
+       placeholder="https://your-deck.example.com/api/google/callback"),
 
     # ── Ports ─────────────────────────────────────────────────────────────
     _f("deck_port", "Dashboard Port", "int", "Ports",
@@ -311,7 +326,8 @@ ATTR = {
     "sandbox_installs": "SANDBOX_INSTALLS", "git_push": "GIT_PUSH",
     "ha_url": "HA_URL", "ha_token": "HA_TOKEN", "smtp_host": "SMTP_HOST",
     "smtp_port": "SMTP_PORT", "smtp_user": "SMTP_USER", "smtp_password": "SMTP_PASSWORD",
-    "smtp_from": "SMTP_FROM",
+    "smtp_from": "SMTP_FROM", "google_client_id": "GOOGLE_CLIENT_ID",
+    "google_client_secret": "GOOGLE_CLIENT_SECRET", "google_redirect_uri": "GOOGLE_REDIRECT_URI",
     "sd_bin": "SD_BIN", "sd_diffusion_model": "SD_DIFFUSION_MODEL",
     "sd_text_encoder": "SD_TEXT_ENCODER", "sd_vae": "SD_VAE", "sd_port": "SD_PORT",
     "sd_steps": "SD_STEPS", "sd_cfg_scale": "SD_CFG_SCALE", "sd_extra_args": "SD_EXTRA_ARGS", "sd_edit_model": "SD_EDIT_MODEL",

@@ -638,9 +638,19 @@ reachable, or beyond the account's access is simply not offered.
 | `find_trips` | the account's flights, found in its mail: every flight number in recent travel email (airline confirmations, check-in reminders, travel-agency itineraries and their calendar attachments) with its date, confirmation codes and the itinerary text around it, soonest first, with live FlightAware status for flights in the next two weeks; one call answers "when does my flight leave?" | a mailbox connected under Lumen Settings → Email |
 | `flight_status` | a flight's live status from FlightAware: scheduled, estimated and actual gate and runway times in each airport's local time, terminals, gates, delays, cancellation or diversion, aircraft | nothing |
 | `send_email` | plain-text mail from the account's own mailbox when one is connected, otherwise through the deck's SMTP server; never offered to scheduled tasks | a connected mailbox or SMTP settings |
+| `track_packages` | the account's packages, from its order and shipping mail: merchant, items, status (out for delivery, delayed, shipped, delivered, probably delivered), expected date, carrier, tracking number and link, newest news per package | a connected mailbox |
+| `find_receipts` | receipts and invoices in the mail: merchant, date, total, order or invoice number, PDF attachments | a connected mailbox |
+| `save_receipt_to_drive` | files receipt emails in a Drive folder (Receipts by default): the email as a Google Doc named date, merchant and total, plus its PDF or image attachments; a receipt already filed is skipped | a connected mailbox and Google |
+| `calendar_events` | events on every calendar the account shows in Google Calendar, for a day, a span or a text search | Google |
+| `calendar_create_event`, `calendar_update_event`, `calendar_delete_event` | add, change or remove events (timed or all-day, attendees, reminders) | Google |
+| `add_trips_to_calendar` | puts the flights `find_trips` finds on the calendar with FlightAware's times, airports, gates and confirmation code; a flight too far out for FlightAware goes on as an all-day event and is given its times on a later run; flights already there are skipped (`find_trips` marks them `on_calendar`) | a connected mailbox and Google |
+| `drive_search`, `drive_read` | search Drive by name and content; read a Doc, every tab of a Sheet, Slides, a PDF or a text file as text | Google |
+| `doc_create`, `doc_append`, `sheet_append` | a new Google Doc from Markdown; text added to the end of a Doc; rows added to a Sheet | Google |
+| `contacts_search` | Google Contacts, plus people the account has emailed: names, addresses, phones, organization, birthday | Google |
+| `morning_brief` | the day in one call: today's calendar and tomorrow's first event, flights today or tomorrow with live status, packages due or out for delivery, important unread mail from the last day, and the weather for a place | a connected mailbox or Google |
 
 **Email.** Each account connects its own mailbox under **Lumen Settings →
-Email** (or the account menu → **Account · Email · Password**): the address and an *app password* (Gmail: Google
+Email** (or the account menu → **Account · Email · Google**): the address and an *app password* (Gmail: Google
 Account → Security → 2-Step Verification → App passwords; iCloud, Yahoo
 and Outlook have the same). Servers fill themselves in for Gmail, Outlook,
 iCloud, Yahoo and Fastmail; others take an IMAP and an SMTP host. The deck
@@ -654,6 +664,33 @@ reading is fine there ("every morning at 7, list today's flights and their
 status"). Deleting the account disconnects its mailbox. Ask things like
 "what are my upcoming flights, and are they on time?" or "did the
 plumber reply?".
+
+**Google.** Each account connects its own Google under **Lumen Settings →
+Google** (or the account menu → **Account · Email · Google**) and signs in
+on Google's page; the deck keeps only a refresh token, in
+`google_accounts.json` in the data directory (mode 0600), and only that
+account's chats are offered the Google tools. The deck owner sets up the
+OAuth client once: in Google Cloud Console make a project; enable the
+Google Calendar, Drive, Docs, Sheets and People APIs; configure the OAuth
+consent screen as External and **Publish** it (an app left in Testing
+loses its sign-ins after 7 days; an unverified published app only shows
+a warning at sign-in, fine for personal use); then create an OAuth client
+of type *Web application* whose redirect URI is the deck's public https
+address + `/api/google/callback` (for example the ngrok address). Enter
+the client ID, secret and that redirect URI under **Settings → Tool
+Integrations**. The deck asks for Calendar (read and write), Drive (read
+everything, write only the files it makes), Docs, Sheets and Contacts
+(read). Tools that create, change or delete (`calendar_create_event`,
+`calendar_update_event`, `calendar_delete_event`, `add_trips_to_calendar`,
+`doc_create`, `doc_append`, `sheet_append`, `save_receipt_to_drive`, and
+`send_email`) are listed as `confirm` in `GET /api/tools`, so clients ask
+before running them, and scheduled tasks never get them. Disconnecting (or
+deleting the account) revokes the grant at Google.
+
+**Morning brief.** `morning_brief` gathers the day in one call, so a
+schedule like "every day at 7:00, give me my morning brief for Republic,
+MO" (`schedule_task`) or the phone app's own morning routine needs a
+single tool call to speak it.
 
 They sit beside llama-server's built-ins, the JavaScript sandbox and any
 MCP servers under **Chat Settings → Tools**, where each can be unticked
@@ -1139,6 +1176,7 @@ Launch-time defaults; a request can always override them.
 | --- | --- | --- | --- |
 | `ha_url`, `ha_token` | — | at once | A Home Assistant instance and a long-lived token; enable `home_assistant` |
 | `smtp_host`, `smtp_port`, `smtp_user`, `smtp_password`, `smtp_from` | —, `587`, —, —, — | at once | The mail server for `send_email`; STARTTLS when offered, implicit TLS on 465 |
+| `google_client_id`, `google_client_secret`, `google_redirect_uri` | —, —, — | at once | The deck's Google OAuth client, which lets each account connect its own Google (see **Google** under Chat tools) |
 
 ### Ports
 

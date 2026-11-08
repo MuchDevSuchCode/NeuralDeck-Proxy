@@ -108,7 +108,18 @@ def save(name: str, row) -> None:
 
 # ── IMAP ────────────────────────────────────────────────────────────────────
 
-def _connect(row) -> imaplib.IMAP4:
+def _connect(row, tries: int = 2) -> imaplib.IMAP4:
+    try:
+        return _connect1(row)
+    except MailError as e:
+        # Gmail now and then lets a sign-in hang when several arrive at once
+        if tries > 1 and "timed out" in str(e):
+            time.sleep(2)
+            return _connect(row, tries - 1)
+        raise
+
+
+def _connect1(row) -> imaplib.IMAP4:
     try:
         if int(row["imap_port"]) == 143:
             m = imaplib.IMAP4(row["imap_host"], 143, timeout=30)
@@ -242,7 +253,10 @@ def _body(msg) -> tuple:
 
 
 def _q(v: str) -> str:
-    return '"' + str(v).replace("\\", "").replace('"', "'") + '"'
+    """An IMAP quoted string; inner double quotes stay double quotes, which
+    is what Gmail's search needs for a phrase."""
+    v = re.sub(r"[\r\n]+", " ", str(v)).replace("\\", "")
+    return '"' + v.replace('"', '\\"') + '"'
 
 
 def _imap_date(v: str):
@@ -575,3 +589,318 @@ def trips(row, args: dict, airlines: dict, status=None) -> dict:
     return {"searched_emails": len(msgs), "days": days, "flights": flights,
             "note": "itinerary_text is the email's own words around the flight number; live_status is "
                     "FlightAware's current data for that flight and date, which wins on times and gates."}
+
+
+# ── packages: shipments found across the order and shipping mail ────────────
+
+PACKAGE_QUERY = ('shipped OR "has shipped" OR "out for delivery" OR delivered OR "delivery update" OR tracking '
+                 'OR "tracking number" OR arriving OR "on its way" OR "on the way" OR shipment OR package')
+_CARRIERS = [   # (carrier, pattern, needs a shipping word nearby)
+    ("UPS", re.compile(r"\b(1Z[0-9A-Z]{16})\b"), False),
+    ("Amazon", re.compile(r"\b(TBA\d{12})\b"), False),
+    ("USPS", re.compile(r"\b(9[2-5]\d{20}(?:\d{4})?)\b"), False),
+    ("USPS", re.compile(r"\b([A-Z]{2}\d{9}US)\b"), True),
+    ("FedEx", re.compile(r"(?<![.\d,$])\b(\d{12}|\d{15}|\d{20})\b(?![.,]\d)"), True),
+    ("DHL", re.compile(r"(?<![.\d,$])\b(\d{10})\b(?![.,]\d)"), True),
+]
+_TRACK_URL = {"UPS": "https://www.ups.com/track?tracknum={}",
+              "USPS": "https://tools.usps.com/go/TrackConfirmAction?tLabels={}",
+              "FedEx": "https://www.fedex.com/fedextrack/?trknbr={}",
+              "DHL": "https://www.dhl.com/us-en/home/tracking.html?tracking-id={}",
+              "Amazon": "https://track.amazon.com/tracking/{}"}
+_STATUS = [   # first match wins, subject before body
+    ("delivered", re.compile(r"\b(was delivered|has been delivered|delivered today|delivered:|^delivered\b|"
+                             r"your package was left|delivered \d+ items?)", re.I | re.M)),
+    ("out for delivery", re.compile(r"\b(is out for delivery|out for delivery today|^out for delivery)", re.I | re.M)),
+    ("delayed", re.compile(r"\b(is delayed|package is delayed|delivery exception|running late|new delivery date)", re.I)),
+    ("shipped", re.compile(r"\b(has shipped|was shipped|have shipped|^shipped\b|on (?:its|the) way|in transit|"
+                           r"shipping confirmation|shipment confirmation|is shipping)", re.I | re.M)),
+    ("ordered", re.compile(r"\b(order (?:confirmation|received|placed)|thanks for your order|we received your order)",
+                           re.I)),
+]
+_ARRIVE_RE = re.compile(r"\b(?:now )?(?:arriving|arrives|expected(?: delivery)?(?: date)?|estimated delivery"
+                        r"(?: date)?|delivery (?:date|by)|will arrive|get it|by)\s*:?\s*(?:on\s+|by\s+)?"
+                        r"(today|tonight|tomorrow|overnight|(?:mon|tues|wednes|thurs|fri|satur|sun)day"
+                        r"(?:,?\s+" + _MON + r"\s+\d{1,2})?|" + _MON + r"\s+\d{1,2}(?:\s*[-–]\s*\d{1,2})?)", re.I)
+_DAYS = ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"]
+
+
+def _arrival(phrase: str, sent) -> str:
+    """The date an "Arriving Sunday" / "arriving tomorrow" / "Nov 9" in a
+    message sent at ``sent`` means, YYYY-MM-DD, or None."""
+    import datetime as dt
+    p = phrase.lower().strip()
+    base = sent.date() if sent else dt.date.today()
+    if p in ("today", "tonight"):
+        return base.isoformat()
+    if p in ("tomorrow", "overnight"):
+        return (base + dt.timedelta(days=1)).isoformat()
+    md = re.search(_MON + r"\s+(\d{1,2})", p, re.I)
+    if md:
+        try:
+            d = dt.date(base.year, _MONTHS[md.group(1)[:3].lower()], int(md.group(2)))
+        except (KeyError, ValueError):
+            return None
+        return (d.replace(year=d.year + 1) if d < base - dt.timedelta(days=60) else d).isoformat()
+    for i, name in enumerate(_DAYS):
+        if p.startswith(name):
+            return (base + dt.timedelta(days=(i - base.weekday()) % 7)).isoformat()
+    return None
+
+
+def packages(row, args: dict) -> dict:
+    """Every shipment in the order and shipping mail of the last ``days``
+    days, newest news per package: status, expected delivery, carrier and
+    tracking number with its tracking link, merchant and items."""
+    import datetime as dt
+    days = max(3, min(90, int(args.get("days") or 21)))
+    m = _connect(row)
+    try:
+        gmail = _gmail(m)
+        folder = (_all_mail(m) if gmail else None) or "INBOX"
+        m.select(_quote(folder), readonly=True)
+        q = f"({PACKAGE_QUERY}) newer_than:{days}d" if gmail else f"{PACKAGE_QUERY} newer_than:{days}d"
+        typ, data = m.uid("SEARCH", None, *(["X-GM-RAW", _q(q)] if gmail else _imap_query(q)))
+        uids = (data[0] or b"").split()[-60:] if typ == "OK" else []
+        msgs = []
+        if uids:
+            typ, rows = m.uid("FETCH", b",".join(uids), "(UID BODY.PEEK[])")
+            for it in rows or []:
+                if isinstance(it, tuple):
+                    um = re.search(rb"UID (\d+)", it[0])
+                    msgs.append((um.group(1).decode() if um else "?", email.message_from_bytes(it[1])))
+    finally:
+        _logout(m)
+    me = (row.get("address") or "").lower()
+    found = {}
+    order = []
+
+    def when(msg):
+        try:
+            return email.utils.parsedate_to_datetime(msg.get("Date"))
+        except (TypeError, ValueError):
+            return None
+
+    msgs.sort(key=lambda x: (when(x[1]) or dt.datetime.min.replace(tzinfo=dt.timezone.utc)).timestamp()
+              if when(x[1]) and when(x[1]).tzinfo else 0)
+    for uid, msg in msgs:
+        sender_name, sender = email.utils.parseaddr(msg.get("From") or "")
+        if sender.lower() == me:           # the user's own replies carry no carrier news
+            continue
+        subject = re.sub(r"\s+", " ", _hdr(msg.get("Subject"))).strip()
+        body, _ = _body(msg)
+        text = re.sub(r"\s+", " ", body)
+        # Amazon's progress bar names every stage in every message
+        clean = re.sub(r"Ordered Shipped Out for delivery Delivered", " ", text)
+        sent = when(msg)
+        tracks = []
+        for carrier, rx, needs_word in _CARRIERS:
+            for mm in rx.finditer(text):
+                num = mm.group(1)
+                if any(num in t[1] or t[1] in num for t in tracks):
+                    continue
+                near = text[max(0, mm.start() - 120): mm.end() + 60].lower()
+                if needs_word and not re.search(r"tracking (?:number|#|no)|" + carrier.lower(), near):
+                    continue
+                if len(set(num)) <= 2:     # 690000000000005 is a rounding error, not a parcel
+                    continue
+                if not needs_word and "track" not in near and carrier != "UPS" and \
+                        not re.search(r"ship|deliver|carrier|usps|package", near):
+                    continue
+                tracks.append((carrier, num))
+        status = None
+        for st, rx in _STATUS:
+            if rx.search(subject):
+                status = st
+                break
+        in_subject = status is not None
+        if not status:
+            for st, rx in _STATUS:
+                if rx.search(clean[:3000]):
+                    status = st
+                    break
+        ship = re.search(r"shipmentId=([A-Za-z0-9]+)", text)
+        ordno = re.search(r"\border\s*(?:#|number|no\.?)?\s*:?\s*([0-9]{3}-[0-9]{7}-[0-9]{7}|(?=[A-Z0-9-]*\d)[A-Z0-9-]{5,20})\b",
+                          subject + " " + text, re.I)
+        # a promotion that says "on its way" is not a parcel: a status in the body
+        # counts only with an order number, a shipment or a tracking number beside it
+        if not (tracks or ship or in_subject or
+                (status and ordno and re.search(r"\b(package|parcel|shipment|carrier|tracking)\b", clean[:4000], re.I))):
+            continue
+        am = _ARRIVE_RE.search(subject + " " + clean[:3000])
+        expected = _arrival(am.group(1), sent) if am else None
+        if status == "delivered" and not expected:
+            expected = sent.date().isoformat() if sent else None
+        items = re.sub(r"^(re:\s*|fwd?:\s*)*(shipped|delivered|delivery update|out for delivery|arriving[^:]*)"
+                       r"(\s+\d+\s+items?)?\s*:\s*", "", subject, flags=re.I).strip()
+        if tracks:
+            key = "t:" + tracks[0][1]
+        elif ship:
+            key = "s:" + ship.group(1)
+        elif ordno:
+            key = "o:" + ordno.group(1)
+        else:
+            key = "m:" + uid
+        f = found.get(key)
+        if f is None:
+            f = found[key] = {"merchant": sender_name or sender.split("@")[-1], "items": items[:140],
+                              "order": ordno.group(1) if ordno else None, "status": status or "update",
+                              "expected": expected, "emails": []}
+            order.append(key)
+        if status:
+            f["status"] = status
+        if expected:
+            f["expected"] = expected
+        if tracks:
+            f["carrier"], f["tracking"] = tracks[0]
+            f["tracking_url"] = _TRACK_URL[tracks[0][0]].format(tracks[0][1])
+        elif ship and "amazon" in sender.lower():
+            f["tracking_url"] = re.search(r"https://www\.amazon\.com/progress-tracker/package\S+", text).group(0) \
+                if re.search(r"https://www\.amazon\.com/progress-tracker/package\S+", text) else None
+        if items and not f["items"]:
+            f["items"] = items[:140]
+        f["last_update"] = sent.isoformat(timespec="minutes") if sent else None
+        f["latest_email"] = {"id": uid, "subject": subject[:120]}
+        f["emails"].append(uid)
+    today = dt.date.today()
+    keep = []
+    for k in order:
+        f = found[k]
+        f["emails"] = len(f["emails"])
+        if f["expected"]:
+            try:
+                f["expected_weekday"] = dt.date.fromisoformat(f["expected"]).strftime("%A")
+            except ValueError:
+                pass
+        # shipped, due days ago and never heard of since: most likely delivered
+        if f["status"] in ("ordered", "shipped", "update", "delayed") and f["expected"] and f["expected"] < (today - dt.timedelta(days=3)).isoformat():
+            f["status"] = "probably delivered"
+        if f["status"] in ("delivered", "probably delivered") and not args.get("include_delivered"):
+            try:
+                if (today - dt.date.fromisoformat(f["expected"] or "1970-01-01")).days > 2:
+                    continue
+            except ValueError:
+                continue
+        keep.append({k2: v for k2, v in f.items() if v not in (None, "")})
+    rank = {"out for delivery": 0, "delayed": 1, "shipped": 2, "update": 3, "ordered": 4, "delivered": 5,
+            "probably delivered": 6}
+    keep.sort(key=lambda f: (rank.get(f["status"], 3), f.get("expected") or "9999"))
+    return {"searched_emails": len(msgs), "days": days, "today": today.isoformat(), "packages": keep,
+            "note": "status and expected date are from the newest email about each package; open tracking_url "
+                    "for the carrier's live page"}
+
+
+# ── receipts: purchases and payments, ready to file ─────────────────────────
+
+RECEIPT_QUERY = ('receipt OR invoice OR "order confirmation" OR "your order" OR "payment received" OR '
+                 '"payment confirmation" OR "amount paid" OR "total charged" OR "thank you for your purchase" '
+                 'OR "thanks for your order" OR "order total"')
+_RECEIPT_WORD = re.compile(r"\b(receipt|invoice|order confirm|your order|payment (?:received|confirm)|"
+                           r"thanks for your (?:order|purchase)|thank you for your (?:order|purchase|payment)|"
+                           r"order #|order number|amount paid|you paid|charged)", re.I)
+_TOTAL_RE = re.compile(r"\b(?:grand total|order total|total charged|amount (?:paid|charged|due)|total paid|"
+                       r"you paid|payment amount|total)\s*(?:\(?[A-Z]{3}\)?)?\s*:?\s*(?:US)?\s*([$€£])\s?([\d,]+\.\d{2})",
+                       re.I)
+_NOT_RECEIPT = re.compile(r"\b(shipped|out for delivery|delivered|delivery update|arriving|newsletter|"
+                          r"webinar|% off|sale ends|unsubscribe from)\b", re.I)
+
+
+def _total(text: str):
+    """The receipt's total: the last 'total' line wins (subtotal comes first)."""
+    best = None
+    for m in _TOTAL_RE.finditer(text):
+        if re.search(r"sub\s*-?\s*$", text[max(0, m.start() - 5):m.start()], re.I):
+            continue
+        best = m.group(1) + m.group(2)
+    return best
+
+
+def receipts(row, args: dict) -> dict:
+    """Messages that look like receipts or invoices in the last ``days``
+    days: merchant, date, total, order number and attachments."""
+    days = max(1, min(365, int(args.get("days") or 30)))
+    limit = max(1, min(40, int(args.get("limit") or 20)))
+    extra = (args.get("query") or "").strip()
+    m = _connect(row)
+    try:
+        gmail = _gmail(m)
+        folder = (_all_mail(m) if gmail else None) or "INBOX"
+        m.select(_quote(folder), readonly=True)
+        q = f"({RECEIPT_QUERY}) newer_than:{days}d" + (f" {extra}" if extra else "")
+        typ, data = m.uid("SEARCH", None, *(["X-GM-RAW", _q(q)] if gmail else _imap_query(q)))
+        uids = (data[0] or b"").split()[-(limit * 2):][::-1] if typ == "OK" else []
+        msgs = []
+        if uids:
+            typ, rows = m.uid("FETCH", b",".join(uids), "(UID BODY.PEEK[])")
+            for it in rows or []:
+                if isinstance(it, tuple):
+                    um = re.search(rb"UID (\d+)", it[0])
+                    msgs.append((um.group(1).decode() if um else "?", email.message_from_bytes(it[1])))
+    finally:
+        _logout(m)
+    me = (row.get("address") or "").lower()
+    out = []
+    for uid, msg in sorted(msgs, key=lambda x: -int(x[0]) if x[0].isdigit() else 0):
+        name, sender = email.utils.parseaddr(msg.get("From") or "")
+        if sender.lower() == me:
+            continue
+        subject = _hdr(msg.get("Subject"))
+        body, files = _body(msg)
+        text = re.sub(r"\s+", " ", body)
+        total = _total(text)
+        if _NOT_RECEIPT.search(subject) and not re.search(r"receipt|invoice", subject, re.I):
+            continue
+        if not (_RECEIPT_WORD.search(subject) or (total and _RECEIPT_WORD.search(text[:4000]))):
+            continue
+        ordno = re.search(r"\b(?:order|invoice|receipt)\s*(?:#|number|no\.?)\s*:?\s*((?=[A-Z0-9-]*\d)[A-Z0-9][A-Z0-9-]{3,24})\b",
+                          subject + " " + text, re.I)
+        out.append({k: v for k, v in {
+            "id": uid, "date": _date(msg), "merchant": name or sender.split("@")[-1], "from": sender,
+            "subject": subject[:140], "total": total, "number": ordno.group(1) if ordno else None,
+            "attachments": [f for f in files if re.search(r"\.(pdf|png|jpe?g|heic)\b", str(f), re.I)]}.items() if v})
+        if len(out) >= limit:
+            break
+    return {"days": days, "count": len(out), "receipts": out,
+            "note": "offer to save the ones the user wants with save_receipt_to_drive"}
+
+
+def receipt_parts(row, uid: str, folder: str = "") -> dict:
+    """One message ready to file: its HTML (or text) body, a name, and its
+    PDF and image attachments as bytes."""
+    uid = str(uid or "").strip()
+    if not uid.isdigit():
+        raise MailError("id is a message id from find_receipts or email_search")
+    m = _connect(row)
+    try:
+        folder = (folder or "").strip() or (_all_mail(m) if _gmail(m) else None) or "INBOX"
+        typ, _ = m.select(_quote(folder), readonly=True)
+        if typ != "OK":
+            raise MailError(f"no folder called {folder}")
+        typ, rows = m.uid("FETCH", uid, "(BODY.PEEK[])")
+        raw = next((it[1] for it in rows or [] if isinstance(it, tuple)), None)
+    finally:
+        _logout(m)
+    if raw is None:
+        raise MailError(f"no message {uid}")
+    msg = email.message_from_bytes(raw)
+    html_part = text_part = None
+    files = []
+    for p in msg.walk():
+        if p.is_multipart():
+            continue
+        fn = p.get_filename()
+        ct = p.get_content_type()
+        if fn and (ct in ("application/pdf",) or ct.startswith("image/")) and "attachment" in (p.get("Content-Disposition") or "attachment"):
+            data = p.get_payload(decode=True)
+            if data:
+                files.append({"name": _hdr(fn), "mime": ct, "data": data})
+        elif ct == "text/html" and html_part is None and not fn:
+            html_part = p.get_payload(decode=True).decode(p.get_content_charset() or "utf-8", errors="replace")
+        elif ct == "text/plain" and text_part is None and not fn:
+            text_part = p.get_payload(decode=True).decode(p.get_content_charset() or "utf-8", errors="replace")
+    body, _ = _body(msg)
+    name, sender = email.utils.parseaddr(msg.get("From") or "")
+    return {"id": uid, "message_id": (msg.get("Message-ID") or uid).strip(), "date": _date(msg),
+            "merchant": name or sender.split("@")[-1], "subject": _hdr(msg.get("Subject")),
+            "total": _total(re.sub(r"\s+", " ", body)), "html": html_part, "text": text_part or body,
+            "files": files}

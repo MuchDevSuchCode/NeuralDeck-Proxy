@@ -280,6 +280,9 @@ def _compute(src: dict = None, make_dirs: bool = True) -> dict:
     SMTP_USER = str(get("smtp_user", "") or "").strip()
     SMTP_PASSWORD = str(get("smtp_password", "") or "")
     SMTP_FROM = str(get("smtp_from", "") or "").strip()
+    GOOGLE_CLIENT_ID = str(get("google_client_id", "") or "").strip()
+    GOOGLE_CLIENT_SECRET = str(get("google_client_secret", "") or "").strip()
+    GOOGLE_REDIRECT_URI = str(get("google_redirect_uri", "") or "").strip()
     PROXY_HOST = str(get("proxy_host", "0.0.0.0"))
     PROXY_PORT = _int("proxy_port", 8080)
     LLAMA_HOST = str(get("llama_host", "0.0.0.0"))
@@ -454,6 +457,9 @@ def _compute(src: dict = None, make_dirs: bool = True) -> dict:
         'SMTP_USER': SMTP_USER,
         'SMTP_PASSWORD': SMTP_PASSWORD,
         'SMTP_FROM': SMTP_FROM,
+        'GOOGLE_CLIENT_ID': GOOGLE_CLIENT_ID,
+        'GOOGLE_CLIENT_SECRET': GOOGLE_CLIENT_SECRET,
+        'GOOGLE_REDIRECT_URI': GOOGLE_REDIRECT_URI,
         'PROXY_HOST': PROXY_HOST,
         'PROXY_PORT': PROXY_PORT,
         'LLAMA_HOST': LLAMA_HOST,

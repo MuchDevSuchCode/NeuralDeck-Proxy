@@ -348,6 +348,119 @@ DEFINITIONS += [
          "subject": {"type": "string"}, "body": {"type": "string", "description": "Plain text."}},
         required=["to", "subject", "body"]),
 ]
+_WHEN = "YYYY-MM-DDTHH:MM in the calendar's own time zone (or with an offset); a bare date YYYY-MM-DD makes an all-day event."
+DEFINITIONS += [
+    _fn("track_packages",
+        "The user's packages, found in their order and shipping email: for each shipment the "
+        "merchant, items, status (out for delivery, delayed, shipped, delivered…), expected "
+        "delivery date, carrier, tracking number and tracking link, newest news first. Use this "
+        "FIRST for any question about deliveries, packages, orders arriving or 'where is my…'.",
+        {"days": {"type": "integer", "description": "How far back to look, 3–90 days (default 21)."},
+         "include_delivered": {"type": "boolean", "description": "Also list packages delivered more than two days ago."}}),
+    _fn("find_receipts",
+        "Receipts and invoices in the user's email: merchant, date, total, order or invoice "
+        "number and any PDF attachment. Use it for questions about purchases, spending, bills "
+        "and invoices; afterwards offer to save the ones that matter to Google Drive with "
+        "save_receipt_to_drive.",
+        {"days": {"type": "integer", "description": "How far back to look, 1–365 days (default 30)."},
+         "query": {"type": "string", "description": "Optional Gmail-style words to narrow it, e.g. from:amazon.com or 'Corsair'."},
+         "limit": {"type": "integer", "description": "Receipts to list, 1–40 (default 20)."}}),
+    _fn("save_receipt_to_drive",
+        "File receipt emails in the user's Google Drive, in a 'Receipts' folder: the email as a "
+        "Google Doc named date, merchant and total, plus its PDF or image attachments. A receipt "
+        "already filed is not filed twice. Ask the user before calling it.",
+        {"ids": {"type": "array", "items": {"type": "string"},
+                 "description": "Message ids from find_receipts or email_search."},
+         "folder": {"type": "string", "description": "Folder name (default Receipts)."}},
+        required=["ids"]),
+    _fn("calendar_events",
+        "Events on the user's Google Calendar (every calendar they show): title, start, end, "
+        "location, attendees, meeting link and id. Give a date (default today) and days, or a "
+        "start and end; query matches text in the events.",
+        {"date": {"type": "string", "description": "YYYY-MM-DD, the first day (default today)."},
+         "days": {"type": "integer", "description": "How many days from date, 1–366 (default 1)."},
+         "start": {"type": "string", "description": "Instead of date: from this time, YYYY-MM-DDTHH:MM."},
+         "end": {"type": "string", "description": "Up to this time."},
+         "query": {"type": "string", "description": "Only events mentioning this text."},
+         "calendar": {"type": "string", "description": "One calendar by name; default all."},
+         "limit": {"type": "integer"}}),
+    _fn("calendar_create_event",
+        "Add an event to the user's Google Calendar. Ask the user before calling it. Inviting "
+        "attendees emails them.",
+        {"title": {"type": "string"},
+         "start": {"type": "string", "description": _WHEN},
+         "end": {"type": "string", "description": "Same form as start; default an hour after (or minutes)."},
+         "minutes": {"type": "integer", "description": "Length when no end is given (default 60)."},
+         "location": {"type": "string"}, "description": {"type": "string"},
+         "attendees": {"type": "array", "items": {"type": "string"}, "description": "Email addresses to invite."},
+         "reminder_minutes": {"type": "integer", "description": "A popup this many minutes before."},
+         "calendar": {"type": "string", "description": "Calendar name; default the main one."}},
+        required=["title", "start"]),
+    _fn("calendar_update_event",
+        "Change an event on the user's Google Calendar (title, time, place, notes, attendees). "
+        "Only the fields given change. Ask the user before calling it.",
+        {"id": {"type": "string", "description": "The event id from calendar_events."},
+         "calendar": {"type": "string"}, "title": {"type": "string"},
+         "start": {"type": "string", "description": _WHEN}, "end": {"type": "string"},
+         "location": {"type": "string"}, "description": {"type": "string"},
+         "attendees": {"type": "array", "items": {"type": "string"}},
+         "reminder_minutes": {"type": "integer"}},
+        required=["id"]),
+    _fn("calendar_delete_event",
+        "Delete an event from the user's Google Calendar. Ask the user before calling it.",
+        {"id": {"type": "string", "description": "The event id from calendar_events."},
+         "calendar": {"type": "string"}},
+        required=["id"]),
+    _fn("add_trips_to_calendar",
+        "Put the user's upcoming flights (from find_trips) on their Google Calendar, one event "
+        "per flight with departure and arrival times, airports, gates and confirmation code. "
+        "Flights already on the calendar are skipped. Ask the user before calling it.",
+        {"flights": {"type": "array", "items": {"type": "string"},
+                     "description": "Only these flight numbers (e.g. AA3715); default every upcoming flight."}}),
+    _fn("drive_search",
+        "Search the user's Google Drive by name and content: id, name, type, last change and link.",
+        {"query": {"type": "string", "description": "Words to find; omit for the most recently changed files."},
+         "type": {"type": "string", "enum": ["doc", "sheet", "slides", "pdf", "folder"]},
+         "limit": {"type": "integer", "description": "1–50 (default 15)."}}),
+    _fn("drive_read",
+        "Read a file from the user's Google Drive as text: a Google Doc, every tab of a Sheet "
+        "(tab separated), Slides, a PDF or a text file.",
+        {"id": {"type": "string", "description": "The file id from drive_search, or its link."},
+         "max_chars": {"type": "integer", "description": "500–60000 (default 15000)."}},
+        required=["id"]),
+    _fn("doc_create",
+        "Create a new Google Doc in the user's Drive from markdown (headings, lists, bold, tables) "
+        "and return its link. Ask the user before calling it.",
+        {"title": {"type": "string"}, "content": {"type": "string", "description": "Markdown."}},
+        required=["title", "content"]),
+    _fn("doc_append",
+        "Add text to the end of one of the user's Google Docs. Ask the user before calling it.",
+        {"id": {"type": "string", "description": "Doc id or link."}, "text": {"type": "string"}},
+        required=["id", "text"]),
+    _fn("sheet_append",
+        "Add rows to the end of one of the user's Google Sheets, e.g. an expense log. Values are "
+        "read as if typed (numbers, dates, formulas). Ask the user before calling it.",
+        {"id": {"type": "string", "description": "Sheet id or link."},
+         "rows": {"type": "array", "items": {"type": "array", "items": {}},
+                  "description": "Rows, each a list of cell values."},
+         "sheet": {"type": "string", "description": "Tab name; default the first."}},
+        required=["id", "rows"]),
+    _fn("contacts_search",
+        "Look someone up in the user's Google Contacts (and people they have emailed): name, "
+        "email addresses, phone numbers, organization, birthday, address. Use it to find an "
+        "address before send_email or an invite.",
+        {"query": {"type": "string", "description": "A name, email or phone number."},
+         "limit": {"type": "integer"}},
+        required=["query"]),
+    _fn("morning_brief",
+        "Everything for a morning (or any-time) briefing in one call: today's calendar and "
+        "tomorrow's first event, flights today or tomorrow with live status, packages out for "
+        "delivery or due soon, and important unread email from the last day, plus the weather "
+        "when a location is given. Use it when the user asks for a brief, a rundown of their "
+        "day, or 'what's going on today'.",
+        {"location": {"type": "string", "description": "A place for the weather, e.g. 'Republic, MO'; omit to skip it."}}),
+]
+
 NAMES = [d["function"]["name"] for d in DEFINITIONS]
 ACCESS = {d["function"]["name"]: d.get("_access") for d in DEFINITIONS}
 
@@ -1667,9 +1780,27 @@ def email_read(args: dict, user=None) -> dict:
 def find_trips(args: dict, user=None) -> dict:
     mail, row = _mailbox(user)
     try:
-        return mail.trips(row, args, _AIRLINE_ICAO, status=flight_status)
+        out = mail.trips(row, args, _AIRLINE_ICAO, status=flight_status)
     except mail.MailError as e:
         raise ToolError(str(e))
+    _mark_on_calendar(out.get("flights") or [], user)
+    return out
+
+
+def _mark_on_calendar(flights: list, user) -> None:
+    """Say which flights are already on the user's Google Calendar."""
+    from . import google
+    name = (user or {}).get("name") or ""
+    dated = [f["date"] for f in flights if f.get("date")]
+    if not dated or not google.get(name) or not google.client():
+        return
+    try:
+        have = google.flight_events(name, min(dated), max(dated))
+    except (google.GoogleError, httpx.HTTPError):
+        return
+    for f in flights:
+        if f.get("date"):
+            f["on_calendar"] = f"{f['flight']}-{f['date']}" in have
 
 
 def email_folders(args: dict, user=None) -> dict:
@@ -1742,7 +1873,9 @@ def _fa_leg(a: dict) -> dict:
             "departure_delay_min": delay("gateDepartureTimes"), "arrival_delay_min": delay("gateArrivalTimes"),
             "aircraft": a.get("aircraftTypeFriendly"),
             "_dep": (a.get("gateDepartureTimes") or {}).get("scheduled") or (a.get("takeoffTimes") or {}).get("scheduled"),
-            "_tz": o.get("TZ")}
+            "_tz": o.get("TZ"),
+            "_arr": (a.get("gateArrivalTimes") or {}).get("scheduled") or (a.get("landingTimes") or {}).get("scheduled"),
+            "_atz": d.get("TZ")}
 
 
 def flight_status(args: dict) -> dict:
@@ -1787,8 +1920,10 @@ def flight_status(args: dict) -> dict:
         future = sorted((l for l in legs if (l["_dep"] or 0) >= now - 6 * 3600), key=lambda l: l["_dep"] or 0)
         past = sorted((l for l in legs if (l["_dep"] or 0) < now - 6 * 3600), key=lambda l: -(l["_dep"] or 0))
         picked = future[:3] + past[:1]
-    for l in picked:
-        l.pop("_dep", None), l.pop("_tz", None)
+    if not args.get("_keep_times"):    # add_trips_to_calendar needs the epochs
+        for l in picked:
+            for k in ("_dep", "_tz", "_arr", "_atz"):
+                l.pop(k, None)
     return {"flight": ident, "source": f"https://www.flightaware.com/live/flight/{ident}", "flights": picked}
 
 
@@ -1842,6 +1977,212 @@ def send_email(args: dict, user=None) -> dict:
     return {"sent": True, "to": to, "subject": subject}
 
 
+# ── packages and receipts (mail.py) ─────────────────────────────────────────
+
+def track_packages(args: dict, user=None) -> dict:
+    mail, row = _mailbox(user)
+    try:
+        return mail.packages(row, args)
+    except mail.MailError as e:
+        raise ToolError(str(e))
+
+
+def find_receipts(args: dict, user=None) -> dict:
+    mail, row = _mailbox(user)
+    try:
+        out = mail.receipts(row, args)
+    except mail.MailError as e:
+        raise ToolError(str(e))
+    from . import google
+    if not (google.get((user or {}).get("name") or "") and google.client()):
+        out["note"] = "Google Drive is not connected, so receipts cannot be filed there yet (Lumen Settings → Google)"
+    return out
+
+
+def save_receipt_to_drive(args: dict, user=None) -> dict:
+    mail, row = _mailbox(user)
+    name = _google(user)
+    from . import google
+    ids = args.get("ids") or args.get("id") or []
+    if isinstance(ids, str):
+        ids = re.split(r"[,\s]+", ids)
+    ids = [str(i).strip() for i in ids if str(i).strip()][:20]
+    if not ids:
+        raise ToolError("ids is required: message ids from find_receipts")
+    done = []
+    for i in ids:
+        try:
+            parts = mail.receipt_parts(row, i, args.get("mail_folder") or "")
+            done.append({"id": i, "merchant": parts["merchant"], "total": parts.get("total"),
+                         **google.save_receipt(name, parts, args.get("folder") or "")})
+        except (mail.MailError, google.GoogleError) as e:
+            done.append({"id": i, "error": str(e)[:300]})
+    return {"receipts": done}
+
+
+# ── Google: calendar, drive, docs, sheets, contacts (google.py) ─────────────
+
+def _google(user) -> str:
+    from . import google
+    name = (user or {}).get("name") or ""
+    if not google.client():
+        raise ToolError("Google is not set up on this deck (Settings → Tool Integrations)")
+    if not google.get(name):
+        raise ToolError("no Google account is connected for this account (Lumen Settings → Google)")
+    return name
+
+
+def _g(fn_name: str):
+    def run(args: dict, user=None) -> dict:
+        from . import google
+        name = _google(user)
+        try:
+            return getattr(google, fn_name)(name, args)
+        except google.GoogleError as e:
+            raise ToolError(str(e))
+    run.__name__ = fn_name
+    return run
+
+
+calendar_events = _g("events")
+calendar_create_event = _g("create_event")
+calendar_update_event = _g("update_event")
+calendar_delete_event = _g("delete_event")
+drive_search = _g("drive_search")
+drive_read = _g("drive_read")
+doc_create = _g("doc_create")
+doc_append = _g("doc_append")
+sheet_append = _g("sheet_append")
+contacts_search = _g("contacts_search")
+
+
+def add_trips_to_calendar(args: dict, user=None) -> dict:
+    from . import google
+    name = _google(user)
+    mail, row = _mailbox(user)
+    try:
+        trips = mail.trips(row, {}, _AIRLINE_ICAO)["flights"]
+    except mail.MailError as e:
+        raise ToolError(str(e))
+    want = {re.sub(r"\s+", "", str(f)).upper() for f in (args.get("flights") or [])}
+    today = time.strftime("%Y-%m-%d")
+    trips = [f for f in trips if f.get("date") and f["date"] >= today and (not want or f["flight"] in want)]
+    if not trips:
+        raise ToolError("no upcoming flights with a date were found in the email" +
+                        (" matching " + ", ".join(sorted(want)) if want else ""))
+    try:
+        have = google.flight_events(name, min(f["date"] for f in trips), max(f["date"] for f in trips))
+    except google.GoogleError as e:
+        raise ToolError(str(e))
+    out = []
+    for f in trips:
+        key = f"{f['flight']}-{f['date']}"
+        leg = None
+        try:
+            leg = flight_status({"flight": f["flight"], "date": f["date"], "_keep_times": True})["flights"][0]
+        except ToolError:
+            pass
+        conf = ", ".join(f.get("confirmation") or [])
+        desc = [f"Flight {f['flight']}" + (f" · confirmation {conf}" if conf else "")]
+        if leg:
+            fr, to = leg["from"], leg["to"]
+            title = f"✈ {f['flight']} {fr['airport'].split()[0]}→{to['airport'].split()[0]}"
+            desc += [f"From {fr['airport']}" + (f", terminal {fr['terminal']}" if fr.get("terminal") else "")
+                     + (f", gate {fr['gate']}" if fr.get("gate") else ""),
+                     f"To {to['airport']}" + (f", terminal {to['terminal']}" if to.get("terminal") else "")
+                     + (f", gate {to['gate']}" if to.get("gate") else ""),
+                     f"Live status: https://www.flightaware.com/live/flight/{f['flight']}"]
+            st = _dt.datetime.fromtimestamp(leg["_dep"], zoneinfo.ZoneInfo((leg["_tz"] or "UTC").lstrip(":")))
+            en = _dt.datetime.fromtimestamp(leg["_arr"], zoneinfo.ZoneInfo((leg["_atz"] or "UTC").lstrip(":"))) \
+                if leg.get("_arr") else st + _dt.timedelta(hours=2)
+            ev = {"title": title, "start": st.isoformat(), "end": en.isoformat(),
+                  "location": fr["airport"], "description": "\n".join(desc + ["", f.get("itinerary_text") or ""])}
+        else:
+            # FlightAware lists a few days ahead; until then the day is all we are sure of
+            ev = {"title": f"✈ {f['flight']}", "start": f["date"], "all_day": True,
+                  "description": "\n".join(desc + ["Times not published yet; ask again closer to the day to "
+                                                   "turn this into a timed event.", "", f.get("itinerary_text") or ""])}
+        try:
+            if key in have:
+                old = google.events(name, {"date": f["date"], "query": f["flight"], "calendar": "primary"})
+                timed = any(not e["all_day"] for e in old["events"] if e["id"] == have[key])
+                if timed or not leg:
+                    out.append({"flight": f["flight"], "date": f["date"], "result": "already on the calendar"})
+                    continue
+                r = google.update_event(name, {**ev, "id": have[key]})
+                out.append({"flight": f["flight"], "date": f["date"], "result": "updated with times",
+                            "event": r["updated"]})
+            else:
+                r = google.create_event(name, ev, private={"neuraldeck_flight": key})
+                out.append({"flight": f["flight"], "date": f["date"],
+                            "result": "added" if leg else "added as an all-day event (times not published yet)",
+                            "event": r["created"]})
+        except google.GoogleError as e:
+            out.append({"flight": f["flight"], "date": f["date"], "error": str(e)[:300]})
+    return {"flights": out}
+
+
+# ── the morning brief ───────────────────────────────────────────────────────
+
+def morning_brief(args: dict, user=None) -> dict:
+    """The day in one call; every part is optional and fails on its own."""
+    from concurrent.futures import ThreadPoolExecutor
+    from . import google, mail as mailmod
+    name = (user or {}).get("name") or ""
+    has_mail = mailmod.get(name) is not None
+    has_google = bool(google.get(name) and google.client())
+    if not (has_mail or has_google):
+        raise ToolError("connect email or Google first (Lumen Settings)")
+    now = _dt.datetime.now()
+    today = now.date().isoformat()
+    tomorrow = (now.date() + _dt.timedelta(days=1)).isoformat()
+
+    def calendar():
+        a = google.events(name, {"date": today, "days": 2})
+        evs = a["events"]
+        tom = [e for e in evs if (e["start"] or "")[:10] == tomorrow]
+        return {"today": [e for e in evs if (e["start"] or "")[:10] <= today],
+                "tomorrow_first": tom[0] if tom else None, "tomorrow_count": len(tom)}
+
+    def flights():
+        fl = mailmod.trips(mailmod.get(name), {}, _AIRLINE_ICAO, status=flight_status)["flights"]
+        return [f for f in fl if f.get("date") in (today, tomorrow)]
+
+    def packages():
+        p = mailmod.packages(mailmod.get(name), {"days": 14})["packages"]
+        return [x for x in p if x["status"] in ("out for delivery", "delayed")
+                or (x.get("expected") in (today, tomorrow) and x["status"] not in ("delivered", "probably delivered"))]
+
+    def unread():
+        r = mailmod.search(mailmod.get(name), {
+            "query": "is:unread is:important newer_than:1d -category:promotions -category:social", "limit": 8})
+        return [{k: m[k] for k in ("from", "subject", "date")} for m in r["messages"]]
+
+    def weather():
+        return get_weather({"location": args["location"], "days": 1})
+
+    jobs = {}
+    if has_google:
+        jobs["calendar"] = calendar
+    if has_mail:
+        jobs.update(flights=flights, packages=packages, important_unread_email=unread)
+    if (args.get("location") or "").strip():
+        jobs["weather"] = weather
+    out = {"now": now.strftime("%A %B %d %Y, %I:%M %p").replace(" 0", " ")}
+    with ThreadPoolExecutor(max_workers=len(jobs)) as ex:
+        futs = {k: ex.submit(f) for k, f in jobs.items()}
+        for k, fut in futs.items():
+            try:
+                out[k] = fut.result(timeout=90)
+            except Exception as e:
+                out[k] = {"error": str(e)[:200]}
+    if not has_google:
+        out["calendar"] = "Google is not connected (Lumen Settings → Google); use the phone's calendar if there is one"
+    out["note"] = ("Speak it as a short brief: first commitments and flights, then packages, then mail worth "
+                   "a look. Skip empty parts.")
+    return out
+
+
 # ── dispatch ────────────────────────────────────────────────────────────────
 
 RUN = {"get_datetime": get_datetime, "get_weather": get_weather, "web_search": web_search,
@@ -1856,12 +2197,28 @@ RUN = {"get_datetime": get_datetime, "get_weather": get_weather, "web_search": w
        "cancel_task": cancel_task, "home_assistant": home_assistant, "send_email": send_email,
        "email_search": email_search, "email_read": email_read, "email_folders": email_folders,
        "find_trips": find_trips,
-       "flight_status": flight_status}
+       "flight_status": flight_status, "track_packages": track_packages, "find_receipts": find_receipts,
+       "save_receipt_to_drive": save_receipt_to_drive, "calendar_events": calendar_events,
+       "calendar_create_event": calendar_create_event, "calendar_update_event": calendar_update_event,
+       "calendar_delete_event": calendar_delete_event, "add_trips_to_calendar": add_trips_to_calendar,
+       "drive_search": drive_search, "drive_read": drive_read, "doc_create": doc_create,
+       "doc_append": doc_append, "sheet_append": sheet_append, "contacts_search": contacts_search,
+       "morning_brief": morning_brief}
 # tools that take the calling account
 PER_USER = {"search_chats", "list_documents", "search_documents", "read_document",
             "create_document", "create_spreadsheet", "write_file",
             "generate_image", "speak", "schedule_task", "list_tasks", "cancel_task",
-            "send_email", "email_search", "email_read", "email_folders", "find_trips"}
+            "send_email", "email_search", "email_read", "email_folders", "find_trips",
+            "track_packages", "find_receipts", "save_receipt_to_drive", "calendar_events",
+            "calendar_create_event", "calendar_update_event", "calendar_delete_event",
+            "add_trips_to_calendar", "drive_search", "drive_read", "doc_create", "doc_append",
+            "sheet_append", "contacts_search", "morning_brief"}
+# tools that send, create, change or delete: the chat asks before each call, and a
+# scheduled task (nobody there to ask) never gets them
+CONFIRM = {"send_email", "save_receipt_to_drive", "calendar_create_event", "calendar_update_event",
+           "calendar_delete_event", "add_trips_to_calendar", "doc_create", "doc_append", "sheet_append"}
+GOOGLE_TOOLS = {"calendar_events", "calendar_create_event", "calendar_update_event", "calendar_delete_event",
+                "drive_search", "drive_read", "doc_create", "doc_append", "sheet_append", "contacts_search"}
 _merged = False
 
 
@@ -1916,9 +2273,20 @@ def _offered(name: str, user) -> bool:
             return "scheduler" in CONTEXT
         elif name == "home_assistant":
             _ha()
-        elif name in ("email_search", "email_read", "email_folders", "find_trips"):
+        elif name in ("email_search", "email_read", "email_folders", "find_trips", "track_packages",
+                      "find_receipts"):
             from . import mail
             return mail.get((user or {}).get("name") or "") is not None
+        elif name in GOOGLE_TOOLS:
+            _google(user)
+        elif name in ("save_receipt_to_drive", "add_trips_to_calendar"):
+            from . import mail
+            _google(user)
+            return mail.get((user or {}).get("name") or "") is not None
+        elif name == "morning_brief":
+            from . import google, mail
+            n = (user or {}).get("name") or ""
+            return mail.get(n) is not None or bool(google.get(n) and google.client())
         elif name == "send_email":
             from . import mail
             if mail.get((user or {}).get("name") or "") is not None:
@@ -1946,11 +2314,19 @@ NEEDS = {
     "speak": "the TTS service running",
     "schedule_task": "nothing", "list_tasks": "nothing", "cancel_task": "nothing",
     "home_assistant": "a Home Assistant URL and token under Settings → Tool Integrations",
-    "send_email": "a mailbox under account menu → Account · Email · Password (or Lumen Settings → Email), or SMTP settings under Settings → Tool Integrations",
-    "email_search": "a mailbox connected under account menu → Account · Email · Password (or Lumen Settings → Email)",
-    "email_read": "a mailbox connected under account menu → Account · Email · Password (or Lumen Settings → Email)",
-    "find_trips": "a mailbox connected under account menu → Account · Email · Password (or Lumen Settings → Email)",
-    "email_folders": "a mailbox connected under account menu → Account · Email · Password (or Lumen Settings → Email)",
+    "send_email": "a mailbox under account menu → Account · Email · Google (or Lumen Settings → Email), or SMTP settings under Settings → Tool Integrations",
+    "email_search": "a mailbox connected under account menu → Account · Email · Google (or Lumen Settings → Email)",
+    "email_read": "a mailbox connected under account menu → Account · Email · Google (or Lumen Settings → Email)",
+    "find_trips": "a mailbox connected under account menu → Account · Email · Google (or Lumen Settings → Email)",
+    "email_folders": "a mailbox connected under account menu → Account · Email · Google (or Lumen Settings → Email)",
+    "track_packages": "a mailbox connected under account menu → Account · Email · Google (or Lumen Settings → Email)",
+    "find_receipts": "a mailbox connected under account menu → Account · Email · Google (or Lumen Settings → Email)",
+    "save_receipt_to_drive": "a mailbox and a Google account connected under Lumen Settings → Google (the deck owner first sets up the Google client under Settings → Tool Integrations)",
+    "add_trips_to_calendar": "a mailbox and a Google account connected under Lumen Settings → Google (the deck owner first sets up the Google client under Settings → Tool Integrations)",
+    "morning_brief": "a mailbox or a Google account (Lumen Settings)",
+    **{t: "a Google account connected under Lumen Settings → Google (the deck owner first sets up the Google client under Settings → Tool Integrations)" for t in ("calendar_events", "calendar_create_event", "calendar_update_event",
+                          "calendar_delete_event", "drive_search", "drive_read", "doc_create",
+                          "doc_append", "sheet_append", "contacts_search")},
 }
 
 

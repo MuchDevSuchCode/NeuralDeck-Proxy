@@ -1023,7 +1023,7 @@
     <span class="umenu-wrap"><button id="hdr-user" onclick="userMenu(event)" style="display:none" aria-haspopup="menu" aria-expanded="false" aria-controls="umenu"></button>
       <div id="umenu" class="umenu" role="menu" hidden>
         <div class="umenu-who" id="umenu-who"></div>
-        <button role="menuitem" onclick="acctOpen('acct')">Account · Email · Password</button>
+        <button role="menuitem" onclick="acctOpen('acct')">Account · Email · Google</button>
         <button role="menuitem" id="umenu-users" onclick="acctOpen('users')">Manage Users</button>
         <button role="menuitem" onclick="signOut()">Sign Out</button>
       </div></span>
@@ -1476,6 +1476,17 @@
       <input id="mail-smtp" class="pl-input" placeholder="SMTP server (auto)" spellcheck="false" aria-label="SMTP server">
       <button class="primary" onclick="mailSave()">Connect</button>
       <button class="danger" id="mail-del" onclick="mailDrop()" hidden>Disconnect</button>
+    </div>
+    <h3 class="dlg-h" style="margin-top:14px">Google <span class="meta" id="g-state"></span></h3>
+    <div class="advisory" style="margin:0 0 10px" id="g-help">
+      Connect your Google account and Lumen can read your Calendar, Drive, Docs, Sheets and Contacts, add events and flights
+      to your calendar, start docs, log rows to a sheet and file receipts from your email in Drive. Anything that creates,
+      changes or deletes asks you first. You sign in on Google's own page; the deck never sees your password, and only your
+      account can use the connection.
+    </div>
+    <div class="tok-new" style="flex-wrap:wrap; margin-top:0">
+      <button class="primary" id="g-connect" onclick="gConnect()">Connect Google</button>
+      <button class="danger" id="g-del" onclick="gDrop()" hidden>Disconnect</button>
     </div>
     <h3 class="dlg-h" style="margin-top:14px">Hugging Face Token <span class="meta" id="hf-state"></span></h3>
     <div class="advisory" style="margin:0 0 10px">
@@ -3573,7 +3584,29 @@ function acctOpen(which){
   usersLoad().then(()=>{ if(which==="users"&&ME.role==="admin") $("users-panel").scrollIntoView({block:"start"}); });
   if(which==="acct") $("pw-cur").focus();
   if(which==="mail") setTimeout(()=>{ $("mail-state").closest("h3").scrollIntoView({block:"start"}); $("mail-addr").focus(); },50);
-  hfLoad(); mailLoad();
+  if(which==="google") setTimeout(()=>{ $("g-state").closest("h3").scrollIntoView({block:"start"}); },50);
+  hfLoad(); mailLoad(); gLoad();
+}
+function gRender(d){
+  const st=$("g-state"); if(!st)return;
+  st.textContent=d.set?`CONNECTED · ${d.email||"Google"}`:d.configured?"NOT CONNECTED":"NOT SET UP";
+  st.className="meta "+(d.set?"on":"open"); $("g-del").hidden=!d.set;
+  $("g-connect").textContent=d.set?"Reconnect":"Connect Google"; $("g-connect").disabled=!d.configured;
+  if(!d.configured) $("g-help").innerHTML="Google is not set up on this deck yet. "+(ME.role==="admin"
+    ?"Enter a Google OAuth client under Settings → Tool Integrations (the help there walks through it), then connect here."
+    :"Ask the deck's admin to set up the Google client under Settings → Tool Integrations.");
+}
+async function gLoad(){ try{ gRender(await api("/api/me/google","GET",undefined,{quiet:true})); }catch(e){} }
+function gConnect(){ location.href="/api/google/connect?back="+encodeURIComponent(location.pathname+location.search+location.hash); }
+async function gDrop(){
+  if(!confirm("Disconnect Google? Lumen will no longer see your calendar, Drive or contacts."))return;
+  try{ gRender(await api("/api/me/google","DELETE")); }catch(e){ return; }
+  chatToolsRefresh(); toast("Google disconnected","ok");
+}
+// back from Google's sign-in page
+if(/[?&]google=connected\b/.test(location.search)){
+  setTimeout(()=>{ toast("Google connected","ok"); try{ chatToolsRefresh(); }catch(e){} },800);
+  history.replaceState(null,"",location.pathname+location.search.replace(/[?&]google=connected\b/,"").replace(/^&/,"?")+location.hash);
 }
 function mailRender(d){
   $("mail-state").textContent=d.set?`CONNECTED · ${d.address}`:"NOT CONNECTED";
@@ -4173,6 +4206,7 @@ const CS_SECTIONS=[
     {key:"meNotes",label:"More about you",help:"",type:"textarea",def:"",placeholder:"Household, pets, diet, how you like answers written…"},
   ]},
   {slug:"email", title:"Email", custom:()=>csEmailHTML()},
+  {slug:"google", title:"Google", custom:()=>csGoogleHTML()},
   {slug:"general", title:"General", fields:[
     {key:"theme",label:"Theme",help:"Choose the color theme. System follows your device; NeuralDeck is the deck's own look; llama.cpp is the llama.cpp web UI's. This is the same setting as the header's theme picker.",
       type:"select",def:"neuraldeck",options:[["system","System"],["light","Light"],["dark","Dark"],["neuraldeck","NeuralDeck"],
@@ -4325,7 +4359,7 @@ function chatUserMenu(e){
     {k:"help",icon:"help",label:"Tool help",run:()=>chatHelpOpen()},
     {k:"settings",icon:"settings",label:"Settings",run:()=>csOpen()}];
   if(ME.auth){
-    items.push("-",{k:"acct",icon:"person",label:"Account · Email · Password",run:()=>acctOpen("acct")});
+    items.push("-",{k:"acct",icon:"person",label:"Account · Email · Google",run:()=>acctOpen("acct")});
     if(ME.role==="admin") items.push({k:"users",icon:"users",label:"Manage Users",run:()=>acctOpen("users")});
     items.push({k:"out",icon:"logout",label:"Sign out of the deck",run:()=>signOut()});
   }
@@ -4430,6 +4464,22 @@ function csEmailHTML(){
     else's chats can see it. It is set up with an app password from your email provider, not your real password.</p>
     <div class="cs-f"><label><span>Mailbox</span></label><div class="help" id="cs-mail-st">Checking…</div>
       <div style="margin-top:8px"><button class="tonal" id="cs-mail-btn" onclick="$('cs-dialog').close();acctOpen('mail')">Connect mailbox</button></div></div>`;
+}
+function csGoogleHTML(){
+  setTimeout(async()=>{ const el=$("cs-g-st"); if(!el)return;
+    try{ const d=await api("/api/me/google","GET",undefined,{quiet:true});
+      el.textContent=d.set?`Connected: ${d.email||"Google"}`:d.configured?"Not connected":
+        (ME.role==="admin"?"Not set up: enter a Google OAuth client under Settings → Tool Integrations first.":"Not set up on this deck yet (ask the admin).");
+      $("cs-g-btn").textContent=d.set?"Reconnect":"Connect Google"; $("cs-g-btn").disabled=!d.configured; $("cs-g-del").hidden=!d.set; }
+    catch(e){ el.textContent="Unavailable"; } },0);
+  return `<p class="cs-intro">Connect your Google account and Lumen works with your Calendar, Drive, Docs, Sheets and Contacts,
+    here and in the phone app: "what's on my calendar Thursday?", "put my flights on my calendar", "what does the budget sheet say
+    for October?", "log $45 for the AA bag fee in my expenses sheet", "save my receipts from this month to Drive", "what's Sarah's
+    email?". Reading happens on its own; anything that creates, changes or deletes asks you first. You sign in on Google's page,
+    and the connection belongs to your account alone.</p>
+    <div class="cs-f"><label><span>Google account</span></label><div class="help" id="cs-g-st">Checking…</div>
+      <div style="margin-top:8px;display:flex;gap:8px"><button class="tonal" id="cs-g-btn" onclick="gConnect()">Connect Google</button>
+      <button class="tonal" id="cs-g-del" hidden onclick="$('cs-dialog').close();acctOpen('google')">Manage</button></div></div>`;
 }
 function csAboutHTML(){
   const f=k=>csFieldHTML(CS_FIELDS[k]);

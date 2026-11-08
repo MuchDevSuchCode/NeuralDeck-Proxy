@@ -46,7 +46,7 @@ from urllib.parse import urlsplit
 import httpx
 import psutil
 from fastapi import FastAPI, HTTPException, Request
-from fastapi.responses import (FileResponse, JSONResponse, RedirectResponse, Response,
+from fastapi.responses import (FileResponse, HTMLResponse, JSONResponse, RedirectResponse, Response,
                                StreamingResponse)
 from starlette.background import BackgroundTask
 
@@ -277,7 +277,10 @@ app = FastAPI(title="NeuralDeck", lifespan=lifespan)
 # ---------------------------------------------------------------------------
 
 SESSION_COOKIE = "nd_session"
-_PUBLIC_PATHS = {"/login", "/api/login", "/api/login/hint", "/api/logout", "/favicon.ico", "/sw.js"}
+_PUBLIC_PATHS = {"/login", "/api/login", "/api/login/hint", "/api/logout", "/favicon.ico", "/sw.js",
+                 # Google's return may land on another host name than the one signed in on;
+                 # the one-time state names the account instead
+                 "/api/google/callback"}
 # what a signed-in account whose password must still be changed may reach
 _MUST_CHANGE_OK = {"/api/me", "/api/me/password", "/api/logout", "/login", "/api/login/hint"}
 # Which view each API call belongs to; a user needs that view. Calls not
@@ -546,6 +549,55 @@ async def me_mail_drop(request: Request):
     return mail.public(None)
 
 
+@app.get("/api/me/google")
+async def me_google(request: Request):
+    """The account's connected Google, without its tokens."""
+    from . import google
+    return google.public(await asyncio.to_thread(google.get, _user(request).get("name") or ""))
+
+
+@app.get("/api/google/connect")
+async def google_connect(request: Request, back: str = "/"):
+    """Send the browser to Google to connect the signed-in account; it comes
+    back to ``back`` (a page on this deck) afterwards."""
+    from . import google
+    parts = urlsplit(back)
+    if parts.scheme not in ("", "http", "https") or (parts.netloc and parts.netloc != request.url.netloc):
+        back = "/"
+    try:
+        url = google.auth_url(_user(request).get("name") or "", back)
+    except google.GoogleError as e:
+        raise HTTPException(400, str(e))
+    return RedirectResponse(url, status_code=303)
+
+
+@app.get("/api/google/callback")
+async def google_callback(state: str = "", code: str = "", error: str = ""):
+    from . import google
+    def page(msg, back="/"):
+        import html as _h
+        return HTMLResponse(f"<!doctype html><meta name=viewport content='width=device-width'><title>Google</title>"
+                            f"<body style='font:16px system-ui;margin:3em auto;max-width:34em;padding:0 1em'>"
+                            f"<p>{_h.escape(msg)}</p><p><a href='{_h.escape(back)}'>Back to the deck</a></p>",
+                            status_code=400)
+    if error:
+        return page(f"Google did not connect: {error}.")
+    try:
+        _, back = await asyncio.to_thread(google.finish, state, code)
+    except (google.GoogleError, httpx.HTTPError) as e:
+        return page(str(e))
+    sep = "&" if "?" in back.split("#")[0] else "?"
+    base, _, frag = back.partition("#")
+    return RedirectResponse(base + sep + "google=connected" + ("#" + frag if frag else ""), status_code=303)
+
+
+@app.delete("/api/me/google")
+async def me_google_drop(request: Request):
+    from . import google
+    await asyncio.to_thread(google.disconnect, _user(request).get("name") or "")
+    return google.public(None)
+
+
 @app.get("/api/mail/preset")
 async def mail_preset(address: str = ""):
     """The servers the deck knows for an address's provider, for the form."""
@@ -588,8 +640,9 @@ async def users_delete(name: str, request: Request):
     try:
         await asyncio.to_thread(users.delete, name, _user(request).get("name"))
         await asyncio.to_thread(tokens.revoke_user, name)
-        from . import mail
+        from . import google, mail
         await asyncio.to_thread(mail.save, name, None)
+        await asyncio.to_thread(google.disconnect, name)
     except users.UserError as e:
         raise HTTPException(e.status, str(e))
     return {"users": users.list_users()}
@@ -1200,7 +1253,9 @@ async def tools_list(request: Request):
     me = _user(request)
     return {"enabled": config.TOOLS_ENABLED,
             "tools": await asyncio.to_thread(tools.definitions, me) if config.TOOLS_ENABLED else [],
-            "catalog": await asyncio.to_thread(tools.catalog, me)}
+            "catalog": await asyncio.to_thread(tools.catalog, me),
+            # tools that send, create, change or delete: a client asks the user before each call
+            "confirm": sorted(tools.CONFIRM)}
 
 
 @app.post("/api/tools/run")

@@ -151,7 +151,7 @@ async def _run(account: str, t: dict) -> tuple:
         raise tools.ToolError("no model is loaded to run the task with")
     # nobody is there to approve a task's calls, so nothing that sends goes with it
     defs = [d for d in tools.definitions(user)
-            if d["function"]["name"] not in ("schedule_task", "cancel_task", "list_tasks", "send_email")]
+            if d["function"]["name"] not in {"schedule_task", "cancel_task", "list_tasks"} | tools.CONFIRM]
     offered = {d["function"]["name"] for d in defs}
     msgs = [{"role": "system", "content": SYSTEM}, {"role": "user", "content": t["prompt"]}]
     headers = tools.CONTEXT["proxy_headers"]()

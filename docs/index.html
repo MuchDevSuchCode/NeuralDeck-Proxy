@@ -1072,10 +1072,60 @@ reachable, or beyond the account's access is simply not offered.</p>
 <td data-label="Does"><span class="cell">plain-text mail from the account's own mailbox when one is connected, otherwise through the deck's SMTP server; never offered to scheduled tasks</span></td>
 <td data-label="Needs"><span class="cell">a connected mailbox or SMTP settings</span></td>
 </tr>
+<tr>
+<td data-label="Tool"><span class="cell"><code>track_packages</code></span></td>
+<td data-label="Does"><span class="cell">the account's packages, from its order and shipping mail: merchant, items, status (out for delivery, delayed, shipped, delivered, probably delivered), expected date, carrier, tracking number and link, newest news per package</span></td>
+<td data-label="Needs"><span class="cell">a connected mailbox</span></td>
+</tr>
+<tr>
+<td data-label="Tool"><span class="cell"><code>find_receipts</code></span></td>
+<td data-label="Does"><span class="cell">receipts and invoices in the mail: merchant, date, total, order or invoice number, PDF attachments</span></td>
+<td data-label="Needs"><span class="cell">a connected mailbox</span></td>
+</tr>
+<tr>
+<td data-label="Tool"><span class="cell"><code>save_receipt_to_drive</code></span></td>
+<td data-label="Does"><span class="cell">files receipt emails in a Drive folder (Receipts by default): the email as a Google Doc named date, merchant and total, plus its PDF or image attachments; a receipt already filed is skipped</span></td>
+<td data-label="Needs"><span class="cell">a connected mailbox and Google</span></td>
+</tr>
+<tr>
+<td data-label="Tool"><span class="cell"><code>calendar_events</code></span></td>
+<td data-label="Does"><span class="cell">events on every calendar the account shows in Google Calendar, for a day, a span or a text search</span></td>
+<td data-label="Needs"><span class="cell">Google</span></td>
+</tr>
+<tr>
+<td data-label="Tool"><span class="cell"><code>calendar_create_event</code>, <code>calendar_update_event</code>, <code>calendar_delete_event</code></span></td>
+<td data-label="Does"><span class="cell">add, change or remove events (timed or all-day, attendees, reminders)</span></td>
+<td data-label="Needs"><span class="cell">Google</span></td>
+</tr>
+<tr>
+<td data-label="Tool"><span class="cell"><code>add_trips_to_calendar</code></span></td>
+<td data-label="Does"><span class="cell">puts the flights <code>find_trips</code> finds on the calendar with FlightAware's times, airports, gates and confirmation code; a flight too far out for FlightAware goes on as an all-day event and is given its times on a later run; flights already there are skipped (<code>find_trips</code> marks them <code>on_calendar</code>)</span></td>
+<td data-label="Needs"><span class="cell">a connected mailbox and Google</span></td>
+</tr>
+<tr>
+<td data-label="Tool"><span class="cell"><code>drive_search</code>, <code>drive_read</code></span></td>
+<td data-label="Does"><span class="cell">search Drive by name and content; read a Doc, every tab of a Sheet, Slides, a PDF or a text file as text</span></td>
+<td data-label="Needs"><span class="cell">Google</span></td>
+</tr>
+<tr>
+<td data-label="Tool"><span class="cell"><code>doc_create</code>, <code>doc_append</code>, <code>sheet_append</code></span></td>
+<td data-label="Does"><span class="cell">a new Google Doc from Markdown; text added to the end of a Doc; rows added to a Sheet</span></td>
+<td data-label="Needs"><span class="cell">Google</span></td>
+</tr>
+<tr>
+<td data-label="Tool"><span class="cell"><code>contacts_search</code></span></td>
+<td data-label="Does"><span class="cell">Google Contacts, plus people the account has emailed: names, addresses, phones, organization, birthday</span></td>
+<td data-label="Needs"><span class="cell">Google</span></td>
+</tr>
+<tr>
+<td data-label="Tool"><span class="cell"><code>morning_brief</code></span></td>
+<td data-label="Does"><span class="cell">the day in one call: today's calendar and tomorrow's first event, flights today or tomorrow with live status, packages due or out for delivery, important unread mail from the last day, and the weather for a place</span></td>
+<td data-label="Needs"><span class="cell">a connected mailbox or Google</span></td>
+</tr>
 </tbody>
 </table></div>
 <p><strong>Email.</strong> Each account connects its own mailbox under <strong>Lumen Settings →
-Email</strong> (or the account menu → <strong>Account · Email · Password</strong>): the address and an <em>app password</em> (Gmail: Google
+Email</strong> (or the account menu → <strong>Account · Email · Google</strong>): the address and an <em>app password</em> (Gmail: Google
 Account → Security → 2-Step Verification → App passwords; iCloud, Yahoo
 and Outlook have the same). Servers fill themselves in for Gmail, Outlook,
 iCloud, Yahoo and Fastmail; others take an IMAP and an SMTP host. The deck
@@ -1089,6 +1139,31 @@ reading is fine there (&quot;every morning at 7, list today's flights and their
 status&quot;). Deleting the account disconnects its mailbox. Ask things like
 &quot;what are my upcoming flights, and are they on time?&quot; or &quot;did the
 plumber reply?&quot;.</p>
+<p><strong>Google.</strong> Each account connects its own Google under <strong>Lumen Settings →
+Google</strong> (or the account menu → <strong>Account · Email · Google</strong>) and signs in
+on Google's page; the deck keeps only a refresh token, in
+<code>google_accounts.json</code> in the data directory (mode 0600), and only that
+account's chats are offered the Google tools. The deck owner sets up the
+OAuth client once: in Google Cloud Console make a project; enable the
+Google Calendar, Drive, Docs, Sheets and People APIs; configure the OAuth
+consent screen as External and <strong>Publish</strong> it (an app left in Testing
+loses its sign-ins after 7 days; an unverified published app only shows
+a warning at sign-in, fine for personal use); then create an OAuth client
+of type <em>Web application</em> whose redirect URI is the deck's public https
+address + <code>/api/google/callback</code> (for example the ngrok address). Enter
+the client ID, secret and that redirect URI under <strong>Settings → Tool
+Integrations</strong>. The deck asks for Calendar (read and write), Drive (read
+everything, write only the files it makes), Docs, Sheets and Contacts
+(read). Tools that create, change or delete (<code>calendar_create_event</code>,
+<code>calendar_update_event</code>, <code>calendar_delete_event</code>, <code>add_trips_to_calendar</code>,
+<code>doc_create</code>, <code>doc_append</code>, <code>sheet_append</code>, <code>save_receipt_to_drive</code>, and
+<code>send_email</code>) are listed as <code>confirm</code> in <code>GET /api/tools</code>, so clients ask
+before running them, and scheduled tasks never get them. Disconnecting (or
+deleting the account) revokes the grant at Google.</p>
+<p><strong>Morning brief.</strong> <code>morning_brief</code> gathers the day in one call, so a
+schedule like &quot;every day at 7:00, give me my morning brief for Republic,
+MO&quot; (<code>schedule_task</code>) or the phone app's own morning routine needs a
+single tool call to speak it.</p>
 <p>They sit beside llama-server's built-ins, the JavaScript sandbox and any
 MCP servers under <strong>Chat Settings → Tools</strong>, where each can be unticked
 and marked &quot;always allow&quot;. The first call of each tool in a chat asks
@@ -1804,6 +1879,12 @@ restart button.</li>
 <td data-label="Default"><span class="cell">—, <code>587</code>, —, —, —</span></td>
 <td data-label="Applies"><span class="cell">at once</span></td>
 <td data-label="Meaning"><span class="cell">The mail server for <code>send_email</code>; STARTTLS when offered, implicit TLS on 465</span></td>
+</tr>
+<tr>
+<td data-label="Key"><span class="cell"><code>google_client_id</code>, <code>google_client_secret</code>, <code>google_redirect_uri</code></span></td>
+<td data-label="Default"><span class="cell">—, —, —</span></td>
+<td data-label="Applies"><span class="cell">at once</span></td>
+<td data-label="Meaning"><span class="cell">The deck's Google OAuth client, which lets each account connect its own Google (see <strong>Google</strong> under Chat tools)</span></td>
 </tr>
 </tbody>
 </table></div>
