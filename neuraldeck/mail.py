@@ -385,7 +385,7 @@ def read(row, args: dict) -> dict:
     uid = str(args.get("id") or "").strip()
     if not uid.isdigit():
         raise MailError("id is a message id from email_search")
-    limit = max(500, min(40000, int(args.get("max_chars") or 15000)))
+    limit = max(500, min(40000, int(args.get("max_chars") or 10000)))
     m = _connect(row)
     try:
         folder = (args.get("folder") or "").strip() or (_all_mail(m) if _gmail(m) else None) or "INBOX"

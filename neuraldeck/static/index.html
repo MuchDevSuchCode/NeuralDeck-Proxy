@@ -1023,7 +1023,7 @@
     <span class="umenu-wrap"><button id="hdr-user" onclick="userMenu(event)" style="display:none" aria-haspopup="menu" aria-expanded="false" aria-controls="umenu"></button>
       <div id="umenu" class="umenu" role="menu" hidden>
         <div class="umenu-who" id="umenu-who"></div>
-        <button role="menuitem" onclick="acctOpen('acct')">Account · Change Password</button>
+        <button role="menuitem" onclick="acctOpen('acct')">Account · Email · Password</button>
         <button role="menuitem" id="umenu-users" onclick="acctOpen('users')">Manage Users</button>
         <button role="menuitem" onclick="signOut()">Sign Out</button>
       </div></span>
@@ -3572,6 +3572,7 @@ function acctOpen(which){
   const d=$("acct-dialog"); if(!d.open)d.showModal();
   usersLoad().then(()=>{ if(which==="users"&&ME.role==="admin") $("users-panel").scrollIntoView({block:"start"}); });
   if(which==="acct") $("pw-cur").focus();
+  if(which==="mail") setTimeout(()=>{ $("mail-state").closest("h3").scrollIntoView({block:"start"}); $("mail-addr").focus(); },50);
   hfLoad(); mailLoad();
 }
 function mailRender(d){
@@ -4171,6 +4172,7 @@ const CS_SECTIONS=[
     {key:"meAddress",label:"Home address",help:"For directions, weather, deliveries and anything local.",type:"textarea",def:""},
     {key:"meNotes",label:"More about you",help:"",type:"textarea",def:"",placeholder:"Household, pets, diet, how you like answers written…"},
   ]},
+  {slug:"email", title:"Email", custom:()=>csEmailHTML()},
   {slug:"general", title:"General", fields:[
     {key:"theme",label:"Theme",help:"Choose the color theme. System follows your device; NeuralDeck is the deck's own look; llama.cpp is the llama.cpp web UI's. This is the same setting as the header's theme picker.",
       type:"select",def:"neuraldeck",options:[["system","System"],["light","Light"],["dark","Dark"],["neuraldeck","NeuralDeck"],
@@ -4323,7 +4325,7 @@ function chatUserMenu(e){
     {k:"help",icon:"help",label:"Tool help",run:()=>chatHelpOpen()},
     {k:"settings",icon:"settings",label:"Settings",run:()=>csOpen()}];
   if(ME.auth){
-    items.push("-",{k:"acct",icon:"person",label:"Account · Change Password",run:()=>acctOpen("acct")});
+    items.push("-",{k:"acct",icon:"person",label:"Account · Email · Password",run:()=>acctOpen("acct")});
     if(ME.role==="admin") items.push({k:"users",icon:"users",label:"Manage Users",run:()=>acctOpen("users")});
     items.push({k:"out",icon:"logout",label:"Sign out of the deck",run:()=>signOut()});
   }
@@ -4417,6 +4419,18 @@ function csFieldHTML(f){
   return `<div class="cs-f"><label for="${id}"><span>${escH(f.label)}${exp}${srcNote}</span></label>${ctl}${f.help?help:""}</div>`;
 }
 // About me: the phone's page, as a form of its own
+function csEmailHTML(){
+  setTimeout(async()=>{ const el=$("cs-mail-st"); if(!el)return;
+    try{ const d=await api("/api/me/mail","GET",undefined,{quiet:true});
+      el.textContent=d.set?`Connected: ${d.address}`:"Not connected"; $("cs-mail-btn").textContent=d.set?"Manage mailbox":"Connect mailbox"; }
+    catch(e){ el.textContent="Unavailable"; } },0);
+  return `<p class="cs-intro">Connect your mailbox and Lumen can search and read your email for you, here and in the phone app:
+    "what are my flights tomorrow, and are they on time?", "did the plumber reply?", "what did I order from Amazon last week?".
+    It only reads (nothing is marked read); sending a message always asks you first. The mailbox belongs to your account, so no one
+    else's chats can see it. It is set up with an app password from your email provider, not your real password.</p>
+    <div class="cs-f"><label><span>Mailbox</span></label><div class="help" id="cs-mail-st">Checking…</div>
+      <div style="margin-top:8px"><button class="tonal" id="cs-mail-btn" onclick="$('cs-dialog').close();acctOpen('mail')">Connect mailbox</button></div></div>`;
+}
 function csAboutHTML(){
   const f=k=>csFieldHTML(CS_FIELDS[k]);
   return `<p class="cs-intro">Everything here is optional. What you fill in is added to Lumen's instructions, so it can call you by name,

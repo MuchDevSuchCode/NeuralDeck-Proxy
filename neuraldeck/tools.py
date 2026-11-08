@@ -315,7 +315,7 @@ DEFINITIONS += [
         "turned to text) and the names of its attachments. Reading does not mark it read.",
         {"id": {"type": "string", "description": "The id email_search gave."},
          "folder": {"type": "string", "description": "The folder email_search searched, when it was not the default."},
-         "max_chars": {"type": "integer", "description": "Body length cap, 500–40000 (default 15000)."}},
+         "max_chars": {"type": "integer", "description": "Body length cap, 500–40000 (default 10000)."}},
         required=["id"]),
     _fn("email_folders", "The folders (labels) in the user's mailbox.", {}),
     _fn("flight_status",
@@ -1924,10 +1924,10 @@ NEEDS = {
     "speak": "the TTS service running",
     "schedule_task": "nothing", "list_tasks": "nothing", "cancel_task": "nothing",
     "home_assistant": "a Home Assistant URL and token under Settings → Tool Integrations",
-    "send_email": "a mailbox under account menu → Account → Email, or SMTP settings under Settings → Tool Integrations",
-    "email_search": "a mailbox connected under account menu → Account → Email",
-    "email_read": "a mailbox connected under account menu → Account → Email",
-    "email_folders": "a mailbox connected under account menu → Account → Email",
+    "send_email": "a mailbox under account menu → Account · Email · Password (or Lumen Settings → Email), or SMTP settings under Settings → Tool Integrations",
+    "email_search": "a mailbox connected under account menu → Account · Email · Password (or Lumen Settings → Email)",
+    "email_read": "a mailbox connected under account menu → Account · Email · Password (or Lumen Settings → Email)",
+    "email_folders": "a mailbox connected under account menu → Account · Email · Password (or Lumen Settings → Email)",
 }
 
 
