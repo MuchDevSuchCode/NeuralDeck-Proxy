@@ -301,7 +301,8 @@ DEFINITIONS += [
         "The query takes Gmail-style search on any mailbox: words must all appear, OR between "
         "words means either, plus from:, to:, subject:, after:YYYY/MM/DD, before:, newer_than:30d, "
         "is:unread; e.g. 'flight OR itinerary OR boarding OR reservation newer_than:60d'. Search "
-        "broadly with OR in one call rather than one word at a time.",
+        "broadly with OR in one call rather than one word at a time. If one message lacks a detail, read "
+        "the others that matched before saying it is not there; for flights use find_trips.",
         {"query": {"type": "string", "description": "Gmail-style search text."},
          "from": {"type": "string", "description": "Only messages from this sender (address or name)."},
          "subject": {"type": "string", "description": "Only messages whose subject contains this."},
@@ -310,6 +311,16 @@ DEFINITIONS += [
          "unread_only": {"type": "boolean"},
          "folder": {"type": "string", "description": "A folder from email_folders; default all mail (Gmail) or the inbox."},
          "limit": {"type": "integer", "description": "Messages to list, 1–50 (default 15)."}}),
+    _fn("find_trips",
+        "The user's flights, found in their email: every flight number in recent travel mail "
+        "(airline confirmations, check-in reminders, travel-agency itineraries and their calendar "
+        "attachments) with its date, confirmation code and the itinerary text around it, soonest "
+        "first, and live FlightAware status (departure and arrival times, gates, terminals, delays) "
+        "for flights in the next two weeks. Use this FIRST for any question about the user's "
+        "flights, trips, departure or arrival times, gates or delays, instead of searching email "
+        "by hand.",
+        {"days": {"type": "integer", "description": "How far back to look in the mail, 30–365 days (default 90)."},
+         "include_past": {"type": "boolean", "description": "Also list flights that have already flown."}}),
     _fn("email_read",
         "Read one message from the user's mailbox in full: headers, the text of the body (HTML "
         "turned to text) and the names of its attachments. Reading does not mark it read.",
@@ -322,7 +333,9 @@ DEFINITIONS += [
         "Live status of a commercial flight from FlightAware: scheduled, estimated and actual "
         "gate and runway times (in each airport's local time), terminals, gates, delays, "
         "cancellation or diversion, and the aircraft. Give the airline code and number as on "
-        "the ticket (UA 1234, AA100, DL 45, WN 2203).",
+        "the ticket (UA 1234, AA100, DL 45, WN 2203). Whenever a flight number is known and the "
+        "user wants a departure or arrival time, gate or delay, call this: it is the source of "
+        "truth even when an email gives no time.",
         {"flight": {"type": "string", "description": "Airline code and flight number, e.g. UA1234."},
          "date": {"type": "string", "description": "The departure date YYYY-MM-DD (local to the departure "
                                                    "airport); omit for the nearest flights."}},
@@ -1651,6 +1664,14 @@ def email_read(args: dict, user=None) -> dict:
         raise ToolError(str(e))
 
 
+def find_trips(args: dict, user=None) -> dict:
+    mail, row = _mailbox(user)
+    try:
+        return mail.trips(row, args, _AIRLINE_ICAO, status=flight_status)
+    except mail.MailError as e:
+        raise ToolError(str(e))
+
+
 def email_folders(args: dict, user=None) -> dict:
     mail, row = _mailbox(user)
     try:
@@ -1834,12 +1855,13 @@ RUN = {"get_datetime": get_datetime, "get_weather": get_weather, "web_search": w
        "speak": speak, "schedule_task": schedule_task, "list_tasks": list_tasks,
        "cancel_task": cancel_task, "home_assistant": home_assistant, "send_email": send_email,
        "email_search": email_search, "email_read": email_read, "email_folders": email_folders,
+       "find_trips": find_trips,
        "flight_status": flight_status}
 # tools that take the calling account
 PER_USER = {"search_chats", "list_documents", "search_documents", "read_document",
             "create_document", "create_spreadsheet", "write_file",
             "generate_image", "speak", "schedule_task", "list_tasks", "cancel_task",
-            "send_email", "email_search", "email_read", "email_folders"}
+            "send_email", "email_search", "email_read", "email_folders", "find_trips"}
 _merged = False
 
 
@@ -1894,7 +1916,7 @@ def _offered(name: str, user) -> bool:
             return "scheduler" in CONTEXT
         elif name == "home_assistant":
             _ha()
-        elif name in ("email_search", "email_read", "email_folders"):
+        elif name in ("email_search", "email_read", "email_folders", "find_trips"):
             from . import mail
             return mail.get((user or {}).get("name") or "") is not None
         elif name == "send_email":
@@ -1927,6 +1949,7 @@ NEEDS = {
     "send_email": "a mailbox under account menu → Account · Email · Password (or Lumen Settings → Email), or SMTP settings under Settings → Tool Integrations",
     "email_search": "a mailbox connected under account menu → Account · Email · Password (or Lumen Settings → Email)",
     "email_read": "a mailbox connected under account menu → Account · Email · Password (or Lumen Settings → Email)",
+    "find_trips": "a mailbox connected under account menu → Account · Email · Password (or Lumen Settings → Email)",
     "email_folders": "a mailbox connected under account menu → Account · Email · Password (or Lumen Settings → Email)",
 }
 

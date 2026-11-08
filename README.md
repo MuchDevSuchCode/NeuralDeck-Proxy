@@ -635,6 +635,7 @@ reachable, or beyond the account's access is simply not offered.
 | `schedule_task`, `list_tasks`, `cancel_task` | prompts the deck runs on an interval or at a time of day, with these tools, each result saved as a new chat | nothing |
 | `home_assistant` | list entities, read a state, call a service | a Home Assistant URL and token |
 | `email_search`, `email_read`, `email_folders` | search the account's own mailbox (Gmail-style queries: `OR`, `from:`, `subject:`, `newer_than:30d`, on any IMAP server), read a message in full with its attachments' names, list folders; read-only, nothing is marked read | a mailbox connected under Lumen Settings → Email |
+| `find_trips` | the account's flights, found in its mail: every flight number in recent travel email (airline confirmations, check-in reminders, travel-agency itineraries and their calendar attachments) with its date, confirmation codes and the itinerary text around it, soonest first, with live FlightAware status for flights in the next two weeks; one call answers "when does my flight leave?" | a mailbox connected under Lumen Settings → Email |
 | `flight_status` | a flight's live status from FlightAware: scheduled, estimated and actual gate and runway times in each airport's local time, terminals, gates, delays, cancellation or diversion, aircraft | nothing |
 | `send_email` | plain-text mail from the account's own mailbox when one is connected, otherwise through the deck's SMTP server; never offered to scheduled tasks | a connected mailbox or SMTP settings |
 

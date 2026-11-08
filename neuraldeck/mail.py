@@ -431,3 +431,147 @@ def send(row, to: list, subject: str, body: str) -> None:
             srv.send_message(msg)
     except (smtplib.SMTPException, OSError) as e:
         raise MailError(f"sending failed: {e}")
+
+
+# ── trips: flights found across the travel mail ─────────────────────────────
+
+TRIP_QUERY = ('flight OR itinerary OR "check in" OR boarding OR reservation OR "confirmation code" '
+              'OR "record locator" OR "e-ticket" OR eticket OR trip')
+_MONTHS = {m: i + 1 for i, m in enumerate(("jan", "feb", "mar", "apr", "may", "jun",
+                                            "jul", "aug", "sep", "oct", "nov", "dec"))}
+_MON = r"(jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*\.?"
+_DATE_RES = [   # (pattern, which groups are (month, day, year))
+    (re.compile(_MON + r"\s+(\d{1,2})(?:st|nd|rd|th)?,?\s+(\d{4})", re.I), ("m", "d", "y")),
+    (re.compile(r"(\d{1,2})\s*" + _MON + r"\s*(\d{4}|\d{2})?\b", re.I), ("d", "m", "y")),
+    (re.compile(r"\b(\d{4})-(\d{2})-(\d{2})\b"), ("y", "mn", "d")),
+    (re.compile(r"\b(\d{4})(\d{2})(\d{2})T\d{4}"), ("y", "mn", "d")),
+    (re.compile(_MON + r"\s+(\d{1,2})\b(?!:)", re.I), ("m", "d")),
+]
+# the airline a "Flight 1234" belongs to, from who sent the mail
+_SENDER_AIRLINE = {"aa.com": "AA", "united.com": "UA", "delta.com": "DL", "southwest.com": "WN",
+                   "alaskaair.com": "AS", "jetblue.com": "B6", "spirit.com": "NK", "flyfrontier.com": "F9",
+                   "allegiantair.com": "G4", "hawaiianairlines.com": "HA", "suncountry.com": "SY",
+                   "aircanada.com": "AC", "westjet.com": "WS", "britishairways.com": "BA", "ba.com": "BA"}
+_CONF_RE = re.compile(r"(?:confirmation(?:\s+(?:code|number|#))?|record\s+locator|booking\s+(?:reference|code)|"
+                      r"\bPNR|reservation\s+code)\s*[:#]?\s*([A-Z0-9]{6})\b", re.I)
+
+
+_TRAVEL_RE = re.compile(r"\b(flight|depart|arriv|terminal|gate|seat|boarding|check[- ]?in|itinerary|"
+                        r"record locator|confirmation|airport|airlines?|layover|economy|first class|cabin)", re.I)
+
+
+def _dates_in(text: str, year_hint: int) -> list:
+    """(position, YYYY-MM-DD) for every date written in the text."""
+    out = []
+    for rx, order in _DATE_RES:
+        for m in rx.finditer(text):
+            g = dict(zip(order, m.groups()))
+            try:
+                mon = int(g["mn"]) if "mn" in g else _MONTHS[g["m"][:3].lower()]
+                day = int(g["d"])
+                y = g.get("y")
+                year = int(y) + (2000 if y and len(y) == 2 else 0) if y else year_hint
+                out.append((m.start(), f"{year:04d}-{mon:02d}-{day:02d}"))
+            except (KeyError, ValueError, TypeError):
+                continue
+    return out
+
+
+def _ics_text(raw: bytes) -> str:
+    """A calendar attachment's events as plain lines."""
+    t = raw.decode("utf-8", errors="replace").replace("\r\n ", "").replace("\n ", "")
+    lines = []
+    for ev in re.findall(r"BEGIN:VEVENT(.*?)END:VEVENT", t, re.S):
+        f = {}
+        for ln in ev.splitlines():
+            k, _, v = ln.partition(":")
+            k = k.split(";")[0].upper()
+            if k in ("SUMMARY", "DTSTART", "DTEND", "LOCATION", "DESCRIPTION"):
+                f[k] = v.replace("\\n", " ").replace("\\,", ",")
+        lines.append(" | ".join(f"{k} {f[k]}" for k in ("SUMMARY", "DTSTART", "DTEND", "LOCATION", "DESCRIPTION") if k in f))
+    return "\n".join(lines)
+
+
+def trips(row, args: dict, airlines: dict, status=None) -> dict:
+    """Every flight mentioned in the travel mail of the last ``days`` days:
+    the flight number, its date, confirmation codes, the itinerary text
+    around it and which messages it came from, soonest first; flights in
+    the next fortnight carry their live status when ``status`` is given."""
+    # bookings are made weeks or months ahead, so "tomorrow" still searches a good stretch back
+    days = max(30, min(365, int(args.get("days") or 90)))
+    limit = 40
+    m = _connect(row)
+    try:
+        gmail = _gmail(m)
+        folder = (_all_mail(m) if gmail else None) or "INBOX"
+        m.select(_quote(folder), readonly=True)
+        q = f"({TRIP_QUERY}) newer_than:{days}d" if gmail else f"{TRIP_QUERY} newer_than:{days}d"
+        typ, data = m.uid("SEARCH", None, *(["X-GM-RAW", _q(q)] if gmail else _imap_query(q)))
+        uids = (data[0] or b"").split()[-limit:][::-1] if typ == "OK" else []
+        msgs = []
+        if uids:
+            typ, rows = m.uid("FETCH", b",".join(uids), "(UID BODY.PEEK[])")
+            for it in rows or []:
+                if isinstance(it, tuple):
+                    um = re.search(rb"UID (\d+)", it[0])
+                    msgs.append((um.group(1).decode() if um else "?", email.message_from_bytes(it[1])))
+    finally:
+        _logout(m)
+    codes = "|".join(sorted(airlines, key=len, reverse=True))
+    ident_re = re.compile(r"\b(" + codes + r")\s?(\d{1,4})\b")
+    flight_re = re.compile(r"\bFlight\s*(?:number|no\.?|#)?\s*:?\s*(\d{1,4})\b", re.I)
+    found = {}
+    for uid, msg in msgs:
+        body, _ = _body(msg)
+        ics = "\n".join(_ics_text(p.get_payload(decode=True) or b"") for p in msg.walk()
+                        if (p.get_filename() or "").lower().endswith(".ics") or p.get_content_type() == "text/calendar")
+        text = re.sub(r"[ \t\r]+", " ", body + ("\n" + ics if ics else ""))
+        sent = email.utils.parsedate_to_datetime(msg.get("Date")) if msg.get("Date") else None
+        year = sent.year if sent else time.localtime().tm_year
+        sender = (email.utils.parseaddr(msg.get("From") or "")[1] or "").lower()
+        home = next((c for d, c in _SENDER_AIRLINE.items() if sender.endswith(d) or ("." + d) in sender), None)
+        confs = sorted({c for c in _CONF_RE.findall(text) if c == c.upper() and any(ch.isalpha() for ch in c)})
+        dates = _dates_in(text, year)
+        hits = [(mm.start(), mm.group(1) + mm.group(2)) for mm in ident_re.finditer(text)]
+        if home:
+            hits += [(mm.start(), home + mm.group(1)) for mm in flight_re.finditer(text)]
+        for pos, ident in hits:
+            # "11:25 AM 1:07 PM" is not Aeromexico flight 1
+            if re.search(r"\d:\d\d\s*$", text[max(0, pos - 8):pos]):
+                continue
+            # a flight number sits among travel words; a chip or a codec name does not
+            near = text[max(0, pos - 250): pos + 250]
+            if not _TRAVEL_RE.search(near):
+                continue
+            before = [d for p, d in dates if p <= pos and pos - p < 400]
+            after = [d for p, d in dates if p > pos and p - pos < 200]
+            date = before[-1] if before else (after[0] if after else None)
+            ctx = re.sub(r"\s+", " ", text[max(0, pos - 220): pos + 160]).strip()
+            key = (ident, date)
+            f = found.setdefault(key, {"flight": ident, "date": date, "confirmation": confs[:3],
+                                       "itinerary_text": ctx, "emails": []})
+            ref = {"id": uid, "subject": _hdr(msg.get("Subject"))[:120], "from": sender}
+            if ref not in f["emails"]:
+                f["emails"].append(ref)
+    # a flight seen with a date makes the same flight without one redundant
+    dated = {k[0] for k in found if k[1]}
+    flights = [v for k, v in found.items() if k[1] or k[0] not in dated]
+    flights.sort(key=lambda f: (f["date"] or "9999", f["flight"]))
+    today = time.strftime("%Y-%m-%d")
+    soon = time.strftime("%Y-%m-%d", time.localtime(time.time() + 14 * 86400))
+    if not args.get("include_past"):
+        yday = time.strftime("%Y-%m-%d", time.localtime(time.time() - 86400))
+        flights = [f for f in flights if not f["date"] or f["date"] >= yday]
+    if status:
+        for f in flights:
+            if f["date"] and today <= f["date"] <= soon or f["date"] == time.strftime("%Y-%m-%d", time.localtime(time.time() - 86400)):
+                try:
+                    f["live_status"] = status({"flight": f["flight"], "date": f["date"]})["flights"][0]
+                except Exception as e:
+                    msg = str(e)
+                    if "departing" in msg:
+                        msg = "FlightAware does not list this date yet (it shows a few days ahead); ask again closer to the day"
+                    f["live_status"] = {"error": msg[:200]}
+    return {"searched_emails": len(msgs), "days": days, "flights": flights,
+            "note": "itinerary_text is the email's own words around the flight number; live_status is "
+                    "FlightAware's current data for that flight and date, which wins on times and gates."}
