@@ -2635,31 +2635,21 @@ the server process. Review them before installing, and pin the version
 you reviewed.</li>
 </ul>
 <h3 id="exposing-both-over-one-ngrok-url"><a class="hash" href="#exposing-both-over-one-ngrok-url" aria-label="Link to this section">#</a>Exposing both over one ngrok URL</h3>
-<p>An ngrok endpoint forwards to one port, but a traffic policy can split one
-public URL between the dashboard and the proxy. In <code>ngrok.yml</code> (agent
+<p>The dashboard relays every path that isn't its own to the proxy, so one
+ngrok endpoint pointed at the dashboard serves both. In <code>ngrok.yml</code> (agent
 config version 3), with a domain reserved for this machine:</p>
 <pre><code class="language-yaml">endpoints:
-  - name: neuraldeck-proxy
-    url: http://neuraldeck-proxy.internal
-    upstream:
-      url: 8080
   - name: neuraldeck
     url: https://YOUR-DOMAIN.ngrok.app
     upstream:
       url: 80
-    traffic_policy:
-      on_http_request:
-        - expressions:
-            - &quot;!(req.url.path == '/' || req.url.path.startsWith('/api/') || req.url.path.startsWith('/login') || req.url.path == '/favicon.ico' || req.url.path == '/sw.js' || req.url.path.startsWith('/static/'))&quot;
-          actions:
-            - type: forward-internal
-              config:
-                url: http://neuraldeck-proxy.internal
 </code></pre>
 <p>Then <code>ngrok config check</code> and <code>ngrok start --all</code>. The dashboard answers
-<code>/</code>, <code>/login</code> and <code>/api/…</code>; every other path is the proxy, so clients use
-<code>https://YOUR-DOMAIN.ngrok.app/v1</code> with a proxy token as their API key, and
-people sign in to the page at the root. Generate a proxy token first: the
+<code>/</code>, <code>/login</code>, <code>/static/…</code> and <code>/api/…</code>; every other path (<code>/v1/…</code>,
+<code>/health</code>, <code>/props</code>) goes on to the proxy untouched, streaming included.
+Clients use <code>https://YOUR-DOMAIN.ngrok.app/v1</code> with a proxy token as their
+API key, and people sign in to the page at the root. The proxy checks its
+own tokens and the relay adds none, so generate a proxy token first: the
 proxy is open until one exists. The llama.cpp web UI at the proxy's own
 root is not reachable this way; the Chat tab covers it.</p>
 <h2 id="uninstall"><a class="hash" href="#uninstall" aria-label="Link to this section">#</a>Uninstall</h2>

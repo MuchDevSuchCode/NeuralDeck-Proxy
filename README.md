@@ -1675,34 +1675,24 @@ other machines on your network can use them.
 
 ### Exposing both over one ngrok URL
 
-An ngrok endpoint forwards to one port, but a traffic policy can split one
-public URL between the dashboard and the proxy. In `ngrok.yml` (agent
+The dashboard relays every path that isn't its own to the proxy, so one
+ngrok endpoint pointed at the dashboard serves both. In `ngrok.yml` (agent
 config version 3), with a domain reserved for this machine:
 
 ```yaml
 endpoints:
-  - name: neuraldeck-proxy
-    url: http://neuraldeck-proxy.internal
-    upstream:
-      url: 8080
   - name: neuraldeck
     url: https://YOUR-DOMAIN.ngrok.app
     upstream:
       url: 80
-    traffic_policy:
-      on_http_request:
-        - expressions:
-            - "!(req.url.path == '/' || req.url.path.startsWith('/api/') || req.url.path.startsWith('/login') || req.url.path == '/favicon.ico' || req.url.path == '/sw.js' || req.url.path.startsWith('/static/'))"
-          actions:
-            - type: forward-internal
-              config:
-                url: http://neuraldeck-proxy.internal
 ```
 
 Then `ngrok config check` and `ngrok start --all`. The dashboard answers
-`/`, `/login` and `/api/…`; every other path is the proxy, so clients use
-`https://YOUR-DOMAIN.ngrok.app/v1` with a proxy token as their API key, and
-people sign in to the page at the root. Generate a proxy token first: the
+`/`, `/login`, `/static/…` and `/api/…`; every other path (`/v1/…`,
+`/health`, `/props`) goes on to the proxy untouched, streaming included.
+Clients use `https://YOUR-DOMAIN.ngrok.app/v1` with a proxy token as their
+API key, and people sign in to the page at the root. The proxy checks its
+own tokens and the relay adds none, so generate a proxy token first: the
 proxy is open until one exists. The llama.cpp web UI at the proxy's own
 root is not reachable this way; the Chat tab covers it.
 

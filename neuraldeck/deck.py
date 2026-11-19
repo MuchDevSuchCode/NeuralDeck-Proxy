@@ -331,6 +331,9 @@ async def require_login(request: Request, call_next):
     path = request.url.path
     if not config.DECK_AUTH or path in _PUBLIC_PATHS or path.startswith("/static/"):
         return await call_next(request)
+    if not _deck_path(path):
+        # relayed to the proxy, which checks its own tokens
+        return await call_next(request)
     if users.count() == 0:
         _bootstrap_admin()
     me = await asyncio.to_thread(users.session_user, request.cookies.get(SESSION_COOKIE))
@@ -2066,6 +2069,50 @@ async def hf_cancel(body: dict = None):
         raise HTTPException(404, f"no queued or running download '{job_id}'")
     download_state["canceled"] = True
     return JSONResponse({"canceling": True})
+
+
+# ---------------------------------------------------------------------------
+# Everything that isn't the deck's own goes to the proxy, so one public URL
+# (one ngrok endpoint) serves both: /api/... and the pages here, /v1/...
+# and the rest there. The proxy checks its own tokens, so the caller's
+# Authorization passes through untouched and nothing is added to it.
+# Registered last, so every deck route matches first.
+# ---------------------------------------------------------------------------
+
+_DECK_EXACT = {"/", "/favicon.ico", "/sw.js"}
+_DECK_PREFIXES = ("/api/", "/login", "/static/")
+# hop-by-hop, or set again by httpx / the server
+_RELAY_DROP_REQ = {"host", "content-length", "cookie", "connection", "keep-alive",
+                   "transfer-encoding", "te", "upgrade", "proxy-authorization",
+                   "proxy-connection", "trailer"}
+_RELAY_DROP_RESP = {"content-length", "connection", "keep-alive", "transfer-encoding",
+                    "te", "upgrade", "trailer"}
+_relay_client = httpx.AsyncClient(timeout=httpx.Timeout(900.0, connect=5.0))
+
+
+def _deck_path(path: str) -> bool:
+    return path in _DECK_EXACT or path.startswith(_DECK_PREFIXES) or path == "/api"
+
+
+@app.api_route("/{path:path}", methods=["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"],
+               include_in_schema=False)
+async def proxy_relay(path: str, request: Request):
+    if _deck_path(request.url.path):
+        raise HTTPException(404, "not found")
+    base = config.PROXY_CHAT.split("/v1/")[0]
+    url = base + request.url.path + (("?" + request.url.query) if request.url.query else "")
+    headers = [(k, v) for k, v in request.headers.items() if k.lower() not in _RELAY_DROP_REQ]
+    upstream = _relay_client.build_request(request.method, url, headers=headers,
+                                           content=request.stream())
+    try:
+        resp = await _relay_client.send(upstream, stream=True)
+    except httpx.ConnectError:
+        return _api_error(502, f"proxy unreachable on :{config.PROXY_PORT}")
+    except httpx.TimeoutException:
+        return _api_error(504, "proxy timed out")
+    out = {k: v for k, v in resp.headers.multi_items() if k.lower() not in _RELAY_DROP_RESP}
+    return StreamingResponse(resp.aiter_raw(), status_code=resp.status_code, headers=out,
+                             background=BackgroundTask(resp.aclose))
 
 
 def main():
