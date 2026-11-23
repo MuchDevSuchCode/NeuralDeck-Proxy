@@ -460,7 +460,9 @@ reason listed under the controls. Each model row shows which it will get:
   faster (measured). Everything else gets the default backend.
 * **context**: the deck default, or 131,072 for a coding model (`code`,
   `coder`, Devstral, Codestral, Ornith…), never above what the model was
-  trained for.
+  trained for. The dialog's **max** button sets the context to the model's
+  trained maximum for every slot (the total is split across slots, up to
+  1,048,576), and a launch over that per slot is refused before it starts.
 * **spec**: `auto` when the model has a draft head; `ngram` for a coding
   model without one.
 * **sampling**: the publisher's settings from the GGUF header

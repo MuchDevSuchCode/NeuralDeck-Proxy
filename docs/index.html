@@ -654,7 +654,9 @@ older builds fail on Nemotron 3.5, and it reads Ornith's prompts ~65%
 faster (measured). Everything else gets the default backend.</li>
 <li><strong>context</strong>: the deck default, or 131,072 for a coding model (<code>code</code>,
 <code>coder</code>, Devstral, Codestral, Ornith…), never above what the model was
-trained for.</li>
+trained for. The dialog's <strong>max</strong> button sets the context to the model's
+trained maximum for every slot (the total is split across slots, up to
+1,048,576), and a launch over that per slot is refused before it starts.</li>
 <li><strong>spec</strong>: <code>auto</code> when the model has a draft head; <code>ngram</code> for a coding
 model without one.</li>
 <li><strong>sampling</strong>: the publisher's settings from the GGUF header

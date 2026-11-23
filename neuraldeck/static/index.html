@@ -1444,6 +1444,8 @@
       <label for="ctx-in" id="ctx-lbl" title="total context budget in tokens — divided across slots">Context</label>
       <span><input id="ctx-in" class="pl-input" type="number" list="ctx-presets"
           step="1024" min="1024" max="1048576" value="64000" style="width:120px" oninput="ctxPerSlot()">
+        <button id="ld-max" type="button" style="padding:0 7px;font-size:10px" onclick="launchCtxMax()"
+          title="the most context this model was trained for, per slot">max</button>
         <span class="sub" id="ctx-slot-note" style="color:var(--yellow)"></span>
         <span class="sub" id="ld-ctxmax"></span></span>
       <datalist id="ctx-presets">
@@ -2552,8 +2554,8 @@ function doLaunch(m){
   $("ld-title").textContent=relaunch?"Relaunch":"Launch";
   $("ld-go").textContent=relaunch?"Relaunch":"Launch";
   $("ld-model").textContent=m.name;
-  $("ld-ctxmax").textContent=m.ctx_train?`model max ${(+m.ctx_train).toLocaleString()}`:"";
-  $("ctx-in").max=m.ctx_train||1048576;
+  $("ld-ctxmax").textContent=m.ctx_train?`model max ${(+m.ctx_train).toLocaleString()}/slot`:"";
+  $("ld-max").style.display=m.ctx_train?"":"none";
   // a GGUF can't run on vLLM here, nor safetensors on llama.cpp: only the
   // backends that can serve it are offered
   const want=modelKind(m);
@@ -2575,6 +2577,14 @@ function doLaunch(m){
   $("launch-dlg").showModal();
   $("ld-go").focus();
 }
+// context = the model's trained maximum for every slot (the total is split
+// across slots), within the 1M the deck accepts
+function launchCtxMax(){
+  const m=ldModel; if(!m||!m.ctx_train)return;
+  const slots=+$("slots-sel").value||1;
+  $("ctx-in").value=Math.min(m.ctx_train*slots, 1048576);
+  ctxPerSlot();
+}
 function launchModeSync(){
   const m=ldModel; if(!m)return;
   const relaunch=!!servingPorts[m.name], replace=$("replace-chk").checked;
@@ -2589,8 +2599,9 @@ function launchModeSync(){
 async function launchGo(){
   const m=ldModel; if(!m||launching)return;
   if(bkKind($("backend-sel").value)!==modelKind(m)){ toast("pick a backend that can serve this model","warn"); return; }
-  if((parseInt($("ctx-in").value)||0)>(m.ctx_train||1048576)){
-    toast(`context is above what ${m.name} supports (${(+m.ctx_train).toLocaleString()})`,"warn"); return; }
+  const perSlot=(parseInt($("ctx-in").value)||0)/(+$("slots-sel").value||1);
+  if(m.ctx_train&&perSlot>m.ctx_train){
+    toast(`context per slot is above what ${m.name} supports (${(+m.ctx_train).toLocaleString()})`,"warn"); return; }
   $("launch-dlg").close();
   const model=m.name, relaunch=!!servingPorts[model];
   const backend=$("backend-sel").value, slots=+$("slots-sel").value;
