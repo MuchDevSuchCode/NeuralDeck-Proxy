@@ -111,9 +111,15 @@ def _pick(folder: Path):
         main = combined[0]
         draft = main                      # one file: weights + head
     else:
-        draft = next((p for p in files if p is not main
-                      and not HELPER_RE.search(p.name)
-                      and _is_head(p)), None)
+        heads = [p for p in files if p is not main
+                 and not HELPER_RE.search(p.name) and _is_head(p)]
+        draft = heads[0] if heads else None
+        # Several block drafts (dflash-…-F16 and -Q4_K_M): the smallest
+        # drafts fastest. Measured on Muse Glimmer, Q4_K_M beat F16 on every
+        # prompt (5-18% faster decode, 3.5 GB less memory).
+        block = [p for p in heads if draft_kind(p) != "mtp"]
+        if len(block) > 1:
+            draft = min(block, key=lambda p: _size(str(p)))
         if draft is None and gguf.has_mtp(str(main)):
             draft = main                  # head declared in the weights' header
     # Only advertise a head the file actually declares. Keying on the name

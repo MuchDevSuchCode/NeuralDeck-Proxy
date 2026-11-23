@@ -2817,8 +2817,11 @@ function hfRecommend(files){
     });
     return best;
   };
+  // block drafts (dflash/eagle3/dspark) are whole small models, where a
+  // 4-bit quant drafts fastest (measured: Q4_K_M beat F16 on Muse Glimmer)
+  const block=files.some(f=>hfRole(f)==="head"&&HF_BLOCK.test(hfBase(f.name)));
   return {mmproj:pick("mmproj",["F16","BF16","Q8_0","F32"]),
-          head:pick("head",["Q8_0","F16","BF16","F32"])};
+          head:pick("head",block?["Q4_K_M","Q4_K_XL","Q8_0","F16","BF16","F32"]:["Q8_0","F16","BF16","F32"])};
 }
 function hfBox(i){ return document.querySelector(`#hf-filelist input[data-i="${i}"]`); }
 function hfToggle(i,on){

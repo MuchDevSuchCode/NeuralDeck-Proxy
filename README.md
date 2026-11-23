@@ -512,7 +512,9 @@ Press **⬇ Get models** in the Models panel.
 | `BF16/…`, `F16` | Usually not. These are the full-precision originals |
 
 The file list labels each helper file's role and marks the recommended
-mmproj (F16 first) and MTP head (Q8_0 first) with ★. **When you tick your
+mmproj (F16 first) and MTP head (Q8_0 first; for a DFlash/EAGLE-3/DSpark
+draft, Q4_K_M first, which drafts fastest) with ★. A folder holding several
+such drafts launches with the smallest. **When you tick your
 first quant, the recommended mmproj and MTP head are ticked too**, with a
 note saying so. Untick either to skip it. Split models (`-00001-of-00003`)
 tick and untick all their parts together.
