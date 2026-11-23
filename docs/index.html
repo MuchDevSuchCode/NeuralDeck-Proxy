@@ -650,7 +650,7 @@ show what each can do:</p>
 <tbody>
 <tr>
 <td data-label="Control"><span class="cell"><strong>backend</strong></span></td>
-<td data-label="Meaning"><span class="cell">which server build to use (vLLM backends are labeled)</span></td>
+<td data-label="Meaning"><span class="cell">which server build to use (vLLM backends are labeled). A llama.cpp build that doesn't know the model's architecture (its name isn't in the build's <code>libllama</code>) is swapped for one that does before launching, preferring one that can also run the model's draft head, and the launch log says so</span></td>
 </tr>
 <tr>
 <td data-label="Control"><span class="cell"><strong>slots</strong></span></td>

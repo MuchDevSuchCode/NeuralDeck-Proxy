@@ -93,6 +93,36 @@ def caps(binary: str) -> dict:
     return out
 
 
+_arch_cache: dict = {}
+
+
+def arch_supported(binary: str, arch: str):
+    """Whether a llama.cpp build knows a model architecture: True, False,
+    or None when it can't be told. The architecture names are C strings in
+    libllama (or in the server itself when linked statically), so an exact
+    NUL-delimited match answers it without starting anything."""
+    if not arch or not binary:
+        return None
+    folder = Path(binary).parent
+    lib = next((c for c in (folder / "libllama.so", folder / "libllama.dylib",
+                            folder / "llama.dll", Path(binary)) if c.is_file()), None)
+    if lib is None:
+        return None
+    try:
+        lib = lib.resolve()
+        key = (str(lib), lib.stat().st_mtime)
+        data = _arch_cache.get(key)
+        if data is None:
+            data = lib.read_bytes()
+            _arch_cache.clear()          # one build's bytes at a time
+            _arch_cache[key] = data
+    except OSError:
+        return None
+    if b"\0llama\0" not in data:       # no architecture table here at all
+        return None
+    return (b"\0" + arch.encode() + b"\0") in data
+
+
 def _spec_types(text: str) -> set:
     m = re.search(r"--spec-type\s+(\S+)", text)
     return set(m.group(1).split(",")) if m else set()
@@ -626,9 +656,11 @@ class Launcher:
             raise RuntimeError("a launch is already in progress")
         self._claimed = True
         try:
-            model, binary, port, mode, stop = await asyncio.to_thread(
+            model, binary, backend, note, port, mode, stop = await asyncio.to_thread(
                 self._plan, model_name, backend, replace, relaunch, force)
             self.buffer.clear()
+            if note:
+                self.say(note)
             self.running = True
         finally:
             self._claimed = False
@@ -667,6 +699,24 @@ class Launcher:
             raise FileNotFoundError(
                 f"{'vllm' if kind == 'vllm' else 'llama-server'} not found: "
                 f"{binary}")
+        note = None
+        arch = model.get("arch")
+        if kind != "vllm" and arch_supported(binary, arch) is False:
+            # The build would only die with "unknown model architecture":
+            # use one that has it, preferring one that can also run the
+            # model's draft head, else in the configured order.
+            want = f"draft-{model.get('draft_kind') or 'mtp'}" if model.get("draft_path") else None
+            ok = [(label, path) for label, path in config.BACKENDS.items()
+                  if label != backend and config.backend_kind(path) != "vllm"
+                  and os.path.isfile(path) and arch_supported(path, arch)]
+            if not ok:
+                raise ValueError(f"no llama.cpp backend here knows the '{arch}' "
+                                 f"architecture ({backend} doesn't) — it needs a "
+                                 "newer llama.cpp build")
+            ok.sort(key=lambda lp: not (want and want in caps(lp[1])["spec_types"]))
+            note = (f"{backend} can't load '{arch}' models — using {ok[0][0]}, "
+                    "which can")
+            backend, binary = ok[0]
 
         instances = procs.llama_instances()
         # Same alias means same log and same model id at the proxy: a second
@@ -706,7 +756,7 @@ class Launcher:
             # Nothing will be stopped first, so what is free now is what it
             # gets: refuse before spawning rather than let vLLM fail late.
             vllm_budget(model, force)
-        return model, binary, port, mode, stop
+        return model, binary, backend, note, port, mode, stop
 
     def _check_vram(self, model: dict) -> None:
         """Refuse an additive launch that plainly will not fit.

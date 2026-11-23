@@ -449,7 +449,7 @@ The launch controls above the list apply to the next launch:
 
 | Control | Meaning |
 | --- | --- |
-| **backend** | which server build to use (vLLM backends are labeled) |
+| **backend** | which server build to use (vLLM backends are labeled). A llama.cpp build that doesn't know the model's architecture (its name isn't in the build's `libllama`) is swapped for one that does before launching, preferring one that can also run the model's draft head, and the launch log says so |
 | **slots** | parallel requests. llama.cpp splits the context across them; vLLM uses it as `--max-num-seqs` |
 | **ctx** | context size in tokens. The note beside it shows the per-request budget |
 | **spec** | `auto` uses the model's draft head when it has one (MTP, or a DFlash/EAGLE-3/DSpark draft as `--spec-type draft-dflash` etc.); `ngram` drafts from the context and needs no draft model; `off` disables speculation (useful for A/B timing) |
