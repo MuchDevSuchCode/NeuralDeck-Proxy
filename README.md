@@ -445,7 +445,19 @@ show what each can do:
 | 🧬 | an embedding model |
 | **safetensors** | a Hugging Face format model that needs a vLLM backend |
 
-The launch controls above the list apply to the next launch:
+The launch controls above the list apply to the next launch. **Each model
+remembers its own:** once a launch is up, its backend (the one it actually
+ran on), slots, context, spec and thinking are saved for that model
+(`model_prefs.json` in the data directory) and shown under its name. Click
+a model to pick it and its saved settings fill the controls; a model with
+none gets the deck's defaults. Launching a model you haven't picked picks
+it first, so the confirmation shows its settings; change any control after
+picking it to override them, and the new ones are saved once that launch
+is up. **forget** drops a model's saved settings, and deleting the model
+drops them too. A launch through the API or the agent's `launch_model`
+tool that leaves a setting out takes the model's saved one.
+
+The launch controls:
 
 | Control | Meaning |
 | --- | --- |

@@ -234,8 +234,8 @@ DEFINITIONS += [
          "Load a model onto the GPU so it can be chatted with. Takes a while; the result says "
          "whether it started. Use list_models for exact names.",
          {"model": {"type": "string", "description": "A name from list_models."},
-          "backend": {"type": "string", "description": "A build label from deck_status; default: the deck's default."},
-          "ctx": {"type": "integer", "description": "Context window in tokens; default: the deck's default."},
+          "backend": {"type": "string", "description": "A build label from deck_status; default: the one this model last launched with, else the deck's default."},
+          "ctx": {"type": "integer", "description": "Context window in tokens; default: this model's saved setting, else the deck's default."},
           "replace": {"type": "boolean", "description": "Stop running models first if memory is short."}},
          required=["model"], access="dash"),
     _opt("stop_model",
@@ -1248,11 +1248,17 @@ def launch_model(args: dict) -> dict:
     model = (args.get("model") or "").strip()
     if not model:
         raise ToolError("model is required")
-    ctx = int(_num(args.get("ctx"), "ctx", 1024, 1048576, getattr(config, "CTX_DEFAULT", 32768)))
-    backend = (args.get("backend") or "").strip() or getattr(config, "DEFAULT_BACKEND", None)
+    # left out: the model's saved launch settings, then the deck defaults
+    from . import modelprefs
+    eff = modelprefs.resolve(model, {"ctx": args.get("ctx"),
+                                     "backend": (args.get("backend") or "").strip()})
+    ctx = int(_num(eff["ctx"], "ctx", 1024, 1048576, getattr(config, "CTX_DEFAULT", 32768)))
+    backend = eff["backend"]
     try:
-        res = _await(_ctx("launch")(model_name=model, backend=backend, ctx=ctx, slots=1, thinking="off",
-                                    spec="auto", replace=bool(args.get("replace")), force=False), timeout=900)
+        res = _await(_ctx("launch")(model_name=model, backend=backend, ctx=ctx,
+                                    slots=int(eff["slots"] or 1), thinking=eff["thinking"],
+                                    spec=eff["spec"], replace=bool(args.get("replace")), force=False),
+                     timeout=900)
     except (LookupError, FileNotFoundError, MemoryError, RuntimeError, ValueError) as e:
         raise ToolError(f"launch refused: {e}")
     except TimeoutError:

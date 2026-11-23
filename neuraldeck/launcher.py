@@ -33,7 +33,7 @@ from pathlib import Path
 import httpx
 import psutil
 
-from . import config, models, procs
+from . import config, modelprefs, models, procs
 
 THINK_BUDGET = {"off": 0, "low": 1024, "medium": 4096, "high": -1}
 # For templates that take a reasoning_strength instead of an on/off switch:
@@ -858,6 +858,14 @@ class Launcher:
                 ok, _ = await self._spawn_and_wait(plain, log_path, port, **wait)
             self.returncode = 0 if ok else 1
             self.say("ready" if ok else "[error] launch failed")
+            if ok:
+                # what worked becomes this model's default next time
+                try:
+                    await asyncio.to_thread(modelprefs.save, model["name"], {
+                        "backend": backend, "slots": slots, "ctx": ctx,
+                        "spec": spec, "thinking": thinking})
+                except OSError as e:
+                    self.say(f"[warn] could not save this model's settings: {e}")
         except Exception as e:                       # never leave it "running"
             self.say(f"[error] {e}")
             self.returncode = 1

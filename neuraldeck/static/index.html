@@ -248,6 +248,11 @@
   .mrow .serving { color:var(--green); }
   .mrow .micons { font-size:13px; letter-spacing:2px; flex:none; cursor:default; }
   .mrow .btns { margin-left:auto; display:flex; gap:6px; flex:none; }
+  .mrow { cursor:pointer; border-left:2px solid transparent; padding-left:6px; }
+  .mrow.sel { border-left-color:var(--cyan); background:color-mix(in srgb, var(--cyan) 6%, transparent); }
+  .mrow:focus-visible { outline:1px solid var(--cyan); outline-offset:-1px; }
+  .mrow .prefs { color:var(--muted); }
+  .mrow .prefs button { padding:0 5px; font-size:10px; margin-left:4px; }
   .mrow .meta { color:var(--muted); font-size:12px; margin:3px 0 0 20px; }
   /* format badge: safetensors models need a vLLM backend, so say so on the row */
   .fmtb { display:inline-block; padding:0 7px; border:1px solid color-mix(in srgb, var(--pink) 55%, transparent);
@@ -1621,6 +1626,8 @@ const fmt = (v,d=1) => v==null?"—":Number(v).toFixed(d);
 const escH=s=>String(s??"").replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;");
 const escA=s=>escH(s).replace(/"/g,"&quot;").replace(/'/g,"&#39;");
 let modelsCache = [];
+let selModel = null;        // the model whose saved settings fill the launch controls
+let selPicked = false;      // the last-launched model has been picked once on load
 /* llama logs report the .gguf filename; discovery reports folder display
    names — normalize both. An exact normalized match wins; a prefix match is
    only trusted when it picks out a single candidate, otherwise sibling quants
@@ -2344,6 +2351,8 @@ async function loadModels(){
     '<div class="advisory">could not list models — retrying on the next change</div>'; throw e; }
   modelsCache=d.models||[];
   servingPorts={}; updateServing(lastSnap&&lastSnap.llama_instances);
+  // on first load the last-launched model is picked, so its settings show
+  if(!selPicked){ selPicked=true; const m=modelsCache.find(x=>x.name===d.last); if(m){ modelPick(m); return; } }
   renderModels();
 }
 /* Each instance maps to at most one model: the alias the deck launched it
@@ -2417,19 +2426,30 @@ function renderModels(){
       m.thinking?'<span title="thinking/reasoning — chat template has think markup; set the level at launch">💭<span class="vh"> thinking</span></span>':null,
       m.embed?'<span title="embedding model (--embeddings)">🧬<span class="vh"> embedding</span></span>':null,
     ].filter(Boolean).join(" ");
-    const d=document.createElement("div"); d.className="mrow";
+    const d=document.createElement("div"); d.className="mrow"+(selModel===m.name?" sel":"");
+    d.tabIndex=0; d.setAttribute("aria-selected",selModel===m.name?"true":"false");
+    d.title="pick this model: its saved launch settings fill the controls above";
     d.innerHTML=`<div class="top">
         <span class="dot ${port?"on":""}" aria-hidden="true">${port?"●":"○"}</span>
         <span class="name">${escH(m.name)}</span>
         <span class="micons">${icons}</span>
         <span class="btns"></span></div>
-      <div class="meta">${port?`<span class="serving">Serving on :${escH(port)}</span> · `:""}${fmtB}${g}${m.source?" · "+escH(m.source):""}</div>`;
+      <div class="meta">${port?`<span class="serving">Serving on :${escH(port)}</span> · `:""}${fmtB}${g}${m.source?" · "+escH(m.source):""}</div>`
+      +(m.prefs?`<div class="meta prefs" title="the settings this model last launched with; they fill the controls when you pick it">⚙ ${escH(prefsTxt(m.prefs))}</div>`:"");
     const btn=document.createElement("button");
     btn.textContent=port?"Relaunch":"Launch"; if(port)btn.className="primary";
     btn.disabled=launching;
     if(launching) btn.title="a launch is in progress";
     btn.onclick=()=>doLaunch(m);
     d.querySelector(".btns").appendChild(btn);
+    d.onclick=e=>{ if(!e.target.closest("button")) modelPick(m); };
+    d.onkeydown=e=>{ if(e.target===d&&(e.key==="Enter"||e.key===" ")){ e.preventDefault(); modelPick(m); } };
+    if(m.prefs){
+      const f=document.createElement("button"); f.textContent="forget";
+      f.title="forget these saved settings"; f.setAttribute("aria-label",`Forget saved settings for ${m.name}`);
+      f.onclick=()=>prefsForget(m);
+      d.querySelector(".prefs").appendChild(f);
+    }
     // a serving model can't be deleted: no button at all, the meta line
     // already says it is serving
     if(!port){
@@ -2474,8 +2494,37 @@ function launchStatus(txt,kind){
   b.onclick=()=>{ $("launch-log").style.display="none"; h.innerHTML=""; };
   h.append(s,b);
 }
+function prefsTxt(p){
+  const ctx=p.ctx?(p.ctx>=1024?Math.round(p.ctx/1024)+"k":p.ctx)+" ctx":null;
+  return [p.backend, p.slots?p.slots+(p.slots>1?" slots":" slot"):null, ctx,
+    p.spec?"spec "+p.spec:null, p.thinking?"thinking "+p.thinking:null].filter(Boolean).join(" · ");
+}
+// pick a model: its saved settings (if any) go into the launch controls
+function modelPick(m){
+  selModel=m.name;
+  // nothing saved yet: the deck's defaults, not the previous model's settings
+  const d=CFG.defaults||{};
+  const p=m.prefs||{backend:CFG.default_backend, slots:d.slots, ctx:d.ctx, spec:d.spec, thinking:d.thinking};
+  {
+    if(p.backend&&(CFG.backends||[]).includes(p.backend)) $("backend-sel").value=p.backend;
+    if(p.slots&&[...$("slots-sel").options].some(o=>o.value===String(p.slots))) $("slots-sel").value=String(p.slots);
+    if(p.ctx) $("ctx-in").value=p.ctx;
+    if(p.spec) $("spec-sel").value=p.spec;
+    if(p.thinking) $("think-sel").value=p.thinking;
+    launchOptsSync(); ctxPerSlot();
+  }
+  renderModels();
+}
+async function prefsForget(m){
+  try{ await api("/api/models/prefs?name="+encodeURIComponent(m.name),"DELETE");
+    toast(`forgot the saved settings for ${m.name}`,"ok"); }catch(e){}
+  loadModels().catch(()=>{});
+}
 async function doLaunch(m){
   if(launching)return;
+  // launching a model that isn't picked picks it first, so its saved
+  // settings are what the confirm shows; once picked, the controls rule
+  if(selModel!==m.name) modelPick(m);
   const model=m.name, relaunch=!!servingPorts[model];
   // a GGUF can't run on vLLM here, nor safetensors on llama.cpp: switch to
   // the first backend that can serve it, or explain instead of sending a

@@ -10,6 +10,7 @@ API behind it:
   GET  /api/stream              SSE: one snapshot per second
   GET  /api/models              discovered models
   POST /api/models/delete       remove a model's files
+  DELETE /api/models/prefs      forget a model's saved launch settings
   GET  /api/logs/{service}      tail of a log
   POST /api/service/{name}/start|stop
   POST /api/llama/launch        start a model
@@ -51,7 +52,7 @@ from fastapi.responses import (FileResponse, HTMLResponse, JSONResponse, Redirec
 from starlette.background import BackgroundTask
 
 from . import __version__
-from . import (bench, chats, config, gguf, launcher, llama_log, models, procs, scheduler, tools,
+from . import (bench, chats, config, gguf, launcher, llama_log, modelprefs, models, procs, scheduler, tools,
                services, settings, sysinfo, tokens, users)
 
 STATIC_DIR = Path(__file__).resolve().parent / "static"
@@ -944,7 +945,16 @@ async def list_models():
         last = config.LAST_MODEL_FILE.read_text(encoding="utf-8").strip()
     except Exception:
         pass
-    return JSONResponse({"models": [_public(m) for m in found], "last": last})
+    prefs = await asyncio.to_thread(modelprefs.all_prefs)
+    return JSONResponse({"models": [{**_public(m), "prefs": prefs.get(m["name"])} for m in found],
+                         "last": last})
+
+
+@app.delete("/api/models/prefs")
+async def forget_model_prefs(name: str):
+    """Forget a model's saved launch settings; the next launch uses what
+    the launch controls say, and saves that once it is up."""
+    return {"forgot": await asyncio.to_thread(modelprefs.forget, name)}
 
 
 def _public(m: dict) -> dict:
@@ -980,6 +990,7 @@ async def delete_model(body: dict):
         raise HTTPException(403, str(e))
     except OSError as e:
         raise HTTPException(500, f"could not delete '{name}': {e}")
+    await asyncio.to_thread(modelprefs.forget, name)
     return JSONResponse({"deleted": name, "removed": removed,
                          "folder_removed": folder_removed})
 
@@ -1111,12 +1122,12 @@ async def service_stop(name: str):
 @app.post("/api/llama/launch")
 async def llama_launch(body: dict):
     model = body.get("model")
-    backend = body.get("backend") or config.DEFAULT_BACKEND
-    thinking = body.get("thinking", "off")
-    spec = body.get("spec", "auto")
+    # anything left out comes from the model's saved settings, then defaults
+    eff = await asyncio.to_thread(modelprefs.resolve, model or "", body)
+    backend, thinking, spec = eff["backend"], eff["thinking"], eff["spec"]
     try:
-        slots = max(1, int(body.get("slots") or 1))
-        ctx = int(body.get("ctx") or config.CTX_DEFAULT)
+        slots = max(1, int(eff["slots"] or 1))
+        ctx = int(eff["ctx"] or config.CTX_DEFAULT)
     except (TypeError, ValueError):
         raise HTTPException(400, "slots and ctx must be numbers")
     if thinking not in ("off", "low", "medium", "high"):
