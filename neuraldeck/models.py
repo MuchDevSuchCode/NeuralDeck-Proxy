@@ -26,8 +26,19 @@ SHARD_RE = re.compile(r"-\d{5}-of-\d{5}", re.IGNORECASE)
 HELPER_RE = re.compile(r"mmproj", re.IGNORECASE)
 # "mtp" as its own word, leading or not: unsloth ships Gemma 4's head as
 # mtp-gemma-4-….gguf, which a "-mtp" pattern treated as a second model
-DRAFT_RE = re.compile(r"(assistant|(?:^|[-_.])mtp(?:[-_.]|$)|nextn|draft)",
+DRAFT_RE = re.compile(r"(assistant|(?:^|[-_.])mtp(?:[-_.]|$)|nextn|draft|dflash|eagle3|dspark)",
                       re.IGNORECASE)
+# Separate draft models of their own kind, told apart by the header's
+# architecture (llama.cpp names the sidecars dflash-…, eagle3-…, dspark-…);
+# each is launched with --spec-type draft-<kind>. Anything else is an MTP head.
+BLOCK_DRAFTS = ("dflash", "eagle3", "dspark")
+
+
+def draft_kind(p) -> str:
+    if not str(p).lower().endswith(".gguf"):
+        return "mtp"                    # an HF head folder
+    arch = (gguf.info(str(p)).get("arch") or "").lower()
+    return arch if arch in BLOCK_DRAFTS else "mtp"
 
 
 def _is_head(p: Path) -> bool:
@@ -108,7 +119,8 @@ def _pick(folder: Path):
     # Only advertise a head the file actually declares. Keying on the name
     # trusts a label: plenty of repos ship "-MTP" in a filename with no
     # nextn layers in the header, and vice versa.
-    if draft is not None and not gguf.has_mtp(str(draft)):
+    if draft is not None and not gguf.has_mtp(str(draft)) \
+            and draft_kind(draft) == "mtp":
         draft = None
     return main, mmproj, draft
 
@@ -128,6 +140,7 @@ def _entry(main: Path, mmproj, draft, root: Path) -> dict:
         "path": str(main),
         "mmproj_path": str(mmproj) if mmproj else None,
         "draft_path": str(draft) if draft else None,
+        "draft_kind": draft_kind(draft) if draft else None,
         "source": _short(str(root)),
         "root": str(root),
         # everything that belongs to this model and nothing else — what a
@@ -354,6 +367,7 @@ def _hf_entry(folder: Path, root: Path) -> dict:
         "path": str(folder),
         "mmproj_path": None,
         "draft_path": str(draft) if draft else None,
+        "draft_kind": draft_kind(draft) if draft else None,
         "source": _short(str(root)),
         "root": str(root),
         "files": _all_files(folder),

@@ -623,7 +623,7 @@ show what each can do:</p>
 </tr>
 <tr>
 <td data-label="Icon / badge"><span class="cell">⚡</span></td>
-<td data-label="Meaning"><span class="cell">an MTP/NextN head for speculative decoding</span></td>
+<td data-label="Meaning"><span class="cell">a draft head for speculative decoding: MTP/NextN, or a DFlash, EAGLE-3 or DSpark draft model</span></td>
 </tr>
 <tr>
 <td data-label="Icon / badge"><span class="cell">💭</span></td>
@@ -662,7 +662,7 @@ show what each can do:</p>
 </tr>
 <tr>
 <td data-label="Control"><span class="cell"><strong>spec</strong></span></td>
-<td data-label="Meaning"><span class="cell"><code>auto</code> uses the model's MTP head when it has one; <code>ngram</code> drafts from the context and needs no draft model; <code>off</code> disables speculation (useful for A/B timing)</span></td>
+<td data-label="Meaning"><span class="cell"><code>auto</code> uses the model's draft head when it has one (MTP, or a DFlash/EAGLE-3/DSpark draft as <code>--spec-type draft-dflash</code> etc.); <code>ngram</code> drafts from the context and needs no draft model; <code>off</code> disables speculation (useful for A/B timing)</span></td>
 </tr>
 <tr>
 <td data-label="Control"><span class="cell"><strong>thinking</strong></span></td>
@@ -739,6 +739,10 @@ they finish.</li>
 <td data-label="Do you need it?"><span class="cell">Optional, for faster decoding with speculation on a backend that supports it</span></td>
 </tr>
 <tr>
+<td data-label="File"><span class="cell">a <strong>DFlash / EAGLE-3 / DSpark draft</strong> (<code>dflash-…gguf</code>, <code>eagle3-…</code>, <code>dspark-…</code>)</span></td>
+<td data-label="Do you need it?"><span class="cell">Optional, the same idea as an MTP head: a small model trained to draft for this one. Needs a build with the matching <code>draft-…</code> type (mainline does)</span></td>
+</tr>
+<tr>
 <td data-label="File"><span class="cell"><code>BF16/…</code>, <code>F16</code></span></td>
 <td data-label="Do you need it?"><span class="cell">Usually not. These are the full-precision originals</span></td>
 </tr>
@@ -776,7 +780,10 @@ the file.</p>
 whether it carries an MTP/NextN head and whether its chat template does
 reasoning, because filenames lie about both. A file is treated as a draft
 head if its name marks it as one (<code>mtp</code>, <code>nextn</code>, <code>assistant</code>, <code>draft</code> as
-a separate word) or its header says it's an assistant model.</p>
+a separate word, <code>dflash</code>, <code>eagle3</code>, <code>dspark</code>) or its header says it's an
+assistant model. A head whose header architecture is <code>dflash</code>, <code>eagle3</code> or
+<code>dspark</code> is launched as that kind (<code>-md &lt;file&gt; --spec-type draft-dflash --spec-draft-n-max 16</code>; llama.cpp clamps the length to the draft's trained
+block size); any other head is an MTP head.</p>
 <p>For a safetensors folder, the quantisation (<code>exl3 3.21bpw</code>, <code>gptq 4bit</code>,
 <code>awq</code>, <code>fp8</code> …), architecture, vision support, MTP layers and reasoning
 template come from <code>config.json</code>, <code>quantization_config.json</code> and the chat

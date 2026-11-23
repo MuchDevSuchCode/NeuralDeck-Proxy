@@ -486,6 +486,23 @@ def build_argv(model: dict, *, binary: str, port: int, ctx: int, slots: int,
         else:
             notes.append("spec: ngram requested but this build has no ngram "
                          "draft type — plain decoding")
+    elif spec == "auto" and model.get("draft_path") \
+            and (model.get("draft_kind") or "mtp") != "mtp":
+        # A separate block draft (DFlash, EAGLE-3, DSpark) trained for this
+        # model: its own --spec-type. Each draft step yields a whole block,
+        # so allow a long one; llama.cpp clamps it to the trained size.
+        kind = model["draft_kind"]
+        name = os.path.basename(model["draft_path"])
+        if c["model_draft"] and f"draft-{kind}" in c["spec_types"]:
+            argv += ["-md", model["draft_path"], "--spec-type", f"draft-{kind}"]
+            if c["spec_draft_n_max"]:
+                argv += ["--spec-draft-n-max", "16"]
+            if c["draft_gpu_layers"]:
+                argv += ["-ngld", "999"]
+            notes.append(f"spec: {kind} draft ({name})")
+        else:
+            notes.append(f"spec: model has a {kind} draft but this build has no "
+                         f"draft-{kind} type — plain decoding (try backend mainline)")
     elif spec == "auto" and model.get("draft_path"):
         if model["draft_path"] == model["path"] and "draft-mtp" in c["spec_types"]:
             # Combined build: the head is inside the weights already, and

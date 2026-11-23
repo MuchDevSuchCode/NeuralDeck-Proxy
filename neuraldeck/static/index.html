@@ -2411,7 +2411,9 @@ function renderModels(){
     const icons=[
       m.vision?'<span title="vision — image input (mmproj)">👁<span class="vh"> vision</span></span>':null,
       m.vision?'<span title="video — frames extracted by the proxy">🎬<span class="vh"> video</span></span>':null,
-      m.mtp?'<span title="MTP/NextN speculative decoding">⚡<span class="vh"> MTP</span></span>':null,
+      m.mtp?(m.draft_kind&&m.draft_kind!=="mtp"
+        ?`<span title="${escH(m.draft_kind)} draft model — speculative decoding">⚡<span class="vh"> ${escH(m.draft_kind)}</span></span>`
+        :'<span title="MTP/NextN speculative decoding">⚡<span class="vh"> MTP</span></span>'):null,
       m.thinking?'<span title="thinking/reasoning — chat template has think markup; set the level at launch">💭<span class="vh"> thinking</span></span>':null,
       m.embed?'<span title="embedding model (--embeddings)">🧬<span class="vh"> embedding</span></span>':null,
     ].filter(Boolean).join(" ");
@@ -2747,7 +2749,9 @@ async function hfShowFiles(repo){
     const role=hfRole(f), shard=f.name.match(HF_SHARD);
     const tags=[];
     if(role==="mmproj") tags.push('<span class="hf-role">vision projector — for image input</span>');
-    if(role==="head") tags.push('<span class="hf-role">MTP draft head — faster decoding, atomic backend</span>');
+    if(role==="head") tags.push(HF_BLOCK.test(hfBase(f.name))
+      ?`<span class="hf-role">${escH(hfHeadName(f.name))} — faster decoding, mainline backend</span>`
+      :'<span class="hf-role">MTP draft head — faster decoding, atomic backend</span>');
     if(shard) tags.push(`<span class="hf-role">part ${+shard[1]} of ${+shard[2]}</span>`);
     if(i===rec.mmproj||i===rec.head) tags.push('<span class="hf-rec">★ recommended</span>');
     const row=document.createElement("label");
@@ -2786,7 +2790,10 @@ function hfShowSnapshot(d){
 }
 /* what each file in a repo is for — mirrors models.py's HELPER_RE / DRAFT_RE,
    so what's recommended here is what discovery will pair after download */
-const HF_MMPROJ=/mmproj/i, HF_HEAD=/(assistant|(?:^|[-_.])mtp(?:[-_.]|$)|nextn|draft)/i;
+const HF_MMPROJ=/mmproj/i, HF_HEAD=/(assistant|(?:^|[-_.])mtp(?:[-_.]|$)|nextn|draft|dflash|eagle3|dspark)/i;
+// separate draft models of their own kind (models.py BLOCK_DRAFTS); any other head is MTP
+const HF_BLOCK=/(^|[-_.])(dflash|eagle3|dspark)([-_.]|$)/i;
+const hfHeadName=b=>{ const m=hfBase(b).match(HF_BLOCK); return m?m[2].toLowerCase()+" draft":"MTP head"; };
 const HF_SHARD=/-(\d{5})-of-(\d{5})\.gguf$/i;
 let hfAuto={done:false, touched:new Set(), rec:{}, added:[]};
 const hfBase=n=>n.split("/").pop();
@@ -2847,10 +2854,10 @@ function hfSel(){
   $("hf-dl").disabled=!sel.length;
   // say what was ticked on the user's behalf, while it's still ticked
   const auto=hfAuto.added.filter(j=>hfBox(j)?.checked&&!hfAuto.touched.has(j))
-    .map(j=>hfRole(hfFilesData[j])==="mmproj"?"the vision projector":"the MTP head");
+    .map(j=>hfRole(hfFilesData[j])==="mmproj"?"the vision projector":"the "+hfHeadName(hfFilesData[j].name));
   $("hf-selinfo").textContent=sel.length
     ?`${sel.length} file(s) · ${gib(tot)}`+(auto.length?` — added ${auto.join(" and ")}; untick to skip`:"")
-    :"pick one quant · the recommended mmproj (image input) and MTP head (faster decoding) come with it";
+    :"pick one quant · the recommended mmproj (image input) and draft head (faster decoding) come with it";
 }
 async function hfDownload(){
   if(hfFilesFmt==="hf"){

@@ -440,7 +440,7 @@ show what each can do:
 | --- | --- |
 | 👁 | vision (an mmproj projector is paired) |
 | 🎬 | video, as frames through the proxy |
-| ⚡ | an MTP/NextN head for speculative decoding |
+| ⚡ | a draft head for speculative decoding: MTP/NextN, or a DFlash, EAGLE-3 or DSpark draft model |
 | 💭 | a chat template that supports thinking |
 | 🧬 | an embedding model |
 | **safetensors** | a Hugging Face format model that needs a vLLM backend |
@@ -452,7 +452,7 @@ The launch controls above the list apply to the next launch:
 | **backend** | which server build to use (vLLM backends are labeled) |
 | **slots** | parallel requests. llama.cpp splits the context across them; vLLM uses it as `--max-num-seqs` |
 | **ctx** | context size in tokens. The note beside it shows the per-request budget |
-| **spec** | `auto` uses the model's MTP head when it has one; `ngram` drafts from the context and needs no draft model; `off` disables speculation (useful for A/B timing) |
+| **spec** | `auto` uses the model's draft head when it has one (MTP, or a DFlash/EAGLE-3/DSpark draft as `--spec-type draft-dflash` etc.); `ngram` drafts from the context and needs no draft model; `off` disables speculation (useful for A/B timing) |
 | **thinking** | reasoning budget for models that support it: `off`, `low` (1024 tokens), `medium` (4096), `high` (unlimited). On llama.cpp builds with `--reasoning`, `off` is `--reasoning off` alone |
 | **replace running instances** | stop what's running first, instead of launching alongside it |
 | **search** | narrows the list: every word must match the name, folder or a feature (`vision`, `mtp`, `thinking`, `gguf`, `safetensors`, `running`). `/` focuses it, `Enter` launches when exactly one model matches, `Esc` clears it |
@@ -508,6 +508,7 @@ Press **⬇ Get models** in the Models panel.
 | **one quant** (e.g. `…-Q4_K_M.gguf`) | **Yes.** This is the model. See [Choosing a quantisation](#choosing-a-quantisation) |
 | an **mmproj** (`mmproj-F16.gguf`) | Only for image input. It's the vision projector |
 | an **MTP head** (`mtp-…gguf`, `…-assistant…`) | Optional, for faster decoding with speculation on a backend that supports it |
+| a **DFlash / EAGLE-3 / DSpark draft** (`dflash-…gguf`, `eagle3-…`, `dspark-…`) | Optional, the same idea as an MTP head: a small model trained to draft for this one. Needs a build with the matching `draft-…` type (mainline does) |
 | `BF16/…`, `F16` | Usually not. These are the full-precision originals |
 
 The file list labels each helper file's role and marks the recommended
@@ -549,7 +550,11 @@ NeuralDeck reads each GGUF's **header**, not its filename, to decide
 whether it carries an MTP/NextN head and whether its chat template does
 reasoning, because filenames lie about both. A file is treated as a draft
 head if its name marks it as one (`mtp`, `nextn`, `assistant`, `draft` as
-a separate word) or its header says it's an assistant model.
+a separate word, `dflash`, `eagle3`, `dspark`) or its header says it's an
+assistant model. A head whose header architecture is `dflash`, `eagle3` or
+`dspark` is launched as that kind (`-md <file> --spec-type draft-dflash
+--spec-draft-n-max 16`; llama.cpp clamps the length to the draft's trained
+block size); any other head is an MTP head.
 
 For a safetensors folder, the quantisation (`exl3 3.21bpw`, `gptq 4bit`,
 `awq`, `fp8` …), architecture, vision support, MTP layers and reasoning
