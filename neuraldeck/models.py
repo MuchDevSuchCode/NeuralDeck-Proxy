@@ -153,6 +153,7 @@ def _entry(main: Path, mmproj, draft, root: Path) -> dict:
         "mtp": draft is not None,
         "embed": "embed" in name.lower(),
         "thinking": info["thinking"],
+        "reasoning_strength": info.get("strength", False),
         "arch": info["arch"],
     }
 

@@ -35,7 +35,7 @@ def _read_str(f) -> bytes:
 
 def _scan(path: str) -> dict:
     """Walk the KV block once, answering both questions in a single pass."""
-    out = {"mtp": False, "thinking": False, "arch": None}
+    out = {"mtp": False, "thinking": False, "arch": None, "strength": False}
     with open(path, "rb") as f:
         if f.read(4) != b"GGUF":
             raise ValueError("not a GGUF file")
@@ -47,7 +47,11 @@ def _scan(path: str) -> dict:
             if vtype == 8:
                 val = _read_str(f)
                 if key == b"tokenizer.chat_template":
-                    out["thinking"] = b"think" in val.lower()
+                    low = val.lower()
+                    # some templates (Muse Glimmer's) have no on/off switch,
+                    # only a reasoning_strength variable the model always obeys
+                    out["strength"] = b"reasoning_strength" in low
+                    out["thinking"] = b"think" in low or out["strength"]
                 elif key == b"general.architecture":
                     out["arch"] = val.decode(errors="replace")
             elif vtype in _SIZES:
@@ -74,14 +78,14 @@ def info(path: str) -> dict:
     try:
         mtime = os.path.getmtime(path)
     except OSError:
-        return {"mtp": False, "thinking": False, "arch": None}
+        return {"mtp": False, "thinking": False, "arch": None, "strength": False}
     hit = _cache.get(path)
     if hit and hit[0] == mtime:
         return hit[1]
     try:
         out = _scan(path)
     except Exception:
-        out = {"mtp": False, "thinking": False, "arch": None}
+        out = {"mtp": False, "thinking": False, "arch": None, "strength": False}
     _cache[path] = (mtime, out)
     return out
 

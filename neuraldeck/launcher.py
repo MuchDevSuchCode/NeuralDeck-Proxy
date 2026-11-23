@@ -36,6 +36,9 @@ import psutil
 from . import config, models, procs
 
 THINK_BUDGET = {"off": 0, "low": 1024, "medium": 4096, "high": -1}
+# For templates that take a reasoning_strength instead of an on/off switch:
+# the model always reasons, and "none" is its shortest (a line or two).
+THINK_STRENGTH = {"off": "none", "low": "low", "medium": "medium", "high": "high"}
 
 _caps_cache: dict = {}
 
@@ -468,6 +471,17 @@ def build_argv(model: dict, *, binary: str, port: int, ctx: int, slots: int,
     elif thinking != "off":
         notes.append(f"thinking {thinking} requested but this build has no "
                      "--reasoning-budget — ignored")
+    if model.get("reasoning_strength") and c["chat_template_kwargs"]:
+        rs = THINK_STRENGTH.get(thinking, "high")
+        kw = {"reasoning_strength": rs}
+        if "--chat-template-kwargs" in argv:          # merge, don't pass twice
+            i = argv.index("--chat-template-kwargs") + 1
+            kw = {**json.loads(argv[i]), **kw}
+            argv[i] = json.dumps(kw)
+        else:
+            argv += ["--chat-template-kwargs", json.dumps(kw)]
+        notes.append(f"reasoning strength {rs} (this model always reasons; "
+                     "the template sets how much)")
 
     # ── vision ────────────────────────────────────────────────────────────
     if model.get("mmproj_path") and c["mmproj"]:
