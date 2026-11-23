@@ -639,18 +639,37 @@ show what each can do:</p>
 </tr>
 </tbody>
 </table></div>
-<p>The launch controls above the list apply to the next launch. <strong>Each model
-remembers its own:</strong> once a launch is up, its backend (the one it actually
-ran on), slots, context, spec and thinking are saved for that model
-(<code>model_prefs.json</code> in the data directory) and shown under its name. Click
-a model to pick it and its saved settings fill the controls; a model with
-none gets the deck's defaults. Launching a model you haven't picked picks
-it first, so the confirmation shows its settings; change any control after
-picking it to override them, and the new ones are saved once that launch
-is up. <strong>forget</strong> drops a model's saved settings, and deleting the model
-drops them too. A launch through the API or the agent's <code>launch_model</code>
-tool that leaves a setting out takes the model's saved one.</p>
-<p>The launch controls:</p>
+<p><strong>Launch</strong> (or <strong>Relaunch</strong>) opens a dialog with the launch settings,
+already filled in for the model: the ones it last launched with, or, with
+none saved, the <strong>recommended</strong> ones for best performance, each with its
+reason listed under the controls. Each model row shows which it will get:
+⚙ saved, ✦ recommended. The recommendations:</p>
+<ul>
+<li><strong>backend</strong>: one that can load the model at all (its architecture is in
+the build's <code>libllama</code>, and a fork-only tensor type such as Bonsai's
+<code>PTQ1_0</code>/<code>PQ2_0</code> is in its <code>libggml</code>); builds that can't are shown but
+can't be picked. Muse Glimmer, Nemotron-H and Ornith get the newest
+build (highest <code>--version</code> build number): it runs Muse's DFlash draft,
+older builds fail on Nemotron 3.5, and it reads Ornith's prompts ~65%
+faster (measured). Everything else gets the default backend.</li>
+<li><strong>context</strong>: the deck default, or 131,072 for a coding model (<code>code</code>,
+<code>coder</code>, Devstral, Codestral, Ornith…), never above what the model was
+trained for.</li>
+<li><strong>spec</strong>: <code>auto</code> when the model has a draft head; <code>ngram</code> for a coding
+model without one.</li>
+<li><strong>sampling</strong>: the publisher's settings from the GGUF header
+(<code>general.sampling.*</code>: temp, top-k, top-p, min-p, repeat penalty), or a
+known family's (gpt-oss, Mistral Nemo, Qwen3-VL Instruct). They replace
+the deck-wide sampling settings key by key, and the launch log says so.</li>
+</ul>
+<p>Once a launch is up, its settings are saved for that model
+(<code>model_prefs.json</code> in the data directory) and are what the dialog opens
+with next time; <strong>Use recommended</strong> in the dialog goes back to the
+recommendations, and <strong>forget</strong> on the row drops the saved ones (deleting
+the model does too). A launch through the API or the agent's
+<code>launch_model</code> tool that leaves a setting out takes the saved one, then
+the recommended one.</p>
+<p>The launch settings:</p>
 <div class="table-wrap"><table>
 <thead>
 <tr>

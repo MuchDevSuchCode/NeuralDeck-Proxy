@@ -946,7 +946,9 @@ async def list_models():
     except Exception:
         pass
     prefs = await asyncio.to_thread(modelprefs.all_prefs)
-    return JSONResponse({"models": [{**_public(m), "prefs": prefs.get(m["name"])} for m in found],
+    recs = await asyncio.to_thread(lambda: {m["name"]: modelprefs.recommend(m) for m in found})
+    return JSONResponse({"models": [{**_public(m), "prefs": prefs.get(m["name"]),
+                                     "recommended": recs.get(m["name"])} for m in found],
                          "last": last})
 
 

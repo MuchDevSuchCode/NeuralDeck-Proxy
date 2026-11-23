@@ -160,6 +160,8 @@ def _entry(main: Path, mmproj, draft, root: Path) -> dict:
         "embed": "embed" in name.lower(),
         "thinking": info["thinking"],
         "reasoning_strength": info.get("strength", False),
+        "sampling": dict(info.get("sampling") or {}),
+        "ctx_train": info.get("ctx_train"),
         "arch": info["arch"],
     }
 

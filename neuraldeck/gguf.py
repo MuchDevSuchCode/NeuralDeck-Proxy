@@ -35,7 +35,7 @@ def _read_str(f) -> bytes:
 
 def _scan(path: str) -> dict:
     """Walk the KV block once, answering both questions in a single pass."""
-    out = {"mtp": False, "thinking": False, "arch": None, "strength": False}
+    out = {"mtp": False, "thinking": False, "arch": None, "strength": False, "sampling": {}, "ctx_train": None}
     with open(path, "rb") as f:
         if f.read(4) != b"GGUF":
             raise ValueError("not a GGUF file")
@@ -56,6 +56,16 @@ def _scan(path: str) -> dict:
                     out["arch"] = val.decode(errors="replace")
             elif vtype in _SIZES:
                 val = f.read(_SIZES[vtype])
+                if key.endswith(b".context_length") and vtype in (4, 5, 10, 11):
+                    out["ctx_train"] = int.from_bytes(val, "little", signed=vtype in _SIGNED)
+                if key.startswith(b"general.sampling."):
+                    # the publisher's recommended sampling (from its
+                    # generation_config.json): temp, top_k, top_p, min_p, …
+                    fmt = {6: "<f", 12: "<d"}.get(vtype)
+                    num = (struct.unpack(fmt, val)[0] if fmt else
+                           int.from_bytes(val, "little", signed=vtype in _SIGNED))
+                    out["sampling"][key[17:].decode(errors="replace")] = \
+                        round(num, 4) if isinstance(num, float) else num
                 if key.endswith(b"nextn_predict_layers") \
                         or key.endswith(b"mtp_predict_layers"):
                     out["mtp"] = int.from_bytes(val, "little", signed=vtype in _SIGNED) > 0
@@ -78,14 +88,14 @@ def info(path: str) -> dict:
     try:
         mtime = os.path.getmtime(path)
     except OSError:
-        return {"mtp": False, "thinking": False, "arch": None, "strength": False}
+        return {"mtp": False, "thinking": False, "arch": None, "strength": False, "sampling": {}, "ctx_train": None}
     hit = _cache.get(path)
     if hit and hit[0] == mtime:
         return hit[1]
     try:
         out = _scan(path)
     except Exception:
-        out = {"mtp": False, "thinking": False, "arch": None, "strength": False}
+        out = {"mtp": False, "thinking": False, "arch": None, "strength": False, "sampling": {}, "ctx_train": None}
     _cache[path] = (mtime, out)
     return out
 

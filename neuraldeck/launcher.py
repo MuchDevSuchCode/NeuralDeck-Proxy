@@ -81,6 +81,7 @@ def caps(binary: str) -> dict:
         "flash_attn": has("--flash-attn"),
         "temp": has("--temp"),
         "top_p": has("--top-p"),
+        "top_k": has("--top-k"),
         "min_p": has("--min-p"),
         "repeat_penalty": has("--repeat-penalty"),
         # Newer builds take a value: -fa on|off|auto. Older ones are a bare
@@ -93,7 +94,21 @@ def caps(binary: str) -> dict:
     return out
 
 
-_arch_cache: dict = {}
+_lib_cache: dict = {}      # (resolved path, mtime) -> bytes, one entry per file
+
+
+def _lib_bytes(path: Path):
+    try:
+        path = path.resolve()
+        key = (str(path), path.stat().st_mtime)
+        data = _lib_cache.get(key)
+        if data is None:
+            for k in [k for k in _lib_cache if k[0] == key[0]]:
+                del _lib_cache[k]            # an older build of the same file
+            data = _lib_cache[key] = path.read_bytes()
+        return data
+    except OSError:
+        return None
 
 
 def arch_supported(binary: str, arch: str):
@@ -106,21 +121,51 @@ def arch_supported(binary: str, arch: str):
     folder = Path(binary).parent
     lib = next((c for c in (folder / "libllama.so", folder / "libllama.dylib",
                             folder / "llama.dll", Path(binary)) if c.is_file()), None)
-    if lib is None:
-        return None
-    try:
-        lib = lib.resolve()
-        key = (str(lib), lib.stat().st_mtime)
-        data = _arch_cache.get(key)
-        if data is None:
-            data = lib.read_bytes()
-            _arch_cache.clear()          # one build's bytes at a time
-            _arch_cache[key] = data
-    except OSError:
-        return None
-    if b"\0llama\0" not in data:       # no architecture table here at all
+    data = _lib_bytes(lib) if lib is not None else None
+    if not data or b"\0llama\0" not in data:   # no architecture table here at all
         return None
     return (b"\0" + arch.encode() + b"\0") in data
+
+
+def quant_supported(binary: str, qtype: str):
+    """Whether a build's ggml knows a tensor type by name (e.g. pq2_0, a
+    fork's ternary type): True, False, or None when it can't be told."""
+    if not binary:
+        return None
+    folder = Path(binary).parent
+    libs = sorted(folder.glob("libggml*.so")) + sorted(folder.glob("ggml*.dll")) \
+        + sorted(folder.glob("libggml*.dylib"))
+    datas = [d for d in (_lib_bytes(p) for p in libs) if d]
+    if not datas or not any(b"\0q4_0\0" in d for d in datas):
+        return None
+    want = b"\0" + qtype.lower().encode() + b"\0"
+    return any(want in d for d in datas)
+
+
+_build_cache: dict = {}
+
+
+def build_number(binary: str):
+    """The llama.cpp build number a server reports (`--version`), or None."""
+    try:
+        key = (binary, os.path.getmtime(binary))
+    except OSError:
+        return None
+    if key not in _build_cache:
+        n = None
+        try:
+            p = subprocess.run([binary, "--version"], capture_output=True, text=True,
+                               timeout=20, creationflags=(subprocess.CREATE_NO_WINDOW
+                                                          if config.IS_WINDOWS else 0))
+            text = (p.stdout or "") + (p.stderr or "")
+            # "version: 0.7.0-dev (build 11718, …)" on newer builds,
+            # "version: 10358 (6230e2e76)" on older ones
+            m = re.search(r"build (\d+)", text) or re.search(r"version: (\d+)", text)
+            n = int(m.group(1)) if m else None
+        except Exception:
+            pass
+        _build_cache[key] = n
+    return _build_cache[key]
 
 
 def _spec_types(text: str) -> set:
@@ -465,13 +510,22 @@ def build_argv(model: dict, *, binary: str, port: int, ctx: int, slots: int,
         argv.append("--metrics")
     if c["cache_type_k"] and config.KV_CACHE_TYPE:
         argv += ["-ctk", config.KV_CACHE_TYPE, "-ctv", config.KV_CACHE_TYPE]
-    for flag, value, supported in (("--temp", config.TEMP, c["temp"]),
-                                   ("--top-p", config.TOP_P, c["top_p"]),
-                                   ("--min-p", config.MIN_P, c["min_p"]),
-                                   ("--repeat-penalty", config.REPEAT_PENALTY,
-                                    c["repeat_penalty"])):
+    # The model's recommended sampling (its publisher's, from the GGUF, or
+    # a known family's) wins over the deck-wide settings, key by key.
+    rec = modelprefs.recommended_sampling(model)
+    for key, flag, value, supported in (
+            ("temp", "--temp", config.TEMP, c["temp"]),
+            ("top_k", "--top-k", None, c.get("top_k")),
+            ("top_p", "--top-p", config.TOP_P, c["top_p"]),
+            ("min_p", "--min-p", config.MIN_P, c["min_p"]),
+            ("penalty_repeat", "--repeat-penalty", config.REPEAT_PENALTY,
+             c["repeat_penalty"])):
+        value = rec.get(key, value)
         if supported and value is not None:
             argv += [flag, str(value)]
+    if rec:
+        notes.append("sampling: the model's recommended "
+                     + ", ".join(f"{k} {v}" for k, v in rec.items()))
 
     # ── thinking ──────────────────────────────────────────────────────────
     budget = THINK_BUDGET.get(thinking, 0)

@@ -445,19 +445,38 @@ show what each can do:
 | 🧬 | an embedding model |
 | **safetensors** | a Hugging Face format model that needs a vLLM backend |
 
-The launch controls above the list apply to the next launch. **Each model
-remembers its own:** once a launch is up, its backend (the one it actually
-ran on), slots, context, spec and thinking are saved for that model
-(`model_prefs.json` in the data directory) and shown under its name. Click
-a model to pick it and its saved settings fill the controls; a model with
-none gets the deck's defaults. Launching a model you haven't picked picks
-it first, so the confirmation shows its settings; change any control after
-picking it to override them, and the new ones are saved once that launch
-is up. **forget** drops a model's saved settings, and deleting the model
-drops them too. A launch through the API or the agent's `launch_model`
-tool that leaves a setting out takes the model's saved one.
+**Launch** (or **Relaunch**) opens a dialog with the launch settings,
+already filled in for the model: the ones it last launched with, or, with
+none saved, the **recommended** ones for best performance, each with its
+reason listed under the controls. Each model row shows which it will get:
+⚙ saved, ✦ recommended. The recommendations:
 
-The launch controls:
+* **backend**: one that can load the model at all (its architecture is in
+  the build's `libllama`, and a fork-only tensor type such as Bonsai's
+  `PTQ1_0`/`PQ2_0` is in its `libggml`); builds that can't are shown but
+  can't be picked. Muse Glimmer, Nemotron-H and Ornith get the newest
+  build (highest `--version` build number): it runs Muse's DFlash draft,
+  older builds fail on Nemotron 3.5, and it reads Ornith's prompts ~65%
+  faster (measured). Everything else gets the default backend.
+* **context**: the deck default, or 131,072 for a coding model (`code`,
+  `coder`, Devstral, Codestral, Ornith…), never above what the model was
+  trained for.
+* **spec**: `auto` when the model has a draft head; `ngram` for a coding
+  model without one.
+* **sampling**: the publisher's settings from the GGUF header
+  (`general.sampling.*`: temp, top-k, top-p, min-p, repeat penalty), or a
+  known family's (gpt-oss, Mistral Nemo, Qwen3-VL Instruct). They replace
+  the deck-wide sampling settings key by key, and the launch log says so.
+
+Once a launch is up, its settings are saved for that model
+(`model_prefs.json` in the data directory) and are what the dialog opens
+with next time; **Use recommended** in the dialog goes back to the
+recommendations, and **forget** on the row drops the saved ones (deleting
+the model does too). A launch through the API or the agent's
+`launch_model` tool that leaves a setting out takes the saved one, then
+the recommended one.
+
+The launch settings:
 
 | Control | Meaning |
 | --- | --- |
