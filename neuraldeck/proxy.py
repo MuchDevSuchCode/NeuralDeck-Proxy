@@ -1126,12 +1126,13 @@ async def chat_completions(request: Request):
 
 
 async def _relay_to(base: str, request: Request, path: str, backend_name: str,
-                    content: Optional[bytes] = None) -> StreamingResponse:
+                    content: Optional[bytes] = None,
+                    timeout: httpx.Timeout = _LLAMA_T) -> StreamingResponse:
     client = _http()
     upstream = client.build_request(
         request.method, f"{base}{path}", params=request.query_params,
         content=content if content is not None else await request.body(),
-        headers=_client_headers(request), timeout=_LLAMA_T)
+        headers=_client_headers(request), timeout=timeout)
     try:
         resp = await client.send(upstream, stream=True)
     except httpx.HTTPError as e:
@@ -1286,6 +1287,16 @@ async def tts_speech(request: Request):
         pass
     return await _relay_to(TTS_ENDPOINT, request, "/v1/audio/speech", "TTS",
                            content=content)
+
+
+# OpenAI's speech-to-text API, relayed to whisper-server untouched: the
+# multipart upload (file, model, language, prompt, response_format,
+# temperature) is whisper.cpp's own format. Without this route the request
+# would fall through to llama-server, which answers 501.
+@app.post("/v1/audio/transcriptions")
+async def stt_transcriptions(request: Request):
+    return await _relay_to(WHISPER_ENDPOINT, request, "", "Whisper",
+                           timeout=_WHISPER_T)
 
 
 @app.post("/v1/images/generations")

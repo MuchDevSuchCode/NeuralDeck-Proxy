@@ -992,6 +992,7 @@ request must carry one, as `Authorization: Bearer <token>` or `x-api-key`.
 | `POST /v1/completions`, `/v1/embeddings`, `/v1/responses`, `/v1/rerank` … | routed by `model` when the body names one |
 | `POST /v1/multimodal` | one multipart form with `text`, `images`, `videos`, `audio`, `system`, `model` and `stream` fields |
 | `POST /v1/audio/speech`, `GET /v1/audio/voices` | relayed to the TTS backend |
+| `POST /v1/audio/transcriptions` | OpenAI's speech-to-text API (multipart `file`, plus `language`, `prompt`, `response_format`), relayed to whisper-server |
 | `POST /v1/images/generations`, `POST /v1/images/edits` | OpenAI's image API, relayed to sd-server (see [Image generation](#image-generation)) |
 | `GET /v1/models` | every model being served, across all instances |
 | `GET /props`, `GET /health` | the default instance's properties; the proxy's health |
