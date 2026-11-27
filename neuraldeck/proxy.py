@@ -262,12 +262,30 @@ async def discover_instances(ttl: float = 10.0) -> list:
             return _instances_cache["list"]
         found = await asyncio.gather(*[probe(p) for p in _probe_ports()])
         instances = [i for f in found if f for i in f]
+        embed = await asyncio.to_thread(_embedding_ports)
+        for i in instances:
+            i["embeddings"] = i.get("port") in embed
         _instances_cache.update(ts=time.monotonic(), list=instances)
         return instances
 
 
-async def pick_backend(model: Optional[str]) -> dict:
+def _embedding_ports() -> set:
+    """Ports of the local llama-servers started with --embeddings. /props
+    doesn't say, and such a server still answers a chat request, with
+    gibberish: an embedding model was never trained to write."""
+    from . import procs
+    try:
+        return {i["port"] for i in procs.llama_instances()
+                if i.get("embeddings") and i.get("port")}
+    except Exception:
+        return set()
+
+
+async def pick_backend(model: Optional[str], generate: bool = False) -> dict:
     """Choose the instance for a request.
+
+    With generate (chat, completions, messages) an embedding server is
+    refused when named and skipped when choosing a default.
 
     A model that was explicitly asked for but is not serving raises instead
     of quietly falling back: answering from a different model than the one
@@ -282,6 +300,15 @@ async def pick_backend(model: Optional[str]) -> dict:
     if (model and not candidates) or not instances:
         instances = await discover_instances(ttl=0)
         candidates = _route_match(model, instances) if model else []
+    if generate:
+        embed = [i for i in candidates if i.get("embeddings")]
+        if embed and len(embed) == len(candidates):
+            raise HTTPException(
+                400, f"'{_inst_label(embed[0])}' is an embedding model: it "
+                     "serves /v1/embeddings only and can't chat or complete "
+                     "text. Pick a chat model (see /v1/models).")
+        candidates = [i for i in candidates if not i.get("embeddings")]
+        instances = [i for i in instances if not i.get("embeddings")] or instances
     if len(candidates) == 1:
         return candidates[0]
     default = next((i for i in instances if i["base"] == LLAMA_BASE), None)
@@ -735,7 +762,7 @@ async def multimodal(
 
     # Route first, so a bad model name fails in milliseconds rather than
     # after transcription and frame extraction.
-    target = await pick_backend(model)
+    target = await pick_backend(model, generate=True)
     endpoint = f"{target['base']}/v1/chat/completions"
 
     tmpdir = await asyncio.to_thread(tempfile.mkdtemp, prefix="multimodal_")
@@ -1101,7 +1128,8 @@ async def chat_completions(request: Request):
     if not isinstance(body, dict):
         raise HTTPException(400, "request body must be a JSON object")
     requested = body.get("model")
-    target = await pick_backend(requested if isinstance(requested, str) else None)
+    target = await pick_backend(requested if isinstance(requested, str) else None,
+                                generate=True)
     endpoint = f"{target['base']}/v1/chat/completions"
     # Routing shows up in the proxy log (and so in the dashboard's proxy tab),
     # which makes an unroutable model name diagnosable at a glance.
@@ -1247,7 +1275,7 @@ async def _route_anthropic_inner(request: Request, path: str) -> StreamingRespon
                      + (f" FOLDED {folded} system turn(s)" if folded else ""))
     except (ValueError, UnicodeDecodeError):
         pass
-    target = await pick_backend(model)
+    target = await pick_backend(model, generate=path == "/v1/messages")
     print(f"[route] anthropic {path} requested={model!r} -> :{target.get('port')} "
           f"({target.get('alias') or 'static default'}){shape}", flush=True)
     # vLLM (0.30 and later) serves the Anthropic Messages API itself
@@ -1371,7 +1399,7 @@ async def passthrough(request: Request, path: str):
         # the deck's chat names a model on /tools calls only to route them
         if model and path.strip("/") == "tools":
             content = _drop_model(content)
-    target = await pick_backend(model)
+    target = await pick_backend(model, generate=path.strip("/") in _GENERATE)
     if model:
         print(f"[route] /{path} requested={model!r} -> :{target.get('port')} "
               f"({target.get('alias') or 'static default'})", flush=True)
@@ -1385,6 +1413,11 @@ async def passthrough(request: Request, path: str):
         content = _vllm_body(path, content, target)
     return await _relay_to(target["base"], request, f"/{path}", "LLM",
                            content=content)
+
+
+# Endpoints that generate text, which an embedding server can't do.
+_GENERATE = {"v1/completions", "completions", "completion", "v1/responses",
+             "responses", "infill", "chat/completions"}
 
 
 # llama-server's own endpoints with no vLLM counterpart: answered here with

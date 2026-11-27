@@ -989,7 +989,7 @@ request must carry one, as `Authorization: Bearer <token>` or `x-api-key`.
 | `POST /v1/chat/completions` | routed by `model`. `input_audio` parts are transcribed; `video_url` parts become frames for vision models |
 | `POST /v1/messages` | the Anthropic Messages API, routed the same way (llama-server and vLLM both speak it) |
 | `POST /v1/messages/count_tokens` | Anthropic token counting |
-| `POST /v1/completions`, `/v1/embeddings`, `/v1/responses`, `/v1/rerank` … | routed by `model` when the body names one |
+| `POST /v1/completions`, `/v1/embeddings`, `/v1/responses`, `/v1/rerank` … | routed by `model` when the body names one. An embedding server (started with `--embeddings`) answers only `/v1/embeddings`: chat, completions and messages naming it get a 400, and requests without a model never fall back to it |
 | `POST /v1/multimodal` | one multipart form with `text`, `images`, `videos`, `audio`, `system`, `model` and `stream` fields |
 | `POST /v1/audio/speech`, `GET /v1/audio/voices` | relayed to the TTS backend |
 | `POST /v1/audio/transcriptions` | OpenAI's speech-to-text API (multipart `file`, plus `language`, `prompt`, `response_format`), relayed to whisper-server |
