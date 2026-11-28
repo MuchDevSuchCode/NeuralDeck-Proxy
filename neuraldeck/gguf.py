@@ -48,9 +48,16 @@ def _scan(path: str) -> dict:
                 val = _read_str(f)
                 if key == b"tokenizer.chat_template":
                     low = val.lower()
-                    # some templates (Muse Glimmer's) have no on/off switch,
-                    # only a reasoning_strength variable the model always obeys
-                    out["strength"] = b"reasoning_strength" in low
+                    # some templates have no on/off switch, only a variable
+                    # setting how much the model reasons: reasoning_strength
+                    # (Muse Glimmer), or a reasoning_effort that goes down
+                    # to "none" (Inkling 2). The variable's name, or False.
+                    out["strength"] = (
+                        "reasoning_strength" if b"reasoning_strength" in low
+                        else "reasoning_effort" if (
+                            b"reasoning_effort" in low and b'"none"' in low
+                            and b"enable_thinking" not in low)
+                        else False)
                     out["thinking"] = b"think" in low or out["strength"]
                 elif key == b"general.architecture":
                     out["arch"] = val.decode(errors="replace")

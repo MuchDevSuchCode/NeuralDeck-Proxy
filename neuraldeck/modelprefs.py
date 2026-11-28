@@ -84,10 +84,19 @@ FAMILY_SAMPLING = (
     (lambda m: m.get("arch") == "qwen3vl" and "instruct" in m["name"].lower(),
      {"temp": 0.7, "top_p": 0.8, "top_k": 20}, "Qwen3-VL Instruct's recommended sampling"),
 )
+# Models one particular build runs measurably faster, when it is configured
+# under that label: (match, backend label, reason).
+FASTEST = (
+    (lambda m: m.get("arch") == "qwen35", "rdna",
+     "RDNA-tuned build: reads prompts ~20% faster on this architecture "
+     "(measured: Ornith 9B 427 vs 350 tok/s, Qwen3.8-27B 119 vs 101)"),
+)
 # Models a newer build runs that older ones can't, or runs measurably faster.
 NEWEST = (
     (lambda m: m.get("arch") == "muse-glimmer",
      "newest build: runs its DFlash draft, 2-3x faster (measured)"),
+    (lambda m: m.get("arch") == "inkling2_loop",
+     "newest build: looped Inkling 2 models are new in llama.cpp"),
     (lambda m: m.get("arch") == "nemotron_h_moe",
      "newest build: Nemotron-H support is recent (3.5 Super fails to load on older builds)"),
     (lambda m: "ornith" in m["name"].lower(),
@@ -98,6 +107,17 @@ FORK_QUANT = re.compile(r"(?:^|[-_.])(PTQ1_0|PQ2_0)(?=[-_.]|$)", re.IGNORECASE)
 # Coding models get a long context: whole files, diffs and tool output.
 CODER = re.compile(r"cod(?:e|er|ing)\b|coder|devstral|codestral|ornith|qwopus", re.IGNORECASE)
 CODER_CTX = 131072
+# Block drafts (DFlash, DSpark) are run 16 tokens long, their trained size;
+# these models accept short drafts so much better that a short one wins.
+DRAFT_N = (
+    (lambda m: m.get("arch") == "inkling2_loop", 4,
+     "Inkling 2's DSpark draft: 4-token drafts (measured, greedy: code 28 -> "
+     "39 tok/s, short answers 29 -> 34, prose 28 -> 26; 8 or 16 are slower)"),
+)
+
+
+def draft_n_max(model: dict) -> int:
+    return next((n for match, n, _ in DRAFT_N if match(model)), 16)
 
 
 def recommended_sampling(model: dict) -> dict:
@@ -128,8 +148,13 @@ def recommend(model: dict) -> dict:
                 usable = have
                 why.append(f"{have[0][0]}: the build that has {q.group(1)} tensors")
     backend = None
+    names = [l for l, _ in usable]
+    fast = next(((b, r) for m, b, r in FASTEST if not hf and m(model) and b in names), None)
+    if fast:
+        backend = fast[0]
+        why.append(f"{backend}: {fast[1]}")
     newest = next((r for m, r in NEWEST if not hf and m(model)), None)
-    if newest and usable:
+    if newest and usable and backend is None:
         best = max(usable, key=lambda lp: launcher.build_number(lp[1]) or -1)
         backend = best[0]
         why.append(f"{backend}: {newest}")
@@ -156,6 +181,9 @@ def recommend(model: dict) -> dict:
         kind = model.get("draft_kind") or "mtp"
         why.append(f"spec auto: its {'MTP head' if kind == 'mtp' else kind + ' draft'} "
                    "speeds up decoding")
+        dn = next((r for m, n, r in DRAFT_N if m(model)), None)
+        if dn and kind != "mtp":
+            why.append(dn)
     elif CODER.search(model["name"]) and not hf:
         spec = "ngram"
         why.append("spec ngram: no draft head, and code repeats enough for "

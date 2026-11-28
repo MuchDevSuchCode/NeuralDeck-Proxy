@@ -383,8 +383,16 @@ might keep more than one:</p>
 <td data-label="Label (example)"><span class="cell">a fork for a special quant format</span></td>
 <td data-label="Why"><span class="cell">some formats (for example ternary <code>PTQ1_0</code>/<code>PQ2_0</code> models) only load on the fork that introduced them</span></td>
 </tr>
+<tr>
+<td data-label="Label (example)"><span class="cell"><code>rdna</code></span></td>
+<td data-label="Why"><span class="cell"><a href="https://github.com/stew675/llama-cpp-rdna-boosts">llama-cpp-rdna-boosts</a> (upstream plus RDNA3/3.5/4 patches): on a Strix Halo it reads prompts ~20% faster on Qwen3.5-architecture models (Ornith, Qwen3.8) and runs their DFlash drafts ~15% faster</span></td>
+</tr>
 </tbody>
 </table></div>
+<p>A shallow clone reports a build number of 1 (the commit count), which
+throws off &quot;newest build&quot; choices; build with
+<code>-DLLAMA_BUILD_NUMBER=&lt;n&gt;</code>, the number of the upstream <code>b&lt;n&gt;</code> tag the
+tree is at.</p>
 <p>The launcher reads each binary's <code>--help</code> once and only passes flags that
 build accepts, so upstream and forks both work without configuration. The
 A/B workflow is simple: launch the same model on two backends and compare
@@ -648,17 +656,22 @@ reason listed under the controls. Each model row shows which it will get:
 <li><strong>backend</strong>: one that can load the model at all (its architecture is in
 the build's <code>libllama</code>, and a fork-only tensor type such as Bonsai's
 <code>PTQ1_0</code>/<code>PQ2_0</code> is in its <code>libggml</code>); builds that can't are shown but
-can't be picked. Muse Glimmer, Nemotron-H and Ornith get the newest
-build (highest <code>--version</code> build number): it runs Muse's DFlash draft,
-older builds fail on Nemotron 3.5, and it reads Ornith's prompts ~65%
-faster (measured). Everything else gets the default backend.</li>
+can't be picked. Qwen3.5-architecture models (Ornith, Qwen3.8) get a
+backend labeled <code>rdna</code> when there is one (it reads their prompts ~20%
+faster, measured). Muse Glimmer, Inkling 2, Nemotron-H and Ornith
+otherwise get the newest build (highest <code>--version</code> build number): it
+runs Muse's DFlash draft, only recent builds know Inkling 2's looped
+architecture, older builds fail on Nemotron 3.5, and it reads Ornith's
+prompts faster than atomic. Everything else gets the default backend.</li>
 <li><strong>context</strong>: the deck default, or 131,072 for a coding model (<code>code</code>,
 <code>coder</code>, Devstral, Codestral, Ornith…), never above what the model was
 trained for. The dialog's <strong>max</strong> button sets the context to the model's
 trained maximum for every slot (the total is split across slots, up to
 1,048,576), and a launch over that per slot is refused before it starts.</li>
 <li><strong>spec</strong>: <code>auto</code> when the model has a draft head; <code>ngram</code> for a coding
-model without one.</li>
+model without one. A block draft (DFlash, DSpark) drafts 16 tokens, its
+trained size, except Inkling 2's, which drafts 4: it accepts short
+drafts far better (code 28 → 39 tok/s; 8 or 16 are slower).</li>
 <li><strong>sampling</strong>: the publisher's settings from the GGUF header
 (<code>general.sampling.*</code>: temp, top-k, top-p, min-p, repeat penalty), or a
 known family's (gpt-oss, Mistral Nemo, Qwen3-VL Instruct). They replace
@@ -698,7 +711,7 @@ the recommended one.</p>
 </tr>
 <tr>
 <td data-label="Control"><span class="cell"><strong>thinking</strong></span></td>
-<td data-label="Meaning"><span class="cell">reasoning budget for models that support it: <code>off</code>, <code>low</code> (1024 tokens), <code>medium</code> (4096), <code>high</code> (unlimited). On llama.cpp builds with <code>--reasoning</code>, <code>off</code> is <code>--reasoning off</code> alone. Models whose template takes a <code>reasoning_strength</code> instead (Muse Glimmer) always reason; the level is passed as that strength, <code>off</code> as <code>none</code> (a line or two of reasoning before the answer)</span></td>
+<td data-label="Meaning"><span class="cell">reasoning budget for models that support it: <code>off</code>, <code>low</code> (1024 tokens), <code>medium</code> (4096), <code>high</code> (unlimited). On llama.cpp builds with <code>--reasoning</code>, <code>off</code> is <code>--reasoning off</code> alone. Models whose template takes a <code>reasoning_strength</code> (Muse Glimmer) or a <code>reasoning_effort</code> that goes down to <code>none</code> (Inkling 2) instead always reason; the level is passed as that variable, <code>off</code> as <code>none</code> (the shortest reasoning the model does)</span></td>
 </tr>
 <tr>
 <td data-label="Control"><span class="cell"><strong>replace running instances</strong></span></td>
@@ -1451,7 +1464,7 @@ request must carry one, as <code>Authorization: Bearer &lt;token&gt;</code> or <
 </tr>
 <tr>
 <td data-label="Endpoint"><span class="cell"><code>POST /v1/completions</code>, <code>/v1/embeddings</code>, <code>/v1/responses</code>, <code>/v1/rerank</code> …</span></td>
-<td data-label="Behavior"><span class="cell">routed by <code>model</code> when the body names one</span></td>
+<td data-label="Behavior"><span class="cell">routed by <code>model</code> when the body names one. An embedding server (started with <code>--embeddings</code>) answers only <code>/v1/embeddings</code>: chat, completions and messages naming it get a 400, and requests without a model never fall back to it</span></td>
 </tr>
 <tr>
 <td data-label="Endpoint"><span class="cell"><code>POST /v1/multimodal</code></span></td>
@@ -1460,6 +1473,10 @@ request must carry one, as <code>Authorization: Bearer &lt;token&gt;</code> or <
 <tr>
 <td data-label="Endpoint"><span class="cell"><code>POST /v1/audio/speech</code>, <code>GET /v1/audio/voices</code></span></td>
 <td data-label="Behavior"><span class="cell">relayed to the TTS backend</span></td>
+</tr>
+<tr>
+<td data-label="Endpoint"><span class="cell"><code>POST /v1/audio/transcriptions</code></span></td>
+<td data-label="Behavior"><span class="cell">OpenAI's speech-to-text API (multipart <code>file</code>, plus <code>language</code>, <code>prompt</code>, <code>response_format</code>), relayed to whisper-server</span></td>
 </tr>
 <tr>
 <td data-label="Endpoint"><span class="cell"><code>POST /v1/images/generations</code>, <code>POST /v1/images/edits</code></span></td>

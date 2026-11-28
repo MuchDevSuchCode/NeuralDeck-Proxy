@@ -36,8 +36,8 @@ import psutil
 from . import config, modelprefs, models, procs
 
 THINK_BUDGET = {"off": 0, "low": 1024, "medium": 4096, "high": -1}
-# For templates that take a reasoning_strength instead of an on/off switch:
-# the model always reasons, and "none" is its shortest (a line or two).
+# For templates that take a reasoning_strength or reasoning_effort instead
+# of an on/off switch: the model always reasons, and "none" is its shortest.
 THINK_STRENGTH = {"off": "none", "low": "low", "medium": "medium", "high": "high"}
 
 _caps_cache: dict = {}
@@ -557,14 +557,16 @@ def build_argv(model: dict, *, binary: str, port: int, ctx: int, slots: int,
                      "--reasoning-budget — ignored")
     if model.get("reasoning_strength") and c["chat_template_kwargs"]:
         rs = THINK_STRENGTH.get(thinking, "high")
-        kw = {"reasoning_strength": rs}
+        var = model["reasoning_strength"]
+        var = var if isinstance(var, str) else "reasoning_strength"
+        kw = {var: rs}
         if "--chat-template-kwargs" in argv:          # merge, don't pass twice
             i = argv.index("--chat-template-kwargs") + 1
             kw = {**json.loads(argv[i]), **kw}
             argv[i] = json.dumps(kw)
         else:
             argv += ["--chat-template-kwargs", json.dumps(kw)]
-        notes.append(f"reasoning strength {rs} (this model always reasons; "
+        notes.append(f"{var.replace('_', ' ')} {rs} (this model always reasons; "
                      "the template sets how much)")
 
     # ── vision ────────────────────────────────────────────────────────────
@@ -588,13 +590,14 @@ def build_argv(model: dict, *, binary: str, port: int, ctx: int, slots: int,
             and (model.get("draft_kind") or "mtp") != "mtp":
         # A separate block draft (DFlash, EAGLE-3, DSpark) trained for this
         # model: its own --spec-type. Each draft step yields a whole block,
-        # so allow a long one; llama.cpp clamps it to the trained size.
+        # so allow a long one (llama.cpp clamps it to the trained size),
+        # unless the model is known to accept short drafts better.
         kind = model["draft_kind"]
         name = os.path.basename(model["draft_path"])
         if c["model_draft"] and f"draft-{kind}" in c["spec_types"]:
             argv += ["-md", model["draft_path"], "--spec-type", f"draft-{kind}"]
             if c["spec_draft_n_max"]:
-                argv += ["--spec-draft-n-max", "16"]
+                argv += ["--spec-draft-n-max", str(modelprefs.draft_n_max(model))]
             if c["draft_gpu_layers"]:
                 argv += ["-ngld", "999"]
             notes.append(f"spec: {kind} draft ({name})")

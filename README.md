@@ -233,6 +233,12 @@ might keep more than one:
 | `llama.cpp` | upstream, for most GGUF models |
 | a fork with speculative-decoding extras | MTP heads (e.g. Gemma 4 assistant heads, Qwen NextN) and extra KV-cache types that upstream lacks |
 | a fork for a special quant format | some formats (for example ternary `PTQ1_0`/`PQ2_0` models) only load on the fork that introduced them |
+| `rdna` | [llama-cpp-rdna-boosts](https://github.com/stew675/llama-cpp-rdna-boosts) (upstream plus RDNA3/3.5/4 patches): on a Strix Halo it reads prompts ~20% faster on Qwen3.5-architecture models (Ornith, Qwen3.8) and runs their DFlash drafts ~15% faster |
+
+A shallow clone reports a build number of 1 (the commit count), which
+throws off "newest build" choices; build with
+`-DLLAMA_BUILD_NUMBER=<n>`, the number of the upstream `b<n>` tag the
+tree is at.
 
 The launcher reads each binary's `--help` once and only passes flags that
 build accepts, so upstream and forks both work without configuration. The
@@ -454,17 +460,22 @@ reason listed under the controls. Each model row shows which it will get:
 * **backend**: one that can load the model at all (its architecture is in
   the build's `libllama`, and a fork-only tensor type such as Bonsai's
   `PTQ1_0`/`PQ2_0` is in its `libggml`); builds that can't are shown but
-  can't be picked. Muse Glimmer, Nemotron-H and Ornith get the newest
-  build (highest `--version` build number): it runs Muse's DFlash draft,
-  older builds fail on Nemotron 3.5, and it reads Ornith's prompts ~65%
-  faster (measured). Everything else gets the default backend.
+  can't be picked. Qwen3.5-architecture models (Ornith, Qwen3.8) get a
+  backend labeled `rdna` when there is one (it reads their prompts ~20%
+  faster, measured). Muse Glimmer, Inkling 2, Nemotron-H and Ornith
+  otherwise get the newest build (highest `--version` build number): it
+  runs Muse's DFlash draft, only recent builds know Inkling 2's looped
+  architecture, older builds fail on Nemotron 3.5, and it reads Ornith's
+  prompts faster than atomic. Everything else gets the default backend.
 * **context**: the deck default, or 131,072 for a coding model (`code`,
   `coder`, Devstral, Codestral, Ornith…), never above what the model was
   trained for. The dialog's **max** button sets the context to the model's
   trained maximum for every slot (the total is split across slots, up to
   1,048,576), and a launch over that per slot is refused before it starts.
 * **spec**: `auto` when the model has a draft head; `ngram` for a coding
-  model without one.
+  model without one. A block draft (DFlash, DSpark) drafts 16 tokens, its
+  trained size, except Inkling 2's, which drafts 4: it accepts short
+  drafts far better (code 28 → 39 tok/s; 8 or 16 are slower).
 * **sampling**: the publisher's settings from the GGUF header
   (`general.sampling.*`: temp, top-k, top-p, min-p, repeat penalty), or a
   known family's (gpt-oss, Mistral Nemo, Qwen3-VL Instruct). They replace
@@ -486,7 +497,7 @@ The launch settings:
 | **slots** | parallel requests. llama.cpp splits the context across them; vLLM uses it as `--max-num-seqs` |
 | **ctx** | context size in tokens. The note beside it shows the per-request budget |
 | **spec** | `auto` uses the model's draft head when it has one (MTP, or a DFlash/EAGLE-3/DSpark draft as `--spec-type draft-dflash` etc.); `ngram` drafts from the context and needs no draft model; `off` disables speculation (useful for A/B timing) |
-| **thinking** | reasoning budget for models that support it: `off`, `low` (1024 tokens), `medium` (4096), `high` (unlimited). On llama.cpp builds with `--reasoning`, `off` is `--reasoning off` alone. Models whose template takes a `reasoning_strength` instead (Muse Glimmer) always reason; the level is passed as that strength, `off` as `none` (a line or two of reasoning before the answer) |
+| **thinking** | reasoning budget for models that support it: `off`, `low` (1024 tokens), `medium` (4096), `high` (unlimited). On llama.cpp builds with `--reasoning`, `off` is `--reasoning off` alone. Models whose template takes a `reasoning_strength` (Muse Glimmer) or a `reasoning_effort` that goes down to `none` (Inkling 2) instead always reason; the level is passed as that variable, `off` as `none` (the shortest reasoning the model does) |
 | **replace running instances** | stop what's running first, instead of launching alongside it |
 | **search** | narrows the list: every word must match the name, folder or a feature (`vision`, `mtp`, `thinking`, `gguf`, `safetensors`, `running`). `/` focuses it, `Enter` launches when exactly one model matches, `Esc` clears it |
 
