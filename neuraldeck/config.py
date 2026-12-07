@@ -557,16 +557,25 @@ def on_reload(fn):
 
 
 VLLM_NAMES = {"vllm", "vllm.exe"}
+# Crucible (github.com/jaedync/crucible-strix-halo): the `crucible` script at
+# the root of its checkout. Its server is that checkout's `python -m server`.
+CRUCIBLE_NAMES = {"crucible"}
 
 
 def backend_kind(path) -> str:
-    """"vllm" for a backend whose executable is vLLM's CLI, else "llama.cpp".
+    """"vllm" for a backend whose executable is vLLM's CLI, "crucible" for
+    a Crucible checkout's `crucible` script, else "llama.cpp".
 
     The executable's name is the whole test: a llama-server build can be
-    called anything, but vLLM is always started through its `vllm` script.
+    called anything, but vLLM is always started through its `vllm` script
+    and Crucible's checkout always has its `crucible` script at the root.
     """
     name = os.path.basename(str(path or "").rstrip("/\\")).lower()
-    return "vllm" if name in VLLM_NAMES else "llama.cpp"
+    if name in VLLM_NAMES:
+        return "vllm"
+    if name in CRUCIBLE_NAMES:
+        return "crucible"
+    return "llama.cpp"
 
 
 def backend_kinds() -> dict:

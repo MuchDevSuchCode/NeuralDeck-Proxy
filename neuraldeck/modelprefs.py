@@ -126,6 +126,13 @@ MTP_TUNING = (
 )
 
 
+# Crucible, where it can serve the model, measured with bench/code_bench.py
+# against the fastest llama.cpp setup for the same model.
+CRUCIBLE_WHY = ("Qwen4 measured ~2x faster than llama.cpp for coding "
+                "(code benchmark: session 248 -> 137 s; prompt reading 500 -> "
+                "1,850 tok/s; writing 57 -> 97 tok/s)")
+
+
 def draft_n_max(model: dict) -> int:
     return next((n for match, n, _ in DRAFT_N if match(model)), 16)
 
@@ -161,8 +168,18 @@ def recommend(model: dict) -> dict:
     why = []
     hf = model.get("format") == "hf"
     usable = [(label, path) for label, path in config.BACKENDS.items()
-              if (config.backend_kind(path) == "vllm") == hf and os.path.isfile(path)]
-    if not hf:
+              if (config.backend_kind(path) != "llama.cpp") == hf and os.path.isfile(path)]
+    if hf:
+        # vLLM can't load ExLlama's formats; Crucible serves only the
+        # families it has a built engine for
+        usable = [(l, p) for l, p in usable
+                  if (config.backend_kind(p) == "vllm" and not launcher.hf_exl(model))
+                  or (config.backend_kind(p) == "crucible" and launcher.crucible_loads(p, model))]
+        cru = [(l, p) for l, p in usable if config.backend_kind(p) == "crucible"]
+        if cru:
+            usable = cru + [lp for lp in usable if lp not in cru]
+            why.append(f"{cru[0][0]}: {CRUCIBLE_WHY}")
+    else:
         usable = [(l, p) for l, p in usable
                   if launcher.model_loads(p, model) is not False]
         q = FORK_QUANT.search(os.path.basename(model.get("path") or "")) \
@@ -186,15 +203,20 @@ def recommend(model: dict) -> dict:
         why.append(f"{backend}: {newest}")
     if backend is None and usable:
         names = [l for l, _ in usable]
-        backend = config.DEFAULT_BACKEND if config.DEFAULT_BACKEND in names else names[0]
+        backend = names[0] if hf else (
+            config.DEFAULT_BACKEND if config.DEFAULT_BACKEND in names else names[0])
         if backend != config.DEFAULT_BACKEND and not why:
-            why.append(f"{backend}: " + ("safetensors models need a vLLM backend" if hf
+            why.append(f"{backend}: " + ("safetensors models need a vLLM or Crucible backend" if hf
                                          else "the default build can't load this model"))
     if backend is None:
         backend = config.DEFAULT_BACKEND
         if not hf and not usable:
             why.append("no backend here can load it (its architecture or "
                        "tokenizer is too new): add a newer llama.cpp build")
+        if hf and not usable:
+            why.append("no backend here can load it: " + (
+                "EXL3/EXL2 weights need a Crucible backend that runs this model"
+                if launcher.hf_exl(model) else "add a vLLM backend"))
 
     ctx = config.CTX_DEFAULT
     if CODER.search(model["name"]) and not model.get("embed"):

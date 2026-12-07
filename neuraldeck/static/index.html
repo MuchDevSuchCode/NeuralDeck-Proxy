@@ -1902,7 +1902,7 @@ function applyConfig(cfg){
   // backend picker: keep the user's current pick across a re-apply
   const bs=$("backend-sel"), bcur=first?null:bs.value;
   bs.innerHTML=(CFG.backends||[]).map(b=>
-    `<option value="${escA(b)}"${b===(bcur||CFG.default_backend)?" selected":""}>${escH(b)}${bkKind(b)==="vllm"?" (vLLM)":""}</option>`).join("")
+    `<option value="${escA(b)}"${b===(bcur||CFG.default_backend)?" selected":""}>${escH(b)}${bkKind(b)!=="llama.cpp"?` (${KIND_LBL[bkKind(b)]})`:""}</option>`).join("")
     || '<option value="">no backend configured</option>';
   // launch defaults: only on the first apply — a settings save must not
   // reset what the user has typed into the launch form
@@ -1966,14 +1966,19 @@ function kvLegend(){
 }
 
 /* ---------- backend kinds ----------
-   A backend label maps to "llama.cpp" or "vllm" (/api/config backend_kinds;
-   an older deck sends none, so everything is llama.cpp). A model's format
-   says which kind can serve it: GGUF -> llama.cpp, safetensors (hf) -> vLLM. */
-const bkKind=b=>((CFG.backend_kinds||{})[b]==="vllm")?"vllm":"llama.cpp";
+   A backend label maps to "llama.cpp", "vllm" or "crucible" (/api/config
+   backend_kinds; an older deck sends none, so everything is llama.cpp). A
+   model's format says which kinds can serve it: GGUF -> llama.cpp,
+   safetensors (hf) -> vLLM or Crucible (the model's recommended.usable
+   narrows that to the backends that can load it). */
+const KINDS=["vllm","crucible"];
+const bkKind=b=>{ const k=(CFG.backend_kinds||{})[b]; return KINDS.includes(k)?k:"llama.cpp"; };
 const hasVllm=()=>(CFG.backends||[]).some(b=>bkKind(b)==="vllm");
-const modelKind=m=>m&&m.format==="hf"?"vllm":"llama.cpp";
-const instKind=i=>i&&i.kind==="vllm"?"vllm":"llama.cpp";
-const KIND_LBL={"vllm":"vLLM","llama.cpp":"llama.cpp"};
+const modelKind=m=>m&&m.format==="hf"?"hf":"llama.cpp";
+// whether a backend kind can serve a model of this format at all
+const servesModel=(kind,m)=>modelKind(m)==="hf"?kind!=="llama.cpp":kind==="llama.cpp";
+const instKind=i=>i&&KINDS.includes(i.kind)?i.kind:"llama.cpp";
+const KIND_LBL={"vllm":"vLLM","crucible":"Crucible","llama.cpp":"llama.cpp"};
 // the launch form's options mean slightly different things on vLLM; keep
 // them all visible (each maps to a vLLM flag) but say what they do there
 const LAUNCH_TITLES={
@@ -1986,6 +1991,10 @@ const LAUNCH_TITLES={
     spec:"vLLM: auto uses the model's MTP head when it has one; ngram/off as named",
     think:"vLLM has no reasoning budget: low/medium/high all leave thinking on; "
       +"off works only where the model's chat template can switch it off"},
+  "crucible":{slots:"Crucible: concurrent streams (--streams, at most 8)",
+    ctx:"Crucible: context of each stream (--ctx) — not divided across streams",
+    spec:"Crucible always drafts with the model's MTP head; off turns prompt lookup off too",
+    think:"Crucible: off = thinking off by default; low/medium/high = on (a request can still choose)"},
 };
 function launchOptsSync(){
   const k=bkKind($("backend-sel").value), t=LAUNCH_TITLES[k];
@@ -2181,7 +2190,7 @@ function renderSnapshot(s){
   // inference: these stats come from the newest llama log, i.e. one
   // instance — say which, and list the rest compactly
   const insts=allI;
-  const infI=vDesc||(ll.model?matchModel(ll.model,insts.filter(i=>instKind(i)!=="vllm"),i=>i.model_path||i.alias):null);
+  const infI=vDesc||(ll.model?matchModel(ll.model,insts.filter(i=>instKind(i)==="llama.cpp"),i=>i.model_path||i.alias):null);
   $("inf-build").textContent=vDesc?`vLLM · ${vDesc.backend||"?"}`:(ll.build||"");
   $("inf-which").textContent=!insts.length?"no instance running":
     vDesc?`describes vLLM :${vDesc.port} (live from the server)${insts.length>1?` — ${insts.length} instances running`:""}`:
@@ -2192,7 +2201,7 @@ function renderSnapshot(s){
     $("inf-insts").dataset.sig=isig;
     $("inf-insts").innerHTML=insts.map(i=>{ const c=i.ctx_total??i.ctx, vl=instKind(i)==="vllm";
       return `<div class="instrow"><span class="port">:${escH(i.port)}</span>`
-      +(vl?'<span class="kindb" style="margin:0">vLLM</span>':"")
+      +(instKind(i)!=="llama.cpp"?`<span class="kindb" style="margin:0">${KIND_LBL[instKind(i)]}</span>`:"")
       +`<span style="color:var(--ink-2);overflow-wrap:anywhere">${escH(i.alias||"?")}</span>`
       +(c?`<span>ctx ${escH(ktok(+c))}</span>`:"")
       +(i.kv_pct!=null?`<span>kv ${fmt(i.kv_pct)}%</span>`:"")
@@ -2336,7 +2345,7 @@ function renderServers(s){
   for(const i of inst){
     const key="llama:"+i.port, vl=instKind(i)==="vllm";
     rows.push({key,port:i.port,upState:true,
-      label:`${vl?"vLLM":"llama-server"} · ${i.backend||"?"}${i.alias?" · "+String(i.alias).slice(0,34):""}`,
+      label:`${vl?"vLLM":instKind(i)==="crucible"?"Crucible":"llama-server"} · ${i.backend||"?"}${i.alias?" · "+String(i.alias).slice(0,34):""}`,
       detail:[llamaSub(i),perf(true,i.pid,i.cpu,i.rss)].filter(Boolean).join(" · "),
       stop:()=>{if(confirm(`Stop ${vl?"vLLM":"llama"} on :${i.port}?\n${i.alias||""}`))
         svcAct(key,"stopping",`/api/llama/${i.port}/stop`,true);}});
@@ -2377,8 +2386,9 @@ function renderServers(s){
 // spell that out: an agent client (Claude Code) needs it all in one slot.
 function ctxPerSlot(){
   const ctx=parseInt($("ctx-in").value)||0, slots=+$("slots-sel").value||1;
-  // vLLM's --max-model-len is already per request (KV is a shared pool)
-  const vl=bkKind($("backend-sel").value)==="vllm";
+  // vLLM's --max-model-len is already per request (KV is a shared pool),
+  // and Crucible's --ctx is each stream's own
+  const vl=bkKind($("backend-sel").value)!=="llama.cpp";
   $("ctx-slot-note").textContent=
     ctx?(vl?`= up to ${ctx.toLocaleString()} tok/request`:`= ${Math.floor(ctx/slots).toLocaleString()} tok/request`):"";
 }
@@ -2581,12 +2591,12 @@ function doLaunch(m){
   // shown but can't be picked
   const usable=(m.recommended||{}).usable;
   [...$("backend-sel").options].forEach(o=>{
-    o.hidden=bkKind(o.value)!==want;
+    o.hidden=!servesModel(bkKind(o.value),m);
     o.disabled=o.hidden||(usable&&!usable.includes(o.value));
-    o.textContent=o.value+(bkKind(o.value)==="vllm"?" (vLLM)":"")+(o.disabled&&!o.hidden?" — can't load this model":"");
+    o.textContent=o.value+(bkKind(o.value)!=="llama.cpp"?` (${KIND_LBL[bkKind(o.value)]})`:"")+(o.disabled&&!o.hidden?" — can't load this model":"");
   });
-  if(!(CFG.backends||[]).some(b=>bkKind(b)===want)){
-    toast(`${m.name} is ${want==="vllm"?"a safetensors":"a GGUF"} model — add a ${want==="vllm"?"vLLM":"llama-server"} backend in Settings`,"warn",{ms:9000});
+  if(!(CFG.backends||[]).some(b=>servesModel(bkKind(b),m))){
+    toast(`${m.name} is ${want==="hf"?"a safetensors":"a GGUF"} model — add a ${want==="hf"?"vLLM or Crucible":"llama-server"} backend in Settings`,"warn",{ms:9000});
     return;
   }
   $("replace-chk").checked=false;   // never carried over from another launch
@@ -2612,11 +2622,12 @@ function launchModeSync(){
     relaunch?`Restarts the instance on :${servingPorts[m.name]} with these settings (brief outage for it).`:
     already?"Adds a new instance on the next free port; running ones stay up.":
     `Starts on :${(CFG.llama_ports||[8081])[0]}.`)
-    +(vllm?" vLLM: the first start compiles kernels and can take several minutes.":"");
+    +(vllm?" vLLM: the first start compiles kernels and can take several minutes.":"")
+    +(bkKind($("backend-sel").value)==="crucible"?" Crucible: loading takes a minute or two (longer from a cold disk).":"");
 }
 async function launchGo(){
   const m=ldModel; if(!m||launching)return;
-  if(bkKind($("backend-sel").value)!==modelKind(m)){ toast("pick a backend that can serve this model","warn"); return; }
+  if(!servesModel(bkKind($("backend-sel").value),m)){ toast("pick a backend that can serve this model","warn"); return; }
   const perSlot=(parseInt($("ctx-in").value)||0)/(+$("slots-sel").value||1);
   if(m.ctx_train&&perSlot>m.ctx_train){
     toast(`context per slot is above what ${m.name} supports (${(+m.ctx_train).toLocaleString()})`,"warn"); return; }
@@ -3654,7 +3665,7 @@ const FP_HINTS={
   ffmpeg:["Choose the ffmpeg binary","the ffmpeg executable (only needed for video input)"],
   // no extension filter: llama-server, llama-server.exe, or vLLM's `vllm`
   // entry point (e.g. <venv>/bin/vllm) must all be pickable
-  backends:["Choose a backend executable","a llama-server binary, or the vllm executable (e.g. <venv>/bin/vllm)"],
+  backends:["Choose a backend executable","a llama-server binary, the vllm executable (e.g. <venv>/bin/vllm), or the crucible script at the root of a Crucible checkout"],
 };
 function stStatus(txt,kind){ const d=$("st-dirty"); d.textContent=txt; d.className="sub"+(kind?" "+kind:""); }
 function stDirtyNote(){
@@ -4051,7 +4062,8 @@ function stControl(f){
     Object.entries(m).forEach(([label,path])=>{
       const r=document.createElement("div"); r.className="pathrow";
       // the deck decides a backend's kind (from the path); show it once known
-      const kb=f.key==="backends"&&(CFG.backend_kinds||{})[label]==="vllm"?'<span class="kindb">vLLM</span>':"";
+      const bk=(CFG.backend_kinds||{})[label];
+      const kb=f.key==="backends"&&KINDS.includes(bk)?`<span class="kindb">${KIND_LBL[bk]}</span>`:"";
       r.innerHTML=`<span style="color:var(--cyan);flex:none;min-width:90px;max-width:40%;overflow-wrap:anywhere">${escH(label)}${kb}</span>`
         +`<span class="p${missing(path)?" gone":""}">${escH(path)}`
         +`${missing(path)?' <span class="badge missing">not found</span>':""}</span>`;
@@ -4070,7 +4082,7 @@ function stControl(f){
       name.placeholder="label (e.g. upstream)"; name.style.cssText="flex:0 1 180px;width:180px";
       name.setAttribute("aria-label","New entry label");
       const path=document.createElement("input"); path.type="text";
-      path.placeholder=f.key==="backends"?"path to llama-server or vllm":"path"; path.style.flex="1 1 200px";
+      path.placeholder=f.key==="backends"?"path to llama-server, vllm or a Crucible checkout's crucible script":"path"; path.style.flex="1 1 200px";
       path.setAttribute("aria-label","New entry path");
       const br=document.createElement("button"); br.textContent="browse…";
       br.onclick=()=>fpOpen(path.value,picked=>{path.value=picked; ok();},
@@ -4797,7 +4809,7 @@ const CAP_DEFS=[
 function capsHTML(c){
   if(!c)return "";
   return CAP_DEFS.filter(([k])=>c[k]).map(([k,ic,t])=>`<span class="cap" title="${escA(t)}" role="img" aria-label="${escA(t)}">${svgI(ic)}</span>`).join("")
-    +(c.kind==="vllm"?`<span class="cap k" title="served by vLLM">vLLM</span>`:"");
+    +(KINDS.includes(c.kind)?`<span class="cap k" title="served by ${KIND_LBL[c.kind]}">${KIND_LBL[c.kind]}</span>`:"");
 }
 
 /* ── model names: org/…/name-QUANT-GGUF → name + a quant badge ── */
@@ -4847,7 +4859,7 @@ async function chatFetchCaps(inst){
       reasoning:templateThinks(p.chat_template)||!!inst.reasoning_budget,
       params:(p.default_generation_settings||{}).params||{}, build:p.build_info||"",
       ctx:(p.default_generation_settings||{}).n_ctx||c.ctx});
-    if(c.kind==="vllm"){ c.tools=true; }   // vLLM is launched with a tool parser
+    if(KINDS.includes(c.kind)){ c.tools=true; }   // vLLM is launched with a tool parser; Crucible parses Qwen4's
   }catch(e){
     c.vision=c.kind==="llama.cpp"&&!!inst.mmproj;
   }

@@ -251,7 +251,15 @@ async def discover_instances(ttl: float = 10.0) -> list:
         resp = await _http().get(f"{base}/v1/models", timeout=2.0)
         if resp.status_code != 200:
             return None
-        data = resp.json().get("data") or []
+        body = resp.json()
+        data = body.get("data") or []
+        if body.get("crucible_version"):
+            # Crucible: its /v1/models says so; vision and context come
+            # from its launch flags (see _local_flags below)
+            return [{"port": port, "base": base, "alias": m["id"],
+                     "modalities": {"vision": False}, "kind": "crucible",
+                     "max_model_len": None}
+                    for m in data if isinstance(m, dict) and m.get("id")] or None
         return [{"port": port, "base": base, "alias": m["id"],
                  "modalities": await asyncio.to_thread(_vllm_modalities,
                                                        m.get("root")),
@@ -272,6 +280,9 @@ async def discover_instances(ttl: float = 10.0) -> list:
             flags = local.get(i.get("port")) or {}
             i["embeddings"] = bool(flags.get("embeddings"))
             i["reasoning_off"] = flags.get("reasoning") == "off"
+            if i.get("kind") == "crucible":
+                i["max_model_len"] = flags.get("ctx_total")
+                i["modalities"] = {"vision": bool(flags.get("vision"))}
         _instances_cache.update(ts=time.monotonic(), list=instances)
         return instances
 
@@ -414,11 +425,75 @@ def _is_vllm(target: dict) -> bool:
     return target.get("kind") == "vllm"
 
 
+def _is_crucible(target: dict) -> bool:
+    return target.get("kind") == "crucible"
+
+
+# llama-server's own request fields, which Crucible refuses (it ignores only
+# the fields that can't change its output).
+_LLAMA_FIELDS = ("cache_prompt", "timings_per_token", "id_slot", "slot_id",
+                 "n_probs", "return_tokens", "samplers", "t_max_predict_ms",
+                 "n_keep", "n_indent", "post_sampling_probs", "return_progress")
+
+
+def _crucible_chat(payload: dict) -> bool:
+    """Drop the llama.cpp-only fields from a chat body for Crucible."""
+    changed = False
+    for k in _LLAMA_FIELDS:
+        if k in payload:
+            del payload[k]
+            changed = True
+    return changed
+
+
+def _crucible_messages(payload: dict) -> bool:
+    """An Anthropic Messages body as Crucible's /v1/messages takes it.
+
+    Claude Code sends fields newer than Crucible's API: context_management
+    (Claude's server-side context editing), thinking as {"type":
+    "adaptive"} or with display options, and tool definitions carrying
+    extra keys (cache_control, eager_input_streaming …) — each refused with
+    a 400. System turns mid-conversation are folded before this, as for
+    every backend. True if the payload changed."""
+    changed = payload.pop("context_management", None) is not None
+    t = payload.get("thinking")
+    if isinstance(t, dict):
+        kind = t.get("type")
+        if kind in ("enabled", "adaptive"):
+            new = {"type": "enabled",
+                   "budget_tokens": t.get("budget_tokens") or 8192}
+        else:
+            new = {"type": "disabled"}
+        if new != t:
+            payload["thinking"] = new
+            changed = True
+    tools = payload.get("tools")
+    if isinstance(tools, list):
+        keep = []
+        for x in tools:
+            # server tools (web search, code execution …) run at Anthropic
+            if not isinstance(x, dict) or x.get("type") not in (None, "custom") \
+                    or not x.get("name"):
+                continue
+            keep.append({"name": x["name"],
+                         "description": x.get("description") or x["name"],
+                         "input_schema": x.get("input_schema") or {"type": "object"}})
+        if keep != tools:
+            changed = True
+            if keep:
+                payload["tools"] = keep
+            else:
+                payload.pop("tools", None)
+                payload.pop("tool_choice", None)
+    return changed
+
+
 def _vllm_model(payload: dict, target: dict) -> bool:
-    """vLLM, unlike llama-server, rejects a model field that is not exactly
-    a served id — and routing accepts prefixes and case differences. Name
-    the served id before forwarding. True if the payload changed."""
-    if _is_vllm(target) and target.get("alias") \
+    """vLLM and Crucible, unlike llama-server, reject a model field that is
+    not exactly a served id — and routing accepts prefixes and case
+    differences. Name the served id before forwarding. True if the payload
+    changed."""
+    if (_is_vllm(target) or _is_crucible(target)) and target.get("alias") \
             and payload.get("model") != target["alias"]:
         payload["model"] = target["alias"]
         return True
@@ -992,9 +1067,9 @@ async def props(model: Optional[str] = None):
     and max_model_len (as n_ctx) — marked "backend": "vllm".
     """
     target = await pick_backend(model)
-    if _is_vllm(target):
+    if _is_vllm(target) or _is_crucible(target):
         vision = bool((target.get("modalities") or {}).get("vision"))
-        body = {"backend": "vllm", "model_alias": target.get("alias"),
+        body = {"backend": target["kind"], "model_alias": target.get("alias"),
                 "model_path": target.get("alias"),
                 "default_generation_settings": {
                     "n_ctx": target.get("max_model_len")},
@@ -1051,6 +1126,9 @@ async def models_aggregate():
                 seen.add(m.get("id"))
                 m["port"] = inst.get("port")
                 m.setdefault("status", {"value": "loaded"})   # router-mode UI
+                if inst.get("kind") == "crucible" and inst.get("max_model_len"):
+                    # llama-server's shape, which clients read the window from
+                    m.setdefault("meta", {"n_ctx": inst["max_model_len"]})
                 data.append(m)
         except (httpx.HTTPError, ValueError, AttributeError):
             continue
@@ -1207,6 +1285,8 @@ async def chat_completions(request: Request):
     _fit_payload_effort(body, target)
     # everything else — stream_options included — goes through untouched
     _vllm_model(body, target)
+    if _is_crucible(target):
+        _crucible_chat(body)
 
     headers = _client_headers(request, _REBODY_HEADERS)
     if body.get("stream"):
@@ -1341,9 +1421,12 @@ async def _route_anthropic_inner(request: Request, path: str) -> StreamingRespon
           f"({target.get('alias') or 'static default'}){shape}", flush=True)
     if isinstance(payload, dict) and _fit_payload_effort(payload, target):
         content = json.dumps(payload).encode()
-    # vLLM (0.30 and later) serves the Anthropic Messages API itself
-    if _is_vllm(target) and isinstance(payload, dict) \
-            and _vllm_model(payload, target):
+    # vLLM (0.30 and later) and Crucible serve the Anthropic Messages API
+    # themselves
+    if isinstance(payload, dict) and _vllm_model(payload, target):
+        content = json.dumps(payload).encode()
+    if _is_crucible(target) and isinstance(payload, dict) \
+            and _crucible_messages(payload):
         content = json.dumps(payload).encode()
     return await _relay_to(target["base"], request, path, "LLM", content=content)
 
@@ -1466,14 +1549,24 @@ async def passthrough(request: Request, path: str):
     if model:
         print(f"[route] /{path} requested={model!r} -> :{target.get('port')} "
               f"({target.get('alias') or 'static default'})", flush=True)
-    if _is_vllm(target):
+    if _is_vllm(target) or _is_crucible(target):
         first = path.strip("/").split("/")[0]
         if first in _LLAMA_ONLY:
             raise HTTPException(
                 404, f"/{path} is a llama-server endpoint; the instance on "
-                     f":{target.get('port')} ({target.get('alias')}) is vLLM, "
+                     f":{target.get('port')} ({target.get('alias')}) is "
+                     f"{'vLLM' if _is_vllm(target) else 'Crucible'}, "
                      "which has no equivalent")
-        content = _vllm_body(path, content, target)
+        if _is_vllm(target):
+            content = _vllm_body(path, content, target)
+        elif content and content.lstrip()[:1] == b"{":
+            try:
+                payload = json.loads(content)
+                if isinstance(payload, dict) and (
+                        _vllm_model(payload, target) | _crucible_chat(payload)):
+                    content = json.dumps(payload).encode()
+            except (ValueError, UnicodeDecodeError):
+                pass
     return await _relay_to(target["base"], request, f"/{path}", "LLM",
                            content=content)
 

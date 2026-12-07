@@ -57,7 +57,7 @@ runs on **Linux and Windows** (macOS for everything but GPU telemetry).
 * [How it fits together](#how-it-fits-together)
 * [Requirements](#requirements)
 * [Install](#install)
-* [Backends: llama.cpp and vLLM](#backends-llamacpp-and-vllm)
+* [Backends: llama.cpp, vLLM and Crucible](#backends-llamacpp-vllm-and-crucible)
 * [The dashboard](#the-dashboard)
 * [Getting models](#getting-models)
 * [Choosing a quantisation](#choosing-a-quantisation)
@@ -217,7 +217,7 @@ it again, and restart the proxy from the **Servers** panel (**Stop**, then
 restarts, so it keeps the old code until you restart it. Model servers
 keep running throughout.
 
-## Backends: llama.cpp and vLLM
+## Backends: llama.cpp, vLLM and Crucible
 
 A **backend** is a labeled path to a model server executable, set in
 **Settings → llama-server builds**. The launch form picks one per launch,
@@ -339,6 +339,64 @@ $PY -m pip install "nvidia-cuda-nvcc==13.0.*"
 Plugins from model publishers are third-party code that runs inside the
 server process. Read one before installing it, and pin the commit you read
 rather than tracking a branch.
+
+### Crucible
+
+[Crucible](https://github.com/jaedync/crucible-strix-halo) is an inference
+engine written for AMD Strix Halo (gfx1151). It serves **EXL3 and FP8
+safetensors** checkpoints of the models it has an engine for, which is
+Qwen4-35B-A3B in its current release. On this hardware it runs Qwen4 about
+twice as fast as llama.cpp for coding (`bench/code_bench.py`, same tasks,
+both timed from the client):
+
+| | llama.cpp (Q6_K, MTP + n-gram) | Crucible (EXL3 5.05 bpw) |
+|---|---|---|
+| Six-task session | 248 s | 137 s |
+| Prompt reading | ~500 tok/s | ~1,850 tok/s |
+| First token, 20k-token prompt | 41 s | 11 s |
+| Writing code | 57 tok/s | 97 tok/s |
+
+**1. Build it.** Clone a release tag, build the Qwen4 engine, and give the
+checkout a venv with its server's few dependencies:
+
+```bash
+git clone --depth 1 --branch v0.42.13 https://github.com/jaedync/crucible-strix-halo.git
+cd crucible-strix-halo
+make qwen4-engine                        # ~20 min; ROCm 7.2 is enough
+python3.12 -m venv .venv && .venv/bin/pip install numpy Jinja2 tokenizers Pillow
+```
+
+**2. Download a checkpoint** into a model directory, for example
+`hf download ProCreations/Qwen4-35B-A3B-EXL3-5.05bpw --local-dir
+~/models/Qwen4-35B-A3B-EXL3-5.05bpw` (44 GB: 20 GB of it is the n-gram
+embedding table, which stays in host memory).
+
+**3. Add the backend** in Settings, with the path to the checkout's
+`crucible` script (e.g. `~/crucible-strix-halo/crucible`). A backend whose
+executable is named `crucible` is a Crucible backend; `neuraldeck doctor`
+checks that its engine is built.
+
+What NeuralDeck does for a Crucible launch:
+
+* **Only what it can run is offered.** The launch form offers a Crucible
+  backend for EXL3/FP8 folders of a family it has a built engine for, and
+  recommends it there. vLLM is never offered for EXL3 or EXL2 weights.
+* **The server is the checkout's own**: `python -m server <folder>` run
+  from the checkout, with `CRUCIBLE_PLE_HOST=1`, `--no-update-check`, the
+  deck's model name as the served id (`--model-id`), and `--vision` for
+  models with a vision tower. Slots become `--streams` (at most 8);
+  thinking off becomes `--default-thinking off`.
+* **It listens on 127.0.0.1 only.** Clients reach it through the proxy.
+* **Context is per stream.** `--ctx` applies to each stream, as vLLM's
+  context applies to each request.
+* **The proxy adapts requests to it.** Crucible's Anthropic Messages API
+  refuses fields newer than it knows. Claude Code sends several of them
+  (`context_management`, adaptive thinking, extra keys on tool
+  definitions), so the proxy removes or rewrites those, and drops
+  llama.cpp-only fields such as `cache_prompt` from chat requests.
+  `/v1/models` reports its window as `meta.n_ctx`, like llama-server.
+* **Speculation is always on.** Crucible always drafts with the model's
+  MTP head, plus prompt lookup; speculation **off** turns lookup off.
 
 ## The dashboard
 

@@ -54,7 +54,7 @@ SCHEMA = [
     _f("model_dirs", "Model Directories", "dirlist", "Models",
        "Folders scanned for models. A model is a subfolder holding a "
        ".gguf (plus any mmproj or draft head beside it), or a Hugging Face "
-       "safetensors folder (config.json + *.safetensors) for vLLM."),
+       "safetensors folder (config.json + *.safetensors) for vLLM or Crucible."),
     _f("download_dir", "Download Directory", "dir", "Models",
        "Where the Hugging Face downloader puts new models. Usually the "
        "first model directory."),
@@ -64,7 +64,9 @@ SCHEMA = [
        "Label → path to a llama-server binary. Add several to A/B a fork "
        "against upstream from the launch form. A vLLM executable (the "
        "`vllm` script in its environment's bin folder) works too, and "
-       "serves safetensors models."),
+       "serves safetensors models; so does a Crucible checkout's `crucible` "
+       "script (github.com/jaedync/crucible-strix-halo, engine built), "
+       "which serves EXL3/FP8 Qwen4 folders."),
     _f("default_backend", "Default Build", "str", "Backends",
        "Which label the launch form starts on."),
     _f("llama_port_range", "Llama Port Range", "str", "Backends",

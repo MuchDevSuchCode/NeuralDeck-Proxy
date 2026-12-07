@@ -737,7 +737,7 @@ async def ui_config():
     """What the page needs in order to stop hard-coding this machine."""
     return JSONResponse({
         "backends": list(config.BACKENDS.keys()),
-        # label -> "llama.cpp" | "vllm": which models each backend can serve
+        # label -> "llama.cpp" | "vllm" | "crucible": which models each backend can serve
         "backend_kinds": config.backend_kinds(),
         "default_backend": config.DEFAULT_BACKEND,
         "llama_ports": config.LLAMA_PORTS,

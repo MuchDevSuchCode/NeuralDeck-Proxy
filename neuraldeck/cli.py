@@ -52,6 +52,17 @@ def _doctor() -> int:
                 print(f"                   version: "
                       f"{ver or '`vllm --version` failed or timed out'}")
             continue
+        if kind == "crucible":
+            root = launcher.crucible_root(binary) if found else None
+            engine = root and (root / "build" / "engine" / "crucible-qwen4").is_file()
+            ok = ok and bool(engine)
+            state = "ok " if engine else ("NO ENGINE" if found else "MISSING")
+            print(f"  crucible         [{state}] {label}: {binary}")
+            if found:
+                print(f"                   python: {launcher.crucible_python(binary)}")
+                if not engine:
+                    print(f"                   run `make qwen4-engine` in {root}")
+            continue
         ok = ok and bool(found)
         print(f"  llama-server     [{'ok ' if found else 'MISSING'}] {label}: {binary}")
         if found:

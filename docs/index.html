@@ -218,7 +218,7 @@
 
 <div class="layout">
   <nav class="sidebar" id="sidebar" aria-label="Documentation sections">
-<ul class="toc"><li><a href="#quick-start">Quick start</a></li><li><a href="#how-it-fits-together">How it fits together</a></li><li><a href="#requirements">Requirements</a></li><li><a href="#install">Install</a><ul><li><a href="#with-the-installer-recommended">With the installer (recommended)</a></li><li><a href="#manually-or-into-an-existing-environment">Manually, or into an existing environment</a></li><li><a href="#updating">Updating</a></li></ul></li><li><a href="#backends-llamacpp-and-vllm">Backends: llama.cpp and vLLM</a><ul><li><a href="#llamacpp-builds">llama.cpp builds</a></li><li><a href="#vllm">vLLM</a></li></ul></li><li><a href="#the-dashboard">The dashboard</a><ul><li><a href="#signing-in-and-accounts">Signing in and accounts</a></li><li><a href="#dashboard-panels">Dashboard panels</a></li><li><a href="#launching-a-model">Launching a model</a></li><li><a href="#servers-and-logs">Servers and logs</a></li></ul></li><li><a href="#getting-models">Getting models</a><ul><li><a href="#the-hugging-face-downloader">The Hugging Face downloader</a></li><li><a href="#adding-models-by-hand">Adding models by hand</a></li><li><a href="#mmproj-files-which-and-when">mmproj files: which and when</a></li></ul></li><li><a href="#choosing-a-quantisation">Choosing a quantisation</a><ul><li><a href="#chat-tools">Chat tools</a></li></ul></li><li><a href="#image-generation">Image generation</a></li><li><a href="#prompt-lab">Prompt Lab</a></li><li><a href="#benchmarks">Benchmarks</a><ul><li><a href="#code-benchmark">Code benchmark</a></li></ul></li><li><a href="#android-app">Android app</a></li><li><a href="#using-the-proxy">Using the proxy</a><ul><li><a href="#endpoints">Endpoints</a></li><li><a href="#how-model-is-matched">How model is matched</a></li><li><a href="#examples">Examples</a></li></ul></li><li><a href="#how-to-recipes">How-to recipes</a></li><li><a href="#settings-reference">Settings reference</a><ul><li><a href="#models">Models</a></li><li><a href="#backends">Backends</a></li><li><a href="#launch-defaults">Launch defaults</a></li><li><a href="#vllm-1">vLLM</a></li><li><a href="#sampling">Sampling</a></li><li><a href="#chat-tools-1">Chat tools</a></li><li><a href="#image-generation-1">Image generation</a></li><li><a href="#tool-integrations">Tool integrations</a></li><li><a href="#ports">Ports</a></li><li><a href="#speech--video">Speech &amp; video</a></li><li><a href="#proxy">Proxy</a></li><li><a href="#importing-and-exporting-settings">Importing and exporting settings</a></li><li><a href="#proxy-auth-tokens">Proxy auth tokens</a></li><li><a href="#dashboard">Dashboard</a></li><li><a href="#optional-services">Optional services</a></li><li><a href="#validation-and-safety">Validation and safety</a></li></ul></li><li><a href="#configuring-without-the-page">Configuring without the page</a><ul><li><a href="#settings-not-on-the-page">Settings not on the page</a></li></ul></li><li><a href="#command-line">Command line</a></li><li><a href="#where-things-are-stored">Where things are stored</a></li><li><a href="#dashboard-api">Dashboard API</a></li><li><a href="#troubleshooting">Troubleshooting</a><ul><li><a href="#starting-and-installing">Starting and installing</a></li><li><a href="#launching-models">Launching models</a></li><li><a href="#clients-and-the-proxy">Clients and the proxy</a></li><li><a href="#models-and-downloads">Models and downloads</a></li><li><a href="#vllm-2">vLLM</a></li><li><a href="#telemetry">Telemetry</a></li></ul></li><li><a href="#security">Security</a><ul><li><a href="#exposing-both-over-one-ngrok-url">Exposing both over one ngrok URL</a></li></ul></li><li><a href="#uninstall">Uninstall</a></li><li><a href="#notes-on-portability">Notes on portability</a></li><li><a href="#documentation-site">Documentation site</a></li><li><a href="#credit">Credit</a></li><li><a href="#license">License</a></li></ul>
+<ul class="toc"><li><a href="#quick-start">Quick start</a></li><li><a href="#how-it-fits-together">How it fits together</a></li><li><a href="#requirements">Requirements</a></li><li><a href="#install">Install</a><ul><li><a href="#with-the-installer-recommended">With the installer (recommended)</a></li><li><a href="#manually-or-into-an-existing-environment">Manually, or into an existing environment</a></li><li><a href="#updating">Updating</a></li></ul></li><li><a href="#backends-llamacpp-vllm-and-crucible">Backends: llama.cpp, vLLM and Crucible</a><ul><li><a href="#llamacpp-builds">llama.cpp builds</a></li><li><a href="#vllm">vLLM</a></li><li><a href="#crucible">Crucible</a></li></ul></li><li><a href="#the-dashboard">The dashboard</a><ul><li><a href="#signing-in-and-accounts">Signing in and accounts</a></li><li><a href="#dashboard-panels">Dashboard panels</a></li><li><a href="#launching-a-model">Launching a model</a></li><li><a href="#servers-and-logs">Servers and logs</a></li></ul></li><li><a href="#getting-models">Getting models</a><ul><li><a href="#the-hugging-face-downloader">The Hugging Face downloader</a></li><li><a href="#adding-models-by-hand">Adding models by hand</a></li><li><a href="#mmproj-files-which-and-when">mmproj files: which and when</a></li></ul></li><li><a href="#choosing-a-quantisation">Choosing a quantisation</a><ul><li><a href="#chat-tools">Chat tools</a></li></ul></li><li><a href="#image-generation">Image generation</a></li><li><a href="#prompt-lab">Prompt Lab</a></li><li><a href="#benchmarks">Benchmarks</a><ul><li><a href="#code-benchmark">Code benchmark</a></li></ul></li><li><a href="#android-app">Android app</a></li><li><a href="#using-the-proxy">Using the proxy</a><ul><li><a href="#endpoints">Endpoints</a></li><li><a href="#how-model-is-matched">How model is matched</a></li><li><a href="#examples">Examples</a></li></ul></li><li><a href="#how-to-recipes">How-to recipes</a></li><li><a href="#settings-reference">Settings reference</a><ul><li><a href="#models">Models</a></li><li><a href="#backends">Backends</a></li><li><a href="#launch-defaults">Launch defaults</a></li><li><a href="#vllm-1">vLLM</a></li><li><a href="#sampling">Sampling</a></li><li><a href="#chat-tools-1">Chat tools</a></li><li><a href="#image-generation-1">Image generation</a></li><li><a href="#tool-integrations">Tool integrations</a></li><li><a href="#ports">Ports</a></li><li><a href="#speech--video">Speech &amp; video</a></li><li><a href="#proxy">Proxy</a></li><li><a href="#importing-and-exporting-settings">Importing and exporting settings</a></li><li><a href="#proxy-auth-tokens">Proxy auth tokens</a></li><li><a href="#dashboard">Dashboard</a></li><li><a href="#optional-services">Optional services</a></li><li><a href="#validation-and-safety">Validation and safety</a></li></ul></li><li><a href="#configuring-without-the-page">Configuring without the page</a><ul><li><a href="#settings-not-on-the-page">Settings not on the page</a></li></ul></li><li><a href="#command-line">Command line</a></li><li><a href="#where-things-are-stored">Where things are stored</a></li><li><a href="#dashboard-api">Dashboard API</a></li><li><a href="#troubleshooting">Troubleshooting</a><ul><li><a href="#starting-and-installing">Starting and installing</a></li><li><a href="#launching-models">Launching models</a></li><li><a href="#clients-and-the-proxy">Clients and the proxy</a></li><li><a href="#models-and-downloads">Models and downloads</a></li><li><a href="#vllm-2">vLLM</a></li><li><a href="#telemetry">Telemetry</a></li></ul></li><li><a href="#security">Security</a><ul><li><a href="#exposing-both-over-one-ngrok-url">Exposing both over one ngrok URL</a></li></ul></li><li><a href="#uninstall">Uninstall</a></li><li><a href="#notes-on-portability">Notes on portability</a></li><li><a href="#documentation-site">Documentation site</a></li><li><a href="#credit">Credit</a></li><li><a href="#license">License</a></li></ul>
   </nav>
   <div class="scrim" id="scrim"></div>
   <main id="content">
@@ -356,7 +356,7 @@ it again, and restart the proxy from the <strong>Servers</strong> panel (<strong
 <strong>Start</strong>). The proxy runs as its own process and survives dashboard
 restarts, so it keeps the old code until you restart it. Model servers
 keep running throughout.</p>
-<h2 id="backends-llamacpp-and-vllm"><a class="hash" href="#backends-llamacpp-and-vllm" aria-label="Link to this section">#</a>Backends: llama.cpp and vLLM</h2>
+<h2 id="backends-llamacpp-vllm-and-crucible"><a class="hash" href="#backends-llamacpp-vllm-and-crucible" aria-label="Link to this section">#</a>Backends: llama.cpp, vLLM and Crucible</h2>
 <p>A <strong>backend</strong> is a labeled path to a model server executable, set in
 <strong>Settings → llama-server builds</strong>. The launch form picks one per launch,
 so you can keep several and switch between them.</p>
@@ -478,6 +478,80 @@ $PY -m pip install &quot;nvidia-cuda-nvcc==13.0.*&quot;
 <p>Plugins from model publishers are third-party code that runs inside the
 server process. Read one before installing it, and pin the commit you read
 rather than tracking a branch.</p>
+<h3 id="crucible"><a class="hash" href="#crucible" aria-label="Link to this section">#</a>Crucible</h3>
+<p><a href="https://github.com/jaedync/crucible-strix-halo">Crucible</a> is an inference
+engine written for AMD Strix Halo (gfx1151). It serves <strong>EXL3 and FP8
+safetensors</strong> checkpoints of the models it has an engine for, which is
+Qwen4-35B-A3B in its current release. On this hardware it runs Qwen4 about
+twice as fast as llama.cpp for coding (<code>bench/code_bench.py</code>, same tasks,
+both timed from the client):</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th></th>
+<th>llama.cpp (Q6_K, MTP + n-gram)</th>
+<th>Crucible (EXL3 5.05 bpw)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td data-label=""><span class="cell">Six-task session</span></td>
+<td data-label="llama.cpp (Q6_K, MTP + n-gram)"><span class="cell">248 s</span></td>
+<td data-label="Crucible (EXL3 5.05 bpw)"><span class="cell">137 s</span></td>
+</tr>
+<tr>
+<td data-label=""><span class="cell">Prompt reading</span></td>
+<td data-label="llama.cpp (Q6_K, MTP + n-gram)"><span class="cell">~500 tok/s</span></td>
+<td data-label="Crucible (EXL3 5.05 bpw)"><span class="cell">~1,850 tok/s</span></td>
+</tr>
+<tr>
+<td data-label=""><span class="cell">First token, 20k-token prompt</span></td>
+<td data-label="llama.cpp (Q6_K, MTP + n-gram)"><span class="cell">41 s</span></td>
+<td data-label="Crucible (EXL3 5.05 bpw)"><span class="cell">11 s</span></td>
+</tr>
+<tr>
+<td data-label=""><span class="cell">Writing code</span></td>
+<td data-label="llama.cpp (Q6_K, MTP + n-gram)"><span class="cell">57 tok/s</span></td>
+<td data-label="Crucible (EXL3 5.05 bpw)"><span class="cell">97 tok/s</span></td>
+</tr>
+</tbody>
+</table></div>
+<p><strong>1. Build it.</strong> Clone a release tag, build the Qwen4 engine, and give the
+checkout a venv with its server's few dependencies:</p>
+<pre><code class="language-bash">git clone --depth 1 --branch v0.42.13 https://github.com/jaedync/crucible-strix-halo.git
+cd crucible-strix-halo
+make qwen4-engine                        # ~20 min; ROCm 7.2 is enough
+python3.12 -m venv .venv &amp;&amp; .venv/bin/pip install numpy Jinja2 tokenizers Pillow
+</code></pre>
+<p><strong>2. Download a checkpoint</strong> into a model directory, for example
+<code>hf download ProCreations/Qwen4-35B-A3B-EXL3-5.05bpw --local-dir ~/models/Qwen4-35B-A3B-EXL3-5.05bpw</code> (44 GB: 20 GB of it is the n-gram
+embedding table, which stays in host memory).</p>
+<p><strong>3. Add the backend</strong> in Settings, with the path to the checkout's
+<code>crucible</code> script (e.g. <code>~/crucible-strix-halo/crucible</code>). A backend whose
+executable is named <code>crucible</code> is a Crucible backend; <code>neuraldeck doctor</code>
+checks that its engine is built.</p>
+<p>What NeuralDeck does for a Crucible launch:</p>
+<ul>
+<li><strong>Only what it can run is offered.</strong> The launch form offers a Crucible
+backend for EXL3/FP8 folders of a family it has a built engine for, and
+recommends it there. vLLM is never offered for EXL3 or EXL2 weights.</li>
+<li><strong>The server is the checkout's own</strong>: <code>python -m server &lt;folder&gt;</code> run
+from the checkout, with <code>CRUCIBLE_PLE_HOST=1</code>, <code>--no-update-check</code>, the
+deck's model name as the served id (<code>--model-id</code>), and <code>--vision</code> for
+models with a vision tower. Slots become <code>--streams</code> (at most 8);
+thinking off becomes <code>--default-thinking off</code>.</li>
+<li><strong>It listens on 127.0.0.1 only.</strong> Clients reach it through the proxy.</li>
+<li><strong>Context is per stream.</strong> <code>--ctx</code> applies to each stream, as vLLM's
+context applies to each request.</li>
+<li><strong>The proxy adapts requests to it.</strong> Crucible's Anthropic Messages API
+refuses fields newer than it knows. Claude Code sends several of them
+(<code>context_management</code>, adaptive thinking, extra keys on tool
+definitions), so the proxy removes or rewrites those, and drops
+llama.cpp-only fields such as <code>cache_prompt</code> from chat requests.
+<code>/v1/models</code> reports its window as <code>meta.n_ctx</code>, like llama-server.</li>
+<li><strong>Speculation is always on.</strong> Crucible always drafts with the model's
+MTP head, plus prompt lookup; speculation <strong>off</strong> turns lookup off.</li>
+</ul>
 <h2 id="the-dashboard"><a class="hash" href="#the-dashboard" aria-label="Link to this section">#</a>The dashboard</h2>
 <p>The dashboard is at <code>http://localhost:8770</code>. It has five views: Dashboard,
 Chat, Prompt Lab, Benchmarks and Settings.</p>

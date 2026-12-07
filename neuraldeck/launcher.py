@@ -518,6 +518,97 @@ def build_vllm_argv(model: dict, *, binary: str, port: int, ctx: int,
     return argv, notes
 
 
+# ── Crucible ───────────────────────────────────────────────────────────────
+# A Crucible backend is the `crucible` script at the root of a checkout of
+# github.com/jaedync/crucible-strix-halo, with the engine built
+# (build/engine/crucible-qwen4). It serves EXL3 and FP8 safetensors folders
+# of the models it has an engine for, through the checkout's own Python HTTP
+# server: `python -m server <folder>`, run from the checkout.
+
+# config.json model_type -> the engine binary that runs it
+CRUCIBLE_ENGINES = {"qwen4_moe": "crucible-qwen4", "qwen4_moe_text": "crucible-qwen4"}
+CRUCIBLE_QUANTS = ("exl3", "fp8")
+CRUCIBLE_MAX_STREAMS = 8
+
+
+def hf_exl(model: dict) -> bool:
+    """EXL2/EXL3 weights: ExLlama's formats, which vLLM can't load."""
+    return (model.get("quant") or "").lower().startswith(("exl2", "exl3"))
+
+
+def crucible_root(binary: str) -> Path:
+    return Path(binary).resolve().parent
+
+
+def crucible_python(binary: str) -> str:
+    """The checkout's own venv if it has one (where its server's few
+    dependencies live), else the Python 3.12+ on PATH."""
+    root = crucible_root(binary)
+    for rel in (".venv/bin/python", ".venv/Scripts/python.exe"):
+        if (root / rel).is_file():
+            return str(root / rel)
+    return shutil.which("python3.12") or shutil.which("python3") or "python3"
+
+
+def crucible_loads(binary: str, model: dict) -> bool:
+    """Whether this Crucible checkout can serve the model: a safetensors
+    folder of a family it has a built engine for, in EXL3 or FP8."""
+    return _crucible_lacks(binary, model) is None
+
+
+def _crucible_lacks(binary: str, model: dict):
+    """Why this Crucible can't serve the model, or None if it can."""
+    if model.get("format") != "hf":
+        return "Crucible serves EXL3/FP8 safetensors folders, not GGUF files"
+    engine = CRUCIBLE_ENGINES.get(model.get("arch") or "")
+    if not engine:
+        return (f"Crucible has no engine for {model.get('arch') or 'this architecture'} "
+                "(it runs Qwen4-35B-A3B)")
+    quant = (model.get("quant") or "").lower()
+    if not quant.startswith(CRUCIBLE_QUANTS):
+        return (f"Crucible runs EXL3 or FP8 weights, not {quant or 'unquantized'} "
+                "ones — download an EXL3 or FP8 version")
+    if not (crucible_root(binary) / "build" / "engine" / engine).is_file():
+        return (f"build/engine/{engine} isn't built in {crucible_root(binary)} "
+                "— run `make qwen4-engine` there")
+    return None
+
+
+def build_crucible_argv(model: dict, *, binary: str, port: int, ctx: int,
+                        slots: int, thinking: str, spec: str) -> tuple:
+    """(argv, env, notes) for Crucible's server."""
+    streams = max(1, min(CRUCIBLE_MAX_STREAMS, int(slots or 1)))
+    notes = []
+    argv = [crucible_python(binary), "-m", "server", model["path"],
+            "--port", str(port), "--host", "127.0.0.1",
+            # the deck's model name is the id it serves, as for every backend
+            "--model-id", model["name"],
+            "--ctx", str(ctx), "--streams", str(streams),
+            # updates come from the checkout, not from the server at start
+            "--no-update-check",
+            "--default-thinking", "off" if thinking == "off" else "on"]
+    if streams != slots:
+        notes.append(f"Crucible serves at most {CRUCIBLE_MAX_STREAMS} streams — using {streams}")
+    notes.append("Crucible: listens on 127.0.0.1 only (clients reach it through the proxy)")
+    notes.append(f"thinking {'off' if thinking == 'off' else 'on'} by default "
+                 "(a request can still ask for it)")
+    if model.get("vision"):
+        argv.append("--vision")
+        notes.append("vision tower loaded (images accepted)")
+    if spec in ("off", "none"):
+        argv += ["--lookup", "0"]
+        notes.append("spec: MTP drafts only (prompt lookup off; Crucible's "
+                     "MTP head is always on)")
+    else:
+        notes.append("spec: MTP head + prompt lookup (Crucible's default)")
+    env = dict(os.environ)
+    # the n-gram embedding table (20 GB for Qwen4) stays in host memory,
+    # leaving the GPU's share for the model and its sessions
+    env["CRUCIBLE_PLE_HOST"] = "1"
+    env["PYTHONUNBUFFERED"] = "1"
+    return argv, env, notes
+
+
 def _threads() -> int:
     if config.THREADS > 0:
         return config.THREADS
@@ -692,7 +783,8 @@ def build_argv(model: dict, *, binary: str, port: int, ctx: int, slots: int,
     return argv, notes
 
 
-def _spawn(argv: list, log_path: Path, env: dict = None, header: str = None):
+def _spawn(argv: list, log_path: Path, env: dict = None, header: str = None,
+           cwd: str = None):
     """Start a model server detached, with its output in its own log.
 
     Detached matters: the server must survive the dashboard restarting, and
@@ -705,6 +797,8 @@ def _spawn(argv: list, log_path: Path, env: dict = None, header: str = None):
     kwargs = {"stdout": log, "stderr": subprocess.STDOUT, "stdin": subprocess.DEVNULL}
     if env is not None:
         kwargs["env"] = env
+    if cwd is not None:
+        kwargs["cwd"] = cwd
     if config.IS_WINDOWS:
         kwargs["creationflags"] = (subprocess.CREATE_NEW_PROCESS_GROUP
                                   | getattr(subprocess, "DETACHED_PROCESS", 0))
@@ -797,19 +891,24 @@ class Launcher:
         fmt = model.get("format", "gguf")
         # ValueError is the API's 400: a plain mismatch the user can fix by
         # picking the other backend
-        if fmt == "hf" and kind != "vllm":
+        if fmt == "hf" and kind == "llama.cpp":
             raise ValueError(f"'{model['name']}' is a safetensors model — "
-                             "pick a vLLM backend")
-        if fmt != "hf" and kind == "vllm":
+                             "pick a vLLM or Crucible backend")
+        if fmt != "hf" and kind != "llama.cpp":
             raise ValueError(f"'{model['name']}' is a GGUF model — pick a "
-                             "llama.cpp backend (vLLM serves safetensors "
-                             "folders)")
+                             f"llama.cpp backend ({'vLLM' if kind == 'vllm' else 'Crucible'} "
+                             "serves safetensors folders)")
+        if kind == "vllm" and hf_exl(model):
+            raise ValueError(f"'{model['name']}' has {model.get('quant')} weights, "
+                             "which vLLM can't load — pick a Crucible backend")
         if not (os.path.isfile(binary) or Path(binary).name == binary):
             raise FileNotFoundError(
-                f"{'vllm' if kind == 'vllm' else 'llama-server'} not found: "
-                f"{binary}")
+                f"{ {'vllm': 'vllm', 'crucible': 'crucible script'}.get(kind, 'llama-server')} "
+                f"not found: {binary}")
+        if kind == "crucible" and (why := _crucible_lacks(binary, model)):
+            raise ValueError(why)
         note = None
-        if kind != "vllm" and model_loads(binary, model) is False:
+        if kind == "llama.cpp" and model_loads(binary, model) is False:
             # The build would only die with "unknown model architecture" or
             # "unknown pre-tokenizer type": use one that has both, preferring
             # one that can also run the model's draft head, else in the
@@ -817,7 +916,7 @@ class Launcher:
             lacks = _cant_load(binary, model)
             want = f"draft-{model.get('draft_kind') or 'mtp'}" if model.get("draft_path") else None
             ok = [(label, path) for label, path in config.BACKENDS.items()
-                  if label != backend and config.backend_kind(path) != "vllm"
+                  if label != backend and config.backend_kind(path) == "llama.cpp"
                   and os.path.isfile(path) and model_loads(path, model)]
             if not ok:
                 raise ValueError(f"no llama.cpp backend here knows {lacks} "
@@ -856,7 +955,7 @@ class Launcher:
                 port = procs.next_free_llama_port(instances)
         elif instances:
             port, mode = procs.next_free_llama_port(instances), "additive"
-            if port is not None and not force and kind != "vllm":
+            if port is not None and not force and kind == "llama.cpp":
                 self._check_vram(model)
         else:
             port, mode = procs.next_free_llama_port(instances), "first"
@@ -917,9 +1016,21 @@ class Launcher:
                     port = alt
 
             log_path = config.LOG_DIR / f"{model['name']}.log"
-            vllm = config.backend_kind(binary) == "vllm"
+            kind = config.backend_kind(binary)
+            vllm = kind == "vllm"
             wait = {}
-            if vllm:
+            if kind == "crucible":
+                argv, env, notes = await asyncio.to_thread(
+                    build_crucible_argv, model, binary=binary, port=port,
+                    ctx=ctx, slots=slots, thinking=thinking, spec=spec)
+                # its server loads the weights, builds the conversation
+                # cache and warms up: a few minutes on a cold disk
+                wait = {"served": model["name"], "max_wait": 900.0,
+                        "env": env, "what": "crucible",
+                        "cwd": str(crucible_root(binary)),
+                        "header": f"{procs.CRUCIBLE_LOG_MARK} "
+                                  f"model={model['name']}"}
+            elif vllm:
                 frac, note = await self._vllm_frac(model, force,
                                                    settle=bool(replace or stop))
                 if frac is None:
@@ -948,6 +1059,9 @@ class Launcher:
             if vllm:
                 self.say(f"max-model-len {ctx} per request · up to {slots} "
                          "concurrent")
+            elif kind == "crucible":
+                self.say(f"ctx {ctx} per stream · up to "
+                         f"{min(slots, CRUCIBLE_MAX_STREAMS)} concurrent")
             else:
                 self.say(f"ctx {ctx} total / {ctx // max(1, slots)} per slot")
             self.say(f"log: {log_path}")
@@ -999,7 +1113,7 @@ class Launcher:
     async def _spawn_and_wait(self, argv: list, log_path: Path, port: int,
                               max_wait: float = 600.0, served: str = None,
                               env: dict = None, what: str = "llama-server",
-                              header: str = None) -> tuple:
+                              header: str = None, cwd: str = None) -> tuple:
         """(ready, exited_by_itself). A server that is not ready in time is
         stopped here, never left loading beside whatever comes next.
 
@@ -1009,7 +1123,7 @@ class Launcher:
         """
         self.say("$ " + _display(argv))
         try:
-            proc = await asyncio.to_thread(_spawn, argv, log_path, env, header)
+            proc = await asyncio.to_thread(_spawn, argv, log_path, env, header, cwd)
         except Exception as e:
             self.say(f"[error] could not start {what}: {e}")
             return False, True

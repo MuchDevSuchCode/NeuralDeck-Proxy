@@ -184,17 +184,19 @@ def backend_of(exe, cmd: str) -> str:
 
 
 def llama_instances() -> list:
-    """Every running model server — llama-server and vLLM — with what it
-    was launched with. Each entry's "kind" says which."""
+    """Every running model server — llama-server, vLLM and Crucible — with
+    what it was launched with. Each entry's "kind" says which."""
     out, seen = [], set()
-    vllm_procs = []
+    vllm_procs, crucible_procs = [], []
     for p in psutil.process_iter(["name", "cmdline", "status", "ppid"]):
         try:
             if (p.info["name"] or "") not in LLAMA_NAMES:
                 if p.info["status"] != psutil.STATUS_ZOMBIE \
-                        and (p.info["name"] or "") not in _WRAPPERS \
-                        and _vllm_script(p.info["cmdline"] or []) is not None:
-                    vllm_procs.append(p)
+                        and (p.info["name"] or "") not in _WRAPPERS:
+                    if _vllm_script(p.info["cmdline"] or []) is not None:
+                        vllm_procs.append(p)
+                    elif _crucible_root(p) is not None:
+                        crucible_procs.append(p)
                 continue
             # An exited server nobody has reaped yet: no port, no command
             # line, and nothing to stop.
@@ -268,12 +270,94 @@ def llama_instances() -> list:
             out.append({**(metrics(proc) or {"pid": p.pid}), **inst})
         except Exception:
             continue
+    for p in crucible_procs:
+        try:
+            inst = _crucible_instance(p)
+            seen.add(p.pid)
+            proc = _llama_cache.get(p.pid)
+            if proc is None:
+                p.cpu_percent(None)
+                _llama_cache[p.pid] = proc = p
+            m = metrics(proc) or {"pid": p.pid}
+            # the engine is the server's child: its memory is the model's
+            try:
+                m["rss"] = (m.get("rss") or 0) + sum(
+                    k.memory_info().rss for k in p.children(recursive=True))
+            except Exception:
+                pass
+            out.append({**m, **inst})
+        except Exception:
+            continue
     for pid in [k for k in _llama_cache if k not in seen]:
         del _llama_cache[pid]
     for port in [k for k in _vllm_scrape if k not in
                  {i["port"] for i in out if i.get("kind") == "vllm"}]:
         _vllm_scrape.pop(port, None)
     return sorted(out, key=lambda i: i["port"] or 0)
+
+
+# ── Crucible instances ─────────────────────────────────────────────────────
+# Crucible's server is `python -m server <folder> …` run from its checkout:
+# recognized by that command line and a working directory that is a
+# Crucible checkout (its `crucible` script and server package).
+
+def _crucible_server_at(cmd: list):
+    """Index of `server` in `python [switches] -m server …`, or None."""
+    if not cmd or not os.path.basename(cmd[0]).lower().startswith("python"):
+        return None
+    for j in range(1, len(cmd) - 1):
+        if cmd[j] == "-m":
+            return j + 1 if cmd[j + 1] == "server" else None
+        if not cmd[j].startswith("-"):
+            return None
+    return None
+
+
+def _crucible_root(p):
+    """The Crucible checkout this process serves from, or None."""
+    if _crucible_server_at(p.info["cmdline"] or []) is None:
+        return None
+    try:
+        cwd = Path(p.cwd())
+    except Exception:
+        return None
+    if (cwd / "crucible").is_file() and (cwd / "server" / "__main__.py").is_file():
+        return cwd
+    return None
+
+
+def _crucible_instance(p) -> dict:
+    cmd = p.info["cmdline"] or []
+    i = _crucible_server_at(cmd)
+    a = _vllm_args(cmd[i + 1:])                # positional folder + flags
+    model = a.get("model")
+
+    def num(flag, default=None):
+        try:
+            return int(a.get(flag))
+        except (TypeError, ValueError):
+            return default
+    port = num("--port", 8790)
+    ctx = num("--ctx")
+    streams = max(1, num("--streams", 1))
+    alias = a.get("--model-id") if isinstance(a.get("--model-id"), str) else "crucible"
+    root = _crucible_root(p)
+    return {
+        "port": port, "alias": alias, "ctx_total": ctx, "ctx": ctx,
+        "slots": streams,
+        "spec": "mtp" if a.get("--lookup") == "0" else "mtp+lookup",
+        "draft_model": None, "mmproj": None, "kv_type": None,
+        "reasoning_budget": None, "embeddings": False,
+        "vision": "--vision" in cmd,
+        "reasoning": a.get("--default-thinking") if isinstance(
+            a.get("--default-thinking"), str) else None,
+        "model_path": os.path.basename(str(model).rstrip("/\\")) if isinstance(model, str) else None,
+        # --ctx is each stream's own
+        "ctx_per_req": ctx,
+        "kv_tokens": None, "kv_pct": None,
+        "backend": backend_of(str(root / "crucible") if root else None, " ".join(cmd)),
+        "kind": "crucible",
+    }
 
 
 # ── vLLM instances ─────────────────────────────────────────────────────────
@@ -654,12 +738,16 @@ def tail_text(path, n_bytes: int = 262144) -> str:
 # The launcher opens every vLLM log with this line; vLLM's own startup
 # banner identifies logs of instances started some other way.
 VLLM_LOG_MARK = "[neuraldeck] backend=vllm"
-_VLLM_LOG_SIGNS = (VLLM_LOG_MARK, "vLLM API server version", "(APIServer pid=")
+# Crucible's logs have none of llama.cpp's timing lines either.
+CRUCIBLE_LOG_MARK = "[neuraldeck] backend=crucible"
+_VLLM_LOG_SIGNS = (VLLM_LOG_MARK, "vLLM API server version", "(APIServer pid=",
+                   CRUCIBLE_LOG_MARK, "Crucible is ready at")
 _log_kind: dict = {}     # (path, inode) -> is vLLM
 
 
 def is_vllm_log(path) -> bool:
-    """Whether an instance log was written by vLLM. Only the head is read,
+    """Whether an instance log was written by vLLM (or Crucible: neither
+    writes llama.cpp's timing lines). Only the head is read,
     and the answer is kept per file (a rotated log is a new inode)."""
     try:
         key = (str(path), os.stat(path).st_ino)
