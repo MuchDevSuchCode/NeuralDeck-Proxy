@@ -476,7 +476,11 @@ reason listed under the controls. Each model row shows which it will get:
 * **spec**: `auto` when the model has a draft head; `ngram` for a coding
   model without one. A block draft (DFlash, DSpark) drafts 16 tokens, its
   trained size, except Inkling 2's, which drafts 4: it accepts short
-  drafts far better (code 28 → 39 tok/s; 8 or 16 are slower).
+  drafts far better (code 28 → 39 tok/s; 8 or 16 are slower). Qwen4's MTP
+  head drafts 2 tokens instead of the build's 3, with n-gram drafts from
+  the prompt beside it (`--spec-type draft-mtp,ngram-mod`): on the code
+  benchmark it writes 48 → 57 tok/s, and returns an edited file at 139
+  tok/s instead of 56.
 * **sampling**: the publisher's settings from the GGUF header
   (`general.sampling.*`: temp, top-k, top-p, min-p, repeat penalty), or a
   known family's (gpt-oss, Mistral Nemo, Qwen3-VL Instruct). They replace
@@ -973,6 +977,41 @@ marked as such. Every Prompt Lab run is added to the benchmarks.
 
 History is kept in `bench.jsonl` in the data directory, capped at the
 newest 5,000 runs.
+
+Hover a column label for what it measures.
+
+### Code benchmark
+
+The standard bench is one short prompt at an empty context. Coding is
+different: prompts carry whole files, answers repeat code already in the
+prompt, and follow-up turns reuse a long context. `bench/code_bench.py`
+runs six such tasks against a llama-server, built from this repo's own
+source (pinned to one commit, so runs stay comparable):
+
+| Task | What it is |
+| --- | --- |
+| `new` | write a module from a short spec |
+| `tests` | write pytest tests for a ~1.5k-token file |
+| `fix` | find and fix two bugs planted in that file |
+| `edit` | add a rule to a ~2.5k-token file and return the whole file (mostly copying) |
+| `repo-qa` | answer with code over three files, ~20k tokens of context |
+| `follow-up` | a second turn on that context (prompt cache reuse) |
+
+Each run starts a fresh session, so files are read as in a new chat.
+Per task it reports context size and how much was cached, prompt reading
+speed, time to first token, writing speed, draft acceptance and wall time;
+then the session total and the **effective** rate: generated tokens per
+second of waiting, prompt reading included. The model's own sampling is
+used with a fixed seed (`--greedy` for temperature 0), at most 3,000
+tokens per answer.
+
+```bash
+python bench/code_bench.py                         # the server on :8081
+python bench/code_bench.py --port 8082 --runs 2 --save a.json --label "n=3"
+python bench/code_bench.py --compare a.json b.json # side by side
+```
+
+Requests show up in the Benchmarks tab as traffic, like any client's.
 
 ## Android app
 
