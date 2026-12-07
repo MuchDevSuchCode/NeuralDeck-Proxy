@@ -653,8 +653,9 @@ none saved, the <strong>recommended</strong> ones for best performance, each wit
 reason listed under the controls. Each model row shows which it will get:
 ⚙ saved, ✦ recommended. The recommendations:</p>
 <ul>
-<li><strong>backend</strong>: one that can load the model at all (its architecture is in
-the build's <code>libllama</code>, and a fork-only tensor type such as Bonsai's
+<li><strong>backend</strong>: one that can load the model at all (its architecture and
+its pre-tokenizer, <code>tokenizer.ggml.pre</code>, are in the build's <code>libllama</code>,
+and a fork-only tensor type such as Bonsai's
 <code>PTQ1_0</code>/<code>PQ2_0</code> is in its <code>libggml</code>); builds that can't are shown but
 can't be picked. Qwen3.5-architecture models (Ornith, Qwen3.8) get a
 backend labeled <code>rdna</code> when there is one (it reads their prompts ~20%
@@ -695,7 +696,7 @@ the recommended one.</p>
 <tbody>
 <tr>
 <td data-label="Control"><span class="cell"><strong>backend</strong></span></td>
-<td data-label="Meaning"><span class="cell">which server build to use (vLLM backends are labeled). A llama.cpp build that doesn't know the model's architecture (its name isn't in the build's <code>libllama</code>) is swapped for one that does before launching, preferring one that can also run the model's draft head, and the launch log says so</span></td>
+<td data-label="Meaning"><span class="cell">which server build to use (vLLM backends are labeled). A llama.cpp build that doesn't know the model's architecture or pre-tokenizer (the name isn't in the build's <code>libllama</code>; Qwen4's <code>qwen4exp</code> architecture arrived before its <code>qwen4</code> tokenizer) is swapped for one that does before launching, preferring one that can also run the model's draft head, and the launch log says so</span></td>
 </tr>
 <tr>
 <td data-label="Control"><span class="cell"><strong>slots</strong></span></td>
@@ -2564,7 +2565,7 @@ The backend doesn't support that head. Gemma 4 assistant heads and some
 NextN heads need a fork with <code>draft-mtp</code> support; the launch log says
 <em>retrying without speculative decoding</em> when a head failed to load. The
 model still runs normally.</p>
-<p><strong><code>unknown model architecture</code> or <code>unknown quantization type</code> in the launch log.</strong>
+<p><strong><code>unknown model architecture</code>, <code>unknown pre-tokenizer type</code> or <code>unknown quantization type</code> in the launch log.</strong>
 The build is too old for that model, or the format needs a specific fork
 (for example ternary <code>PTQ1_0</code>/<code>PQ2_0</code> models need the fork that
 introduced them). Add a suitable build as another backend.</p>

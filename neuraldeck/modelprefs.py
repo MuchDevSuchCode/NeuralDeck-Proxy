@@ -138,7 +138,7 @@ def recommend(model: dict) -> dict:
               if (config.backend_kind(path) == "vllm") == hf and os.path.isfile(path)]
     if not hf:
         usable = [(l, p) for l, p in usable
-                  if launcher.arch_supported(p, model.get("arch")) is not False]
+                  if launcher.model_loads(p, model) is not False]
         q = FORK_QUANT.search(os.path.basename(model.get("path") or "")) \
             or FORK_QUANT.search(model["name"])
         if q:
@@ -166,6 +166,9 @@ def recommend(model: dict) -> dict:
                                          else "the default build can't load this model"))
     if backend is None:
         backend = config.DEFAULT_BACKEND
+        if not hf and not usable:
+            why.append("no backend here can load it (its architecture or "
+                       "tokenizer is too new): add a newer llama.cpp build")
 
     ctx = config.CTX_DEFAULT
     if CODER.search(model["name"]) and not model.get("embed"):

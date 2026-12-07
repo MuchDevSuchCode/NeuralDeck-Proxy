@@ -163,6 +163,7 @@ def _entry(main: Path, mmproj, draft, root: Path) -> dict:
         "sampling": dict(info.get("sampling") or {}),
         "ctx_train": info.get("ctx_train"),
         "arch": info["arch"],
+        "pre": info.get("pre"),
     }
 
 

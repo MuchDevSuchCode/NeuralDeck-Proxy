@@ -127,6 +127,43 @@ def arch_supported(binary: str, arch: str):
     return (b"\0" + arch.encode() + b"\0") in data
 
 
+def tokenizer_supported(binary: str, pre: str):
+    """Whether a build knows a GGUF's pre-tokenizer (tokenizer.ggml.pre):
+    True, False, or None when it can't be told. A build that knows the
+    architecture can still die with "unknown pre-tokenizer type" (Qwen4 on
+    b11718). The names are string literals in libllama, like the
+    architectures; "llama3" is the marker that the table is there at all.
+    Matched by their end only: compilers merge a literal into a longer one
+    ending the same ("qwen2" inside "…-qwen2"), so it may have no NUL
+    before it."""
+    if not pre or pre == "default" or not binary:
+        return None
+    folder = Path(binary).parent
+    lib = next((c for c in (folder / "libllama.so", folder / "libllama.dylib",
+                            folder / "llama.dll", Path(binary)) if c.is_file()), None)
+    data = _lib_bytes(lib) if lib is not None else None
+    if not data or b"\0llama3\0" not in data:
+        return None
+    return (pre.encode() + b"\0") in data
+
+
+def model_loads(binary: str, model: dict):
+    """Whether a build can load a GGUF model: False when it lacks the
+    model's architecture or its pre-tokenizer, else True or None (unknown)."""
+    a = arch_supported(binary, model.get("arch"))
+    t = tokenizer_supported(binary, model.get("pre"))
+    if a is False or t is False:
+        return False
+    return True if a else None
+
+
+def _cant_load(binary: str, model: dict) -> str:
+    """What a build lacks for this model, for messages."""
+    if arch_supported(binary, model.get("arch")) is False:
+        return f"the '{model.get('arch')}' architecture"
+    return f"the '{model.get('pre')}' tokenizer"
+
+
 def quant_supported(binary: str, qtype: str):
     """Whether a build's ggml knows a tensor type by name (e.g. pq2_0, a
     fork's ternary type): True, False, or None when it can't be told."""
@@ -757,22 +794,23 @@ class Launcher:
                 f"{'vllm' if kind == 'vllm' else 'llama-server'} not found: "
                 f"{binary}")
         note = None
-        arch = model.get("arch")
-        if kind != "vllm" and arch_supported(binary, arch) is False:
-            # The build would only die with "unknown model architecture":
-            # use one that has it, preferring one that can also run the
-            # model's draft head, else in the configured order.
+        if kind != "vllm" and model_loads(binary, model) is False:
+            # The build would only die with "unknown model architecture" or
+            # "unknown pre-tokenizer type": use one that has both, preferring
+            # one that can also run the model's draft head, else in the
+            # configured order.
+            lacks = _cant_load(binary, model)
             want = f"draft-{model.get('draft_kind') or 'mtp'}" if model.get("draft_path") else None
             ok = [(label, path) for label, path in config.BACKENDS.items()
                   if label != backend and config.backend_kind(path) != "vllm"
-                  and os.path.isfile(path) and arch_supported(path, arch)]
+                  and os.path.isfile(path) and model_loads(path, model)]
             if not ok:
-                raise ValueError(f"no llama.cpp backend here knows the '{arch}' "
-                                 f"architecture ({backend} doesn't) — it needs a "
-                                 "newer llama.cpp build")
+                raise ValueError(f"no llama.cpp backend here knows {lacks} "
+                                 f"({backend} doesn't) — it needs a newer "
+                                 "llama.cpp build")
             ok.sort(key=lambda lp: not (want and want in caps(lp[1])["spec_types"]))
-            note = (f"{backend} can't load '{arch}' models — using {ok[0][0]}, "
-                    "which can")
+            note = (f"{backend} doesn't know {lacks} — using {ok[0][0]}, "
+                    "which does")
             backend, binary = ok[0]
 
         instances = procs.llama_instances()

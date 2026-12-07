@@ -457,8 +457,9 @@ none saved, the **recommended** ones for best performance, each with its
 reason listed under the controls. Each model row shows which it will get:
 ⚙ saved, ✦ recommended. The recommendations:
 
-* **backend**: one that can load the model at all (its architecture is in
-  the build's `libllama`, and a fork-only tensor type such as Bonsai's
+* **backend**: one that can load the model at all (its architecture and
+  its pre-tokenizer, `tokenizer.ggml.pre`, are in the build's `libllama`,
+  and a fork-only tensor type such as Bonsai's
   `PTQ1_0`/`PQ2_0` is in its `libggml`); builds that can't are shown but
   can't be picked. Qwen3.5-architecture models (Ornith, Qwen3.8) get a
   backend labeled `rdna` when there is one (it reads their prompts ~20%
@@ -493,7 +494,7 @@ The launch settings:
 
 | Control | Meaning |
 | --- | --- |
-| **backend** | which server build to use (vLLM backends are labeled). A llama.cpp build that doesn't know the model's architecture (its name isn't in the build's `libllama`) is swapped for one that does before launching, preferring one that can also run the model's draft head, and the launch log says so |
+| **backend** | which server build to use (vLLM backends are labeled). A llama.cpp build that doesn't know the model's architecture or pre-tokenizer (the name isn't in the build's `libllama`; Qwen4's `qwen4exp` architecture arrived before its `qwen4` tokenizer) is swapped for one that does before launching, preferring one that can also run the model's draft head, and the launch log says so |
 | **slots** | parallel requests. llama.cpp splits the context across them; vLLM uses it as `--max-num-seqs` |
 | **ctx** | context size in tokens. The note beside it shows the per-request budget |
 | **spec** | `auto` uses the model's draft head when it has one (MTP, or a DFlash/EAGLE-3/DSpark draft as `--spec-type draft-dflash` etc.); `ngram` drafts from the context and needs no draft model; `off` disables speculation (useful for A/B timing) |
@@ -1566,7 +1567,7 @@ NextN heads need a fork with `draft-mtp` support; the launch log says
 *retrying without speculative decoding* when a head failed to load. The
 model still runs normally.
 
-**`unknown model architecture` or `unknown quantization type` in the launch log.**
+**`unknown model architecture`, `unknown pre-tokenizer type` or `unknown quantization type` in the launch log.**
 The build is too old for that model, or the format needs a specific fork
 (for example ternary `PTQ1_0`/`PQ2_0` models need the fork that
 introduced them). Add a suitable build as another backend.

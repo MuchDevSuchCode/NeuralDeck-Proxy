@@ -35,7 +35,7 @@ def _read_str(f) -> bytes:
 
 def _scan(path: str) -> dict:
     """Walk the KV block once, answering both questions in a single pass."""
-    out = {"mtp": False, "thinking": False, "arch": None, "strength": False, "sampling": {}, "ctx_train": None}
+    out = {"mtp": False, "thinking": False, "arch": None, "strength": False, "sampling": {}, "ctx_train": None, "pre": None}
     with open(path, "rb") as f:
         if f.read(4) != b"GGUF":
             raise ValueError("not a GGUF file")
@@ -61,6 +61,10 @@ def _scan(path: str) -> dict:
                     out["thinking"] = b"think" in low or out["strength"]
                 elif key == b"general.architecture":
                     out["arch"] = val.decode(errors="replace")
+                elif key == b"tokenizer.ggml.pre":
+                    # the pre-tokenizer: a build that lacks it fails to load
+                    # the model just as one that lacks the architecture does
+                    out["pre"] = val.decode(errors="replace")
             elif vtype in _SIZES:
                 val = f.read(_SIZES[vtype])
                 if key.endswith(b".context_length") and vtype in (4, 5, 10, 11):
@@ -95,14 +99,14 @@ def info(path: str) -> dict:
     try:
         mtime = os.path.getmtime(path)
     except OSError:
-        return {"mtp": False, "thinking": False, "arch": None, "strength": False, "sampling": {}, "ctx_train": None}
+        return {"mtp": False, "thinking": False, "arch": None, "strength": False, "sampling": {}, "ctx_train": None, "pre": None}
     hit = _cache.get(path)
     if hit and hit[0] == mtime:
         return hit[1]
     try:
         out = _scan(path)
     except Exception:
-        out = {"mtp": False, "thinking": False, "arch": None, "strength": False, "sampling": {}, "ctx_train": None}
+        out = {"mtp": False, "thinking": False, "arch": None, "strength": False, "sampling": {}, "ctx_train": None, "pre": None}
     _cache[path] = (mtime, out)
     return out
 
