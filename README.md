@@ -1038,7 +1038,7 @@ request must carry one, as `Authorization: Bearer <token>` or `x-api-key`.
 | Endpoint | Behavior |
 | --- | --- |
 | `POST /v1/chat/completions` | routed by `model`. `input_audio` parts are transcribed; `video_url` parts become frames for vision models |
-| `POST /v1/messages` | the Anthropic Messages API, routed the same way (llama-server and vLLM both speak it) |
+| `POST /v1/messages` | the Anthropic Messages API, routed the same way (llama-server and vLLM both speak it). A reasoning effort (`output_config.effort`, as Claude Code sends; `reasoning_effort` on chat completions) is fitted to the llama-server: dropped when the model was launched with thinking off, and otherwise moved to the nearest level its chat template takes (Qwen4 takes low/high/xhigh, so `medium` becomes `high` and `max` `xhigh`). Templates such as Qwen4's raise on anything else, which Claude Code reports as "Context limit reached" |
 | `POST /v1/messages/count_tokens` | Anthropic token counting |
 | `POST /v1/completions`, `/v1/embeddings`, `/v1/responses`, `/v1/rerank` … | routed by `model` when the body names one. An embedding server (started with `--embeddings`) answers only `/v1/embeddings`: chat, completions and messages naming it get a 400, and requests without a model never fall back to it |
 | `POST /v1/multimodal` | one multipart form with `text`, `images`, `videos`, `audio`, `system`, `model` and `stream` fields |

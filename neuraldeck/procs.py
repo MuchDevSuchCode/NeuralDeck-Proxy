@@ -108,7 +108,8 @@ _FLAGS_INT = {"-c": "ctx_total", "--ctx-size": "ctx_total",
               "-np": "slots", "--parallel": "slots",
               "--reasoning-budget": "reasoning_budget"}
 _FLAGS_STR = {"--port": "port", "--alias": "alias", "--spec-type": "spec",
-              "-ctk": "kv_type", "--cache-type-k": "kv_type"}
+              "-ctk": "kv_type", "--cache-type-k": "kv_type",
+              "--reasoning": "reasoning", "-rea": "reasoning"}
 _FLAGS_PATH = {"-md": "draft_model", "--model-draft": "draft_model",
                "--spec-draft-model": "draft_model", "--mmproj": "mmproj",
                "-m": "model_path", "--model": "model_path"}
@@ -203,7 +204,7 @@ def llama_instances() -> list:
             inst = {"port": None, "alias": None, "ctx_total": None, "slots": 1,
                     "spec": None, "draft_model": None, "mmproj": None,
                     "kv_type": None, "reasoning_budget": None,
-                    "embeddings": False, "model_path": None}
+                    "embeddings": False, "model_path": None, "reasoning": None}
             for i, arg in enumerate(cmd):
                 nxt = cmd[i + 1] if i + 1 < len(cmd) else None
                 if arg == "--embeddings":

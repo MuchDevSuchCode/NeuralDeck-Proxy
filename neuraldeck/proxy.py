@@ -234,9 +234,14 @@ async def discover_instances(ttl: float = 10.0) -> list:
                 return await probe_vllm(port, base)
             alias = (props.get("model_alias")
                      or os.path.basename(props.get("model_path") or ""))
+            tc = props.get("chat_template_caps") or {}
             return [{"port": port, "base": base, "alias": alias,
                      "modalities": props.get("modalities") or {},
-                     "kind": "llama.cpp"}]
+                     "kind": "llama.cpp",
+                     # the reasoning efforts the chat template takes; some
+                     # templates raise on any other (Qwen4: low/high/xhigh)
+                     "effort_levels": tc.get("reasoning_effort_levels") or [],
+                     "effort_rejected": tc.get("reasoning_effort_rejected") or []}]
         except Exception:
             return None
 
@@ -262,23 +267,78 @@ async def discover_instances(ttl: float = 10.0) -> list:
             return _instances_cache["list"]
         found = await asyncio.gather(*[probe(p) for p in _probe_ports()])
         instances = [i for f in found if f for i in f]
-        embed = await asyncio.to_thread(_embedding_ports)
+        local = await asyncio.to_thread(_local_flags)
         for i in instances:
-            i["embeddings"] = i.get("port") in embed
+            flags = local.get(i.get("port")) or {}
+            i["embeddings"] = bool(flags.get("embeddings"))
+            i["reasoning_off"] = flags.get("reasoning") == "off"
         _instances_cache.update(ts=time.monotonic(), list=instances)
         return instances
 
 
-def _embedding_ports() -> set:
-    """Ports of the local llama-servers started with --embeddings. /props
-    doesn't say, and such a server still answers a chat request, with
-    gibberish: an embedding model was never trained to write."""
+def _local_flags() -> dict:
+    """Launch flags of the local llama-servers, by port, that /props
+    doesn't report: --embeddings (such a server still answers a chat
+    request, with gibberish: an embedding model was never trained to
+    write) and --reasoning off."""
     from . import procs
     try:
-        return {i["port"] for i in procs.llama_instances()
-                if i.get("embeddings") and i.get("port")}
+        return {i["port"]: i for i in procs.llama_instances()
+                if i.get("port") and i.get("kind", "llama.cpp") != "vllm"}
     except Exception:
-        return set()
+        return {}
+
+
+# Reasoning efforts from least to most. Clients send their own scale
+# (Claude Code: low/medium/high/xhigh/max as output_config.effort); a chat
+# template that knows only some levels raises on the others.
+_EFFORTS = ("none", "off", "minimal", "low", "medium", "high", "xhigh", "max")
+
+
+def _fit_effort(effort, target: dict):
+    """The effort to forward to a llama-server: None to drop it. A server
+    launched with thinking off keeps it off (llama.cpp would pass the
+    effort to the template beside enable_thinking=false, and templates such
+    as Qwen4's raise on the conflict); an effort the template doesn't take
+    becomes the nearest one it does, rounding up."""
+    if not isinstance(effort, str) or target.get("kind") != "llama.cpp":
+        return effort
+    if target.get("reasoning_off"):
+        return None
+    levels = target.get("effort_levels") or []
+    if effort in levels or effort in ("none", "off") or not levels \
+            or effort not in _EFFORTS:
+        return effort
+    want = _EFFORTS.index(effort)
+    ranked = [l for l in levels if l in _EFFORTS]
+    if not ranked:
+        return None
+    return min(ranked, key=lambda l: (abs(_EFFORTS.index(l) - want),
+                                      -_EFFORTS.index(l)))
+
+
+def _fit_payload_effort(payload: dict, target: dict) -> bool:
+    """Adjust a request's reasoning effort (Anthropic output_config.effort,
+    OpenAI reasoning_effort) to the target server. True if changed."""
+    changed = False
+    oc = payload.get("output_config")
+    for holder, key in ((oc if isinstance(oc, dict) else None, "effort"),
+                        (payload, "reasoning_effort")):
+        if holder is None or key not in holder:
+            continue
+        new = _fit_effort(holder[key], target)
+        if new != holder[key]:
+            print(f"[route] reasoning effort {holder[key]!r} -> "
+                  f"{new if new is not None else 'dropped'} for "
+                  f"{target.get('alias')}" + (" (launched with thinking off)"
+                                              if target.get("reasoning_off") else ""),
+                  flush=True)
+            if new is None:
+                del holder[key]
+            else:
+                holder[key] = new
+            changed = True
+    return changed
 
 
 async def pick_backend(model: Optional[str], generate: bool = False) -> dict:
@@ -1144,6 +1204,7 @@ async def chat_completions(request: Request):
         # clean HTTP error even for a streaming request.
         await rewrite_audio_parts(messages)
         await rewrite_video_parts(messages, target.get("modalities"))
+    _fit_payload_effort(body, target)
     # everything else — stream_options included — goes through untouched
     _vllm_model(body, target)
 
@@ -1278,6 +1339,8 @@ async def _route_anthropic_inner(request: Request, path: str) -> StreamingRespon
     target = await pick_backend(model, generate=path == "/v1/messages")
     print(f"[route] anthropic {path} requested={model!r} -> :{target.get('port')} "
           f"({target.get('alias') or 'static default'}){shape}", flush=True)
+    if isinstance(payload, dict) and _fit_payload_effort(payload, target):
+        content = json.dumps(payload).encode()
     # vLLM (0.30 and later) serves the Anthropic Messages API itself
     if _is_vllm(target) and isinstance(payload, dict) \
             and _vllm_model(payload, target):

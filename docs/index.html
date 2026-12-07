@@ -1514,7 +1514,7 @@ request must carry one, as <code>Authorization: Bearer &lt;token&gt;</code> or <
 </tr>
 <tr>
 <td data-label="Endpoint"><span class="cell"><code>POST /v1/messages</code></span></td>
-<td data-label="Behavior"><span class="cell">the Anthropic Messages API, routed the same way (llama-server and vLLM both speak it)</span></td>
+<td data-label="Behavior"><span class="cell">the Anthropic Messages API, routed the same way (llama-server and vLLM both speak it). A reasoning effort (<code>output_config.effort</code>, as Claude Code sends; <code>reasoning_effort</code> on chat completions) is fitted to the llama-server: dropped when the model was launched with thinking off, and otherwise moved to the nearest level its chat template takes (Qwen4 takes low/high/xhigh, so <code>medium</code> becomes <code>high</code> and <code>max</code> <code>xhigh</code>). Templates such as Qwen4's raise on anything else, which Claude Code reports as &quot;Context limit reached&quot;</span></td>
 </tr>
 <tr>
 <td data-label="Endpoint"><span class="cell"><code>POST /v1/messages/count_tokens</code></span></td>
