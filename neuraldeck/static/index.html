@@ -397,6 +397,8 @@
   .tabs { display:flex; gap:6px; margin-bottom:2px; }
   .tabs button.active { background:color-mix(in srgb, var(--cyan) 14%, transparent); }
   table { width:100%; border-collapse:collapse; font-variant-numeric:tabular-nums; }
+  #bn-agg th[title], #bn-runs th[title] { cursor:help; text-decoration:underline dotted;
+    text-underline-offset:3px; text-decoration-color:color-mix(in srgb, currentColor 45%, transparent); }
   th { text-align:left; color:var(--muted); font-size:11px; font-weight:500;
        text-transform:uppercase; letter-spacing:.5px; padding:2px 6px; border-bottom:1px solid var(--grid); }
   td { padding:2px 6px; font-size:12px; border-bottom:1px solid var(--grid); }
@@ -1348,15 +1350,31 @@
     </div>
     <div id="bn-chart" style="margin-bottom:12px"></div>
     <div class="tblwrap" style="margin-bottom:16px"><table id="bn-agg"><thead><tr>
-      <th>Model</th><th>Backend</th><th>Spec</th><th class="num">Accept</th><th class="num">Runs</th><th class="num">TTFT Med</th>
-      <th class="num">Prefill Med (tok/s)</th><th class="num">Decode Med (tok/s)</th><th class="num">Decode Best (tok/s)</th>
+      <th title="The model that answered">Model</th>
+      <th title="The server build that ran it (atomic, mainline, upstream, vLLM …)">Backend</th>
+      <th title="Speculative decoding: a draft (MTP head, DFlash, n-gram …) guesses several tokens ahead and the model checks them all at once. — means none">Spec</th>
+      <th class="num" title="Draft acceptance (median): the share of drafted tokens the model kept. Higher means more free tokens per step, so faster decoding">Accept</th>
+      <th class="num" title="How many runs this row is the median of">Runs</th>
+      <th class="num" title="Time to first token (median): from sending the request to the first word of the answer. Mostly time spent reading the prompt">TTFT Med</th>
+      <th class="num" title="Prefill speed (median): how fast the prompt is read, in tokens per second. Matters most for long prompts: pasted files, long chats, documents">Prefill Med (tok/s)</th>
+      <th class="num" title="Decode speed (median): how fast the answer is written, in tokens per second. A token is about ¾ of a word">Decode Med (tok/s)</th>
+      <th class="num" title="Decode speed of the fastest run in the group">Decode Best (tok/s)</th>
     </tr></thead><tbody></tbody></table></div>
     <div class="legend"><span style="color:var(--cyan);letter-spacing:1.5px">RUNS</span>
       <span class="sub" id="bn-count">· newest first</span></div>
     <div class="tblwrap" id="bn-runs-wrap"><table id="bn-runs"><thead><tr>
-      <th>Time</th><th>Kind</th><th>Model</th><th>Backend</th><th>Spec</th>
-      <th class="num">Prompt Tokens</th><th class="num">Gen Tokens</th><th class="num">Prefill (tok/s)</th>
-      <th class="num">Decode (tok/s)</th><th class="num">TTFT</th><th class="num">Wall</th><th><span class="vh">Delete</span></th>
+      <th title="When the run finished">Time</th>
+      <th title="Where the run came from: std = this tab's standard prompt, lab = a Prompt Lab prompt, traffic = a real request seen at the server">Kind</th>
+      <th title="The model that answered">Model</th>
+      <th title="The server build that ran it (atomic, mainline, upstream, vLLM …)">Backend</th>
+      <th title="Speculative decoding: a draft guesses several tokens ahead and the model checks them at once. The % is how many drafted tokens were kept. — means none">Spec</th>
+      <th class="num" title="Prompt tokens: how much text the model had to read (system prompt, chat history, files), counted in tokens, about ¾ of a word each">Prompt Tokens</th>
+      <th class="num" title="Generated tokens: how long the answer was, in tokens">Gen Tokens</th>
+      <th class="num" title="Prefill speed: how fast the prompt was read, in tokens per second">Prefill (tok/s)</th>
+      <th class="num" title="Decode speed: how fast the answer was written, in tokens per second">Decode (tok/s)</th>
+      <th class="num" title="Time to first token: from sending the request to the first word of the answer. Mostly time spent reading the prompt">TTFT</th>
+      <th class="num" title="Wall time: the whole request, start to finish (reading the prompt plus writing the answer)">Wall</th>
+      <th><span class="vh">Delete</span></th>
     </tr></thead><tbody></tbody></table></div>
   </div>
 </div>
