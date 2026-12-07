@@ -65,6 +65,9 @@ def caps(binary: str) -> dict:
         "help_read": bool(text),
         "spec_type": has("--spec-type"),
         "spec_draft_n_max": has("--spec-draft-n-max"),
+        # --spec-type takes a list ("draft-mtp,ngram-mod"): both drafters
+        "spec_type_list": bool(re.search(r"comma-separated list of types of\s+speculative",
+                                         text)),
         "draft_gpu_layers": has("-ngld") or has("--n-gpu-layers-draft"),
         "model_draft": has("--model-draft") or has("-md"),
         "chat_template_kwargs": has("--chat-template-kwargs"),
@@ -649,10 +652,22 @@ def build_argv(model: dict, *, binary: str, port: int, ctx: int, slots: int,
             notes.append("spec: MTP head (inside the model file)")
         elif (c["model_draft"] and "draft-mtp" in c["spec_types"]
               and model["draft_path"] != model["path"]):
-            argv += ["-md", model["draft_path"], "--spec-type", "draft-mtp"]
+            # Some models code faster with an n-gram drafter beside the head
+            # (it copies unchanged code from the prompt) or a shorter MTP
+            # draft than the build's default: measured per model.
+            types = "draft-mtp"
+            if (modelprefs.mtp_with_ngram(model) and c["spec_type_list"]
+                    and "ngram-mod" in c["spec_types"]):
+                types += ",ngram-mod"
+            argv += ["-md", model["draft_path"], "--spec-type", types]
+            n = modelprefs.mtp_n_max(model)
+            if n and c["spec_draft_n_max"]:
+                argv += ["--spec-draft-n-max", str(n)]
             if c["draft_gpu_layers"]:
                 argv += ["-ngld", "999"]
-            notes.append(f"spec: MTP head ({os.path.basename(model['draft_path'])})")
+            notes.append(f"spec: MTP head ({os.path.basename(model['draft_path'])})"
+                         + (f", {n}-token drafts" if n and c["spec_draft_n_max"] else "")
+                         + (" + n-gram drafts from the prompt" if "," in types else ""))
         elif c["model_draft"] and model["draft_path"] != model["path"]:
             # No unified draft-mtp type: a standalone head can still serve as
             # an ordinary draft model, which is most of the win.

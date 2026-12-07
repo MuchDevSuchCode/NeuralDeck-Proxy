@@ -116,8 +116,34 @@ DRAFT_N = (
 )
 
 
+# MTP heads: the build's default draft length (3) and the head alone suit
+# most models. These were measured faster with bench/code_bench.py.
+MTP_TUNING = (
+    (lambda m: m.get("arch") == "qwen4exp", 2, True,
+     "Qwen4: 2-token MTP drafts plus n-gram drafts (code benchmark: writing "
+     "48 -> 57 tok/s; returning an edited file 56 -> 139 tok/s; session "
+     "292 -> 254 s)"),
+)
+
+
 def draft_n_max(model: dict) -> int:
     return next((n for match, n, _ in DRAFT_N if match(model)), 16)
+
+
+def _mtp_rule(model: dict):
+    return next((r for r in MTP_TUNING if r[0](model)), None)
+
+
+def mtp_n_max(model: dict):
+    """The MTP draft length a model runs best with, or None (build default)."""
+    r = _mtp_rule(model)
+    return r[1] if r else None
+
+
+def mtp_with_ngram(model: dict) -> bool:
+    """Whether to add n-gram drafting beside the model's MTP head."""
+    r = _mtp_rule(model)
+    return bool(r and r[2])
 
 
 def recommended_sampling(model: dict) -> dict:
@@ -187,6 +213,9 @@ def recommend(model: dict) -> dict:
         dn = next((r for m, n, r in DRAFT_N if m(model)), None)
         if dn and kind != "mtp":
             why.append(dn)
+        mt = _mtp_rule(model)
+        if mt and kind == "mtp":
+            why.append(mt[3])
     elif CODER.search(model["name"]) and not hf:
         spec = "ngram"
         why.append("spec ngram: no draft head, and code repeats enough for "
