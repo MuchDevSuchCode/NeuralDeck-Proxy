@@ -23,6 +23,7 @@ rate (generated tokens per second of waiting, prompt reading included).
   python bench/code_bench.py                       # server on :8081
   python bench/code_bench.py --port 8082 --runs 2 --save /tmp/a.json
   python bench/code_bench.py --compare /tmp/a.json /tmp/b.json
+  python bench/code_bench.py --port 8790 --stream  # a non-llama.cpp server
 
 The model's own sampling is used (the server's settings) with a fixed seed;
 --greedy uses temperature 0 instead. Thinking follows the server's
@@ -100,7 +101,7 @@ def tasks():
     ]
 
 
-def ask(url, model, messages, max_tokens, greedy, seed, session):
+def ask(url, model, messages, max_tokens, greedy, seed, session, stream=False):
     # the session tag leads the prompt, so each run reads its files afresh
     # (as a new coding session would) while a follow-up reuses its own turn
     body = {"messages": [{"role": "system", "content": f"[session {session}] {SYSTEM}"}] + messages,
@@ -110,6 +111,8 @@ def ask(url, model, messages, max_tokens, greedy, seed, session):
         body["model"] = model
     if greedy:
         body["temperature"] = 0
+    if stream:
+        return ask_stream(url, body)
     req = urllib.request.Request(url + "/v1/chat/completions",
                                  json.dumps(body).encode(),
                                  {"content-type": "application/json"})
@@ -129,6 +132,61 @@ def ask(url, model, messages, max_tokens, greedy, seed, session):
         "wall": wall,
         "finish": r["choices"][0].get("finish_reason"),
         "text": msg.get("content") or "",
+    }
+
+
+def ask_stream(url, body):
+    """Timed from the client, the same way for any server: the first token
+    ends prompt reading, the rest is writing. For servers that don't report
+    llama.cpp's timings (and to compare one that does on equal terms)."""
+    # llama.cpp-only fields (it caches prompts by default) that other servers refuse
+    body = {k: v for k, v in body.items() if k not in ("cache_prompt", "timings_per_token")}
+    body.update(stream=True, stream_options={"include_usage": True})
+    req = urllib.request.Request(url + "/v1/chat/completions",
+                                 json.dumps(body).encode(),
+                                 {"content-type": "application/json"})
+    t0 = time.monotonic()
+    first = last = None
+    text, usage, timings, finish = [], {}, {}, None
+    with urllib.request.urlopen(req, timeout=1800) as resp:
+        for raw in resp:
+            line = raw.decode("utf-8", "replace").strip()
+            if not line.startswith("data:"):
+                continue
+            data = line[5:].strip()
+            if data == "[DONE]":
+                break
+            ev = json.loads(data)
+            usage = ev.get("usage") or usage
+            timings = ev.get("timings") or timings
+            for ch in ev.get("choices") or []:
+                d = ch.get("delta") or {}
+                piece = d.get("content") or d.get("reasoning_content") or d.get("reasoning")
+                if piece:
+                    last = time.monotonic()
+                    first = first or last
+                    if d.get("content"):
+                        text.append(d["content"])
+                finish = ch.get("finish_reason") or finish
+    wall = time.monotonic() - t0
+    gen = usage.get("completion_tokens") or 0
+    prompt = usage.get("prompt_tokens") or 0
+    cached = (usage.get("prompt_tokens_details") or {}).get("cached_tokens")
+    if cached is None:
+        cached = timings.get("cache_n", 0)
+    ttft = (first - t0) if first else wall
+    write = (last - first) if first and last and last > first else None
+    return {
+        "ctx": prompt if not timings else timings.get("prompt_n", 0) + timings.get("cache_n", 0),
+        "cached": cached,
+        "pp": (prompt - cached) / ttft if ttft and prompt > cached else None,
+        "ttft": ttft,
+        "gen": gen,
+        "tg": (gen - 1) / write if write and gen > 1 else None,
+        "accept": (timings["draft_n_accepted"] / timings["draft_n"]) if timings.get("draft_n") else None,
+        "wall": wall,
+        "finish": finish,
+        "text": "".join(text),
     }
 
 
@@ -165,7 +223,8 @@ def run(args):
                     continue
                 messages[1]["content"] = answer
             wait_idle(url)
-            r = ask(url, args.model, messages, args.max_tokens, args.greedy, 42 + n, session)
+            r = ask(url, args.model, messages, args.max_tokens, args.greedy, 42 + n, session,
+                    args.stream)
             if label == "repo-qa":
                 answer = r["text"]
             r.pop("text")
@@ -203,7 +262,7 @@ def summary(name, results):
     write = sum(r["gen"] / r["tg"] for r in med.values() if r["tg"])
     print(f"\n  session: {wall:.0f}s for {gen} generated tokens"
           f"  ->  {gen / wall:.1f} tok/s effective (prompt reading included),"
-          f" {gen / write:.1f} tok/s while writing")
+          + (f" {gen / write:.1f} tok/s while writing" if write else ""))
     return {"model": name, "tasks": med,
             "session": {"wall": wall, "gen": gen, "effective": gen / wall,
                         "writing": gen / write if write else None}}
@@ -237,6 +296,8 @@ def main():
     ap.add_argument("--runs", type=int, default=1)
     ap.add_argument("--max-tokens", type=int, default=3000)
     ap.add_argument("--greedy", action="store_true", help="temperature 0")
+    ap.add_argument("--stream", action="store_true",
+                    help="time from the client over a stream (servers without llama.cpp's timings)")
     ap.add_argument("--only", nargs="+", help="run only these tasks")
     ap.add_argument("--save", help="write the medians to this JSON file")
     ap.add_argument("--label", help="name for this run in --compare")
