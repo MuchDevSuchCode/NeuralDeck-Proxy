@@ -1200,7 +1200,7 @@ async def _music_check(request: Request, sid: str):
 
 
 @app.get("/api/music/status")
-async def music_status():
+async def music_status(request: Request):
     svc = services.registry().get("music")
     out = {"configured": svc is not None, "up": False, "info": None,
            "models": config.MUSIC_MODELS, "port": config.MUSIC_PORT}
@@ -1209,6 +1209,12 @@ async def music_status():
     out["up"] = await asyncio.to_thread(services.find, "music") is not None
     out["writers"] = await asyncio.to_thread(_music_writers)
     out["writer_default"] = config.MUSIC_LYRICS_MODEL or (out["writers"][0] if out["writers"] else "")
+    # installed chat models the account may start to write lyrics with: the
+    # same right as launching on the Dashboard
+    me = _user(request)
+    out["can_launch"] = me.get("role") == "admin" or "dash" in (me.get("access") or [])
+    out["installed"] = (await asyncio.to_thread(_music_installed, out["writers"])
+                        if out["can_launch"] else [])
     try:
         r = await _music_client.get(_music_url("/api/info"), timeout=3.0)
         if r.status_code == 200:
@@ -1314,6 +1320,21 @@ def _music_writers() -> list:
     return out
 
 
+# not for writing: embedders, and image generators' text encoders
+_NOT_CHAT = re.compile(r"embed|rerank|whisper|ACE-Music|Z-Image|FLUX|diffusion|stable-diff", re.I)
+
+
+def _music_installed(running: list) -> list:
+    """Installed models that could write lyrics and are not serving now."""
+    out = []
+    for m in models.discover():
+        name = m.get("name") or ""
+        if not name or name in running or name in out or m.get("embed") or _NOT_CHAT.search(name):
+            continue
+        out.append(name)
+    return sorted(out, key=str.lower)
+
+
 def _json_obj(text: str) -> dict:
     text = _THINK.sub("", text or "").strip()
     text = re.sub(r"^```(?:json)?\s*|\s*```$", "", text)
@@ -1346,7 +1367,7 @@ async def music_write(body: dict):
     if title:
         ask.append(f"Keep this title: {title}")
     payload = {"model": model, "stream": False, "temperature": 0.9, "top_p": 0.95,
-               "max_tokens": 2500,
+               "max_tokens": 6000,     # room for a model that thinks first
                "messages": [{"role": "system",
                              "content": _LYRICIST_INSTRUMENTAL if instrumental else _LYRICIST},
                             {"role": "user", "content": "\n".join(ask)}],
@@ -1457,6 +1478,44 @@ async def _music_audio(sid: str, fmt: str, request: Request):
         return Response(data[start:end + 1], status_code=206, media_type=_AUDIO_TYPES[fmt],
                         headers=headers)
     return Response(data, media_type=_AUDIO_TYPES[fmt], headers=headers)
+
+
+_music_trash: dict = {}
+
+
+async def _music_trash_ws() -> str:
+    """The hidden workspace deleted songs go to. The service cannot delete a
+    song while it runs; their files go when the deck next starts it."""
+    if "id" in _music_trash:
+        return _music_trash["id"]
+    name = services.MUSIC_TRASH
+    lib = _music_json(await _music_call("GET", "/api/library"))
+    found = [w["id"] for w in lib.get("workspaces", []) if w.get("name") == name]
+    if not found:
+        lib = _music_json(await _music_call("POST", "/api/library",
+                                            json={"action": "create_workspace", "name": name}))
+        found = [w["id"] for w in lib.get("workspaces", []) if w.get("name") == name]
+    if not found:
+        raise HTTPException(502, "the music service did not make a trash workspace")
+    _music_trash["id"] = found[0]
+    return found[0]
+
+
+@app.delete("/api/music/songs/{sid}")
+async def music_delete(sid: str, request: Request):
+    await _music_check(request, sid)
+    j = _music_json(await _music_call("GET", f"/api/sessions/{sid}"))
+    if (j or {}).get("status") not in ("complete", "stopped", "failed"):
+        try:                                    # end it first; what was made is dropped anyway
+            await _music_call("POST", f"/api/sessions/{sid}/stop", json={})
+        except HTTPException:
+            pass
+    trash = await _music_trash_ws()
+    _music_json(await _music_call("POST", f"/api/sessions/{sid}/song", json={"workspace": trash}))
+    _music_owner[sid] = trash
+    for k in [k for k in _music_files if k[0] == sid]:
+        del _music_files[k]
+    return JSONResponse({"deleted": sid})
 
 
 @app.post("/api/music/songs/{sid}/{what}")

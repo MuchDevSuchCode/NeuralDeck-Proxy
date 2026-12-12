@@ -70,6 +70,35 @@ def _music_cmd() -> list:
     return cmd + list(config.MUSIC_EXTRA_ARGS)
 
 
+MUSIC_TRASH = "deck:trash"
+
+
+def _music_purge():
+    """Remove the files of songs deleted on the Music tab (moved to the
+    trash workspace), while the service is stopped and cannot hold them."""
+    import json
+    import re
+    root = Path(config.MUSIC_OUT) / "versions"
+    try:
+        lib = json.loads((root / "library.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return
+    trash = {w.get("id") for w in lib.get("workspaces", []) if w.get("name") == MUSIC_TRASH}
+    trash.discard(None)
+    trash.discard("default")
+    if not trash:
+        return
+    for d in root.iterdir():
+        if not (d.is_dir() and re.fullmatch(r"[0-9a-f]{8,64}", d.name)):
+            continue
+        try:
+            song = json.loads((d / "song.json").read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        if song.get("workspace") in trash:
+            shutil.rmtree(d, ignore_errors=True)
+
+
 def _music_env() -> dict:
     env = {"ACEMUSIC_HOST": f"http://127.0.0.1:{config.MUSIC_PORT}"}
     if config.MUSIC_PYTHON:
@@ -146,7 +175,8 @@ def registry() -> dict:
     if music_ready():
         out["music"] = {"label": "ACE Music", "port": config.MUSIC_PORT,
                         "needle": config.MUSIC_BIN + " serve", "log": config.MUSIC_LOG,
-                        "cmd": _music_cmd(), "env": _music_env()}
+                        "cmd": _music_cmd(), "env": _music_env(),
+                        "before_start": _music_purge}
     return out
 
 

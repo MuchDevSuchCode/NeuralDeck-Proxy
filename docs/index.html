@@ -1570,9 +1570,15 @@ the style and the lyrics with section tags, and ACE Music sings them.
 voice, mood, tempo; the chips add common ones) and a title. <strong>✨ Write
 Lyrics</strong> has the chat model write them for the style and title; Create
 with the lyrics box empty does the same.</li>
-<li><strong>More options</strong>: length, tempo, key and seed, and which chat model
-writes the lyrics (<strong>Lyrics Model</strong> under Settings → Music sets the
-default; otherwise the first chat model serving).</li>
+<li><strong>Lyrics by</strong> picks the chat model that writes: the ones serving now,
+and, for accounts that may launch models (admins and Dashboard access),
+every installed chat model. One that is not running is started when it
+is first needed, beside the models already loaded and with its saved
+launch settings, as <strong>Launch</strong> on the Dashboard would; the launch's
+progress shows under the picker, and a model that does not fit in
+memory is refused with the reason. <strong>Lyrics Model</strong> under Settings →
+Music sets the default; otherwise the first chat model serving.</li>
+<li><strong>More options</strong>: length, tempo, key and seed.</li>
 </ul>
 <p>Each Create makes <strong>two takes</strong> at once, with consecutive seeds. They
 appear at the top of the library with their progress (planning, melody,
@@ -1588,6 +1594,11 @@ and:</p>
 <li><strong>Rewrite from 1:23</strong>: play the song, pause where it should change, and
 ACE Music keeps everything up to there and writes the rest again.</li>
 <li><strong>Reuse Prompt</strong>: puts the style, lyrics and title in Custom to adjust.</li>
+<li><strong>Delete</strong> (also 🗑 on each card), after a confirmation; a song still
+being made is stopped first. ACE Music cannot delete a song while it
+runs, so the deck moves it to a hidden <code>deck:trash</code> workspace, where
+nobody can open it, and removes its files the next time it starts the
+music service.</li>
 </ul>
 <p>Each account has its own library (a workspace in ACE Music's library,
 named <code>deck:&lt;account&gt;</code>), with search and sorting. Music is a view like the
@@ -2729,6 +2740,10 @@ a view the account lacks answers 403.</p>
 <tr>
 <td data-label="Method and path"><span class="cell"><code>GET /api/music/songs</code>, <code>POST /api/music/songs</code></span></td>
 <td data-label="Purpose"><span class="cell">the account's songs (<code>q</code>, <code>sort</code>, <code>offset</code>); make one or two (<code>{&quot;caption&quot;, &quot;lyrics&quot;, &quot;title&quot;, &quot;takes&quot;, &quot;duration&quot;, &quot;bpm&quot;, &quot;keyscale&quot;, &quot;seed&quot;}</code>)</span></td>
+</tr>
+<tr>
+<td data-label="Method and path"><span class="cell"><code>DELETE /api/music/songs/{id}</code></span></td>
+<td data-label="Purpose"><span class="cell">delete a song (stopped first if it is being made); its files go at the music service's next start</span></td>
 </tr>
 <tr>
 <td data-label="Method and path"><span class="cell"><code>POST /api/music/write</code></span></td>

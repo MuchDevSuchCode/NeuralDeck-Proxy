@@ -1086,9 +1086,15 @@ the way Suno-style apps work:
   voice, mood, tempo; the chips add common ones) and a title. **✨ Write
   Lyrics** has the chat model write them for the style and title; Create
   with the lyrics box empty does the same.
-* **More options**: length, tempo, key and seed, and which chat model
-  writes the lyrics (**Lyrics Model** under Settings → Music sets the
-  default; otherwise the first chat model serving).
+* **Lyrics by** picks the chat model that writes: the ones serving now,
+  and, for accounts that may launch models (admins and Dashboard access),
+  every installed chat model. One that is not running is started when it
+  is first needed, beside the models already loaded and with its saved
+  launch settings, as **Launch** on the Dashboard would; the launch's
+  progress shows under the picker, and a model that does not fit in
+  memory is refused with the reason. **Lyrics Model** under Settings →
+  Music sets the default; otherwise the first chat model serving.
+* **More options**: length, tempo, key and seed.
 
 Each Create makes **two takes** at once, with consecutive seeds. They
 appear at the top of the library with their progress (planning, melody,
@@ -1105,6 +1111,11 @@ and:
 * **Rewrite from 1:23**: play the song, pause where it should change, and
   ACE Music keeps everything up to there and writes the rest again.
 * **Reuse Prompt**: puts the style, lyrics and title in Custom to adjust.
+* **Delete** (also 🗑 on each card), after a confirmation; a song still
+  being made is stopped first. ACE Music cannot delete a song while it
+  runs, so the deck moves it to a hidden `deck:trash` workspace, where
+  nobody can open it, and removes its files the next time it starts the
+  music service.
 
 Each account has its own library (a workspace in ACE Music's library,
 named `deck:<account>`), with search and sorting. Music is a view like the
@@ -1688,6 +1699,7 @@ a view the account lacks answers 403.
 | `POST /api/service/{name}/start`, `…/stop` | start or stop `proxy`, `whisper`, `tts`, `comfy`, `sd`, `music` |
 | `GET /api/music/status`, `POST /api/music/start` | the music service's state and loaded models; start it |
 | `GET /api/music/songs`, `POST /api/music/songs` | the account's songs (`q`, `sort`, `offset`); make one or two (`{"caption", "lyrics", "title", "takes", "duration", "bpm", "keyscale", "seed"}`) |
+| `DELETE /api/music/songs/{id}` | delete a song (stopped first if it is being made); its files go at the music service's next start |
 | `POST /api/music/write` | a chat model writes a song: `{"idea", "style", "title", "instrumental", "model"}` → `{"title", "style", "lyrics", "model"}` |
 | `GET /api/music/songs/{id}[/events\|mp3\|flac\|wav\|pcm\|cover]`, `POST /api/music/songs/{id}/pause\|resume\|stop\|retake\|song` | one song: its state, progress events, audio, cover; control it, or rename or rate it |
 | `GET /api/logs/{service}?lines=N` | the tail of a log (1–2000 lines) |

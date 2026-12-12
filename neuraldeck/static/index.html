@@ -493,6 +493,9 @@
   .mu-adv summary { cursor:pointer; color:var(--muted); font-size:12px; }
   .mu-adv .mu-row { display:grid; grid-template-columns:1fr 1fr; gap:8px; margin-top:8px; }
   .mu-adv label { font-size:11.5px; color:var(--muted); }
+  .mu-writer { display:flex; align-items:center; gap:8px; margin-top:14px; }
+  .mu-writer label { font-size:12px; color:var(--muted); white-space:nowrap; }
+  .mu-writer select { flex:1; min-width:0; }
   .mu-make { width:100%; margin-top:14px; height:42px; font-size:15px; }
   .mu-svc { display:flex; gap:8px; flex-wrap:wrap; margin-top:8px; }
   .mu-libhd { display:flex; gap:8px; align-items:center; margin-bottom:10px; flex-wrap:wrap; }
@@ -1502,9 +1505,12 @@
           <label>Key<input id="mu-key" class="pl-input" type="text" placeholder="auto, e.g. A minor" autocomplete="off"></label>
           <label>Seed<input id="mu-seed" class="pl-input" type="number" placeholder="random"></label>
         </div>
-        <label style="display:block;margin-top:8px">Lyrics written by
-          <select id="mu-writer" style="width:100%;margin-top:4px" onchange="try{localStorage.setItem('nd-mu-writer',this.value)}catch(e){}"></select></label>
       </details>
+      <div class="mu-writer" id="mu-writer-row">
+        <label for="mu-writer">Lyrics by</label>
+        <select id="mu-writer" onchange="muWriterPick()" aria-describedby="mu-writer-note"></select>
+      </div>
+      <div class="advisory" id="mu-writer-note" style="margin-top:4px"></div>
       <button class="primary mu-make" id="mu-make" onclick="muCreate()" disabled>♪ Create</button>
       <div class="advisory" id="mu-make-note">Makes two takes of the song. They start playing while they're being made.</div>
     </aside>
@@ -3339,24 +3345,31 @@ async function muStatus(){
     setup.textContent="The music models failed to load: see the ACE Music log on the Dashboard."; }
   else if(MU.ready) st.textContent=j.info.busy?"MAKING MUSIC":"READY";
   else st.textContent=String(j.info.readiness||"").toUpperCase();
-  // the lyricist: the chat models serving now
-  const sel=$("mu-writer"), w=j.writers||[];
+  // the lyricist: chat models serving now, then (for accounts that may
+  // launch) installed ones, started when they are first needed
+  const sel=$("mu-writer"), w=j.writers||[], inst=j.installed||[];
   let saved=""; try{ saved=localStorage.getItem("nd-mu-writer")||""; }catch(e){}
   const want=sel.value||saved||j.writer_default||"";
-  const sig=w.join("\n");
-  if(sel.dataset.sig!==sig){ sel.dataset.sig=sig;
-    sel.innerHTML=w.length?w.map(n=>`<option value="${escA(n)}">${escH(n)}</option>`).join(""):`<option value="">no chat model is running</option>`; }
-  if(w.includes(want))sel.value=want;
-  MU.writers=w;
+  const sig=w.join("\n")+"|"+inst.join("\n");
+  if(sel.dataset.sig!==sig&&!MU.starting){ sel.dataset.sig=sig;
+    const opt=n=>`<option value="${escA(n)}">${escH(n)}</option>`;
+    let h=w.length?`<optgroup label="Running">${w.map(opt).join("")}</optgroup>`:"";
+    if(inst.length)h+=`<optgroup label="Installed · starts when needed">${inst.map(opt).join("")}</optgroup>`;
+    sel.innerHTML=h||`<option value="">no chat model is running</option>`; }
+  if(w.includes(want)||inst.includes(want))sel.value=want;
+  MU.writers=w; MU.installed=inst; MU.canLaunch=!!j.can_launch;
+  muWriterNote();
   muValid();
 }
 function muValid(){
   let ok=MU.ready&&!MU.busy;
-  if(MU.mode==="simple") ok=ok&&!!$("mu-idea").value.trim()&&(MU.writers||[]).length>0;
-  else ok=ok&&!!$("mu-style").value.trim()&&($("mu-instr").checked||!!$("mu-lyrics").value.trim()||(MU.writers||[]).length>0);
+  const writer=!!$("mu-writer").value;
+  if(MU.mode==="simple") ok=ok&&!!$("mu-idea").value.trim()&&writer;
+  else ok=ok&&!!$("mu-style").value.trim()&&($("mu-instr").checked||!!$("mu-lyrics").value.trim()||writer);
+  $("mu-writer-row").style.display=MU.mode==="custom"&&$("mu-instr").checked?"none":"";
   $("mu-make").disabled=!ok;
   const note=$("mu-make-note");
-  if(MU.ready&&MU.mode==="simple"&&!(MU.writers||[]).length)note.textContent="Simple mode needs a chat model to write the lyrics: launch one on the Dashboard, or use Custom.";
+  if(MU.ready&&MU.mode==="simple"&&!writer)note.textContent="Simple mode needs a chat model to write the lyrics: launch one on the Dashboard, or use Custom.";
   else if(!MU.busy)note.textContent="Makes two takes of the song. They start playing while they're being made.";
 }
 async function muStart(){
@@ -3383,17 +3396,68 @@ function muBusy(on,msg){
   else b.textContent="♪ Create";
   muValid();
 }
-async function muWrite(body){
-  return await api("/api/music/write","POST",{...body,model:$("mu-writer").value||undefined});
+function muWriterPick(){
+  try{ localStorage.setItem("nd-mu-writer",$("mu-writer").value); }catch(e){}
+  muWriterNote(); muValid();
+}
+function muWriterNote(){
+  const v=$("mu-writer").value, el=$("mu-writer-note");
+  if(MU.starting){ return; }
+  if(v&&!(MU.writers||[]).includes(v))
+    el.textContent="Not running: it starts when you press Create, beside the models already loaded. That can take a minute, and it needs the memory free.";
+  else if(!MU.canLaunch&&!(MU.writers||[]).length) el.textContent="Ask an admin to start a chat model to write lyrics.";
+  else el.textContent="";
+}
+// start the chosen lyricist if it is not serving yet, as the Dashboard's Launch does
+async function muEnsureWriter(label){
+  const name=$("mu-writer").value;
+  if(!name||(MU.writers||[]).includes(name))return name;
+  MU.starting=true; const note=$("mu-writer-note");
+  try{
+    muBusy(true,`Starting ${name.replace(/-GGUF$|\.gguf$/i,"").slice(0,24)}`);
+    note.textContent="Loading the model to write with…";
+    await api("/api/llama/launch","POST",{model:name});
+    const t0=Date.now();
+    for(;;){
+      await new Promise(r=>setTimeout(r,1500));
+      const st=await api("/api/launch/status","GET",undefined,{quiet:true});
+      const last=(st.lines||[]).filter(Boolean).slice(-1)[0]||"";
+      if(last)note.textContent=last.slice(0,140);
+      if(!st.running){
+        if(st.returncode)throw new Error(`${name} did not start: ${last||"see the launch log on the Dashboard"}`);
+        break;
+      }
+      if(Date.now()-t0>15*60e3)throw new Error(`${name} is taking too long to start`);
+    }
+    // the proxy sees it a moment after the launcher is done
+    for(let i=0;i<40;i++){
+      const j=await api("/api/music/status","GET",undefined,{quiet:true});
+      if((j.writers||[]).includes(name)){ MU.writers=j.writers; break; }
+      await new Promise(r=>setTimeout(r,1500));
+    }
+    if(!(MU.writers||[]).includes(name))throw new Error(`${name} started but is not serving yet: try again in a moment`);
+    toast(`${name} is running and writing your ${label}`,"ok");
+    return name;
+  }catch(e){
+    if(!e.status)toast(e.message,"err",{ms:9000});
+    throw e;
+  }finally{
+    MU.starting=false; $("mu-writer").dataset.sig=""; note.textContent=""; muStatus();
+  }
+}
+async function muWrite(body,label="song"){
+  const model=await muEnsureWriter(label);
+  if(label)muBusy(true,label==="lyrics"?"Writing lyrics":"Writing the song");
+  return await api("/api/music/write","POST",{...body,model:model||undefined});
 }
 async function muWriteLyrics(){
   const style=$("mu-style").value.trim(), title=$("mu-title").value.trim(), hint=$("mu-lyrics").value.trim();
   if(!style&&!title&&!hint){ toast("Write a style or a title first, or a line about what the song is about in the lyrics box","err"); return; }
   const b=$("mu-writebtn"); b.disabled=true; const was=b.textContent; b.textContent="✨ Writing…";
-  try{ const j=await muWrite({idea:hint,style,title});
+  try{ const j=await muWrite({idea:hint,style,title},"lyrics");
     $("mu-lyrics").value=j.lyrics; if(!style)$("mu-style").value=j.style; if(!title)$("mu-title").value=j.title;
     muCount("mu-style",600); }
-  catch(e){} finally{ b.disabled=false; b.textContent=was; muValid(); }
+  catch(e){} finally{ b.disabled=false; b.textContent=was; muBusy(false); }
 }
 function muLiveStart(){
   // made in the click, so the browser lets it play once audio arrives
@@ -3407,15 +3471,14 @@ async function muCreate(){
   let caption,lyrics,title;
   try{
     if(MU.mode==="simple"){
-      muBusy(true,"Writing the song");
-      const j=await muWrite({idea:$("mu-idea").value.trim(),instrumental:instr});
+      const j=await muWrite({idea:$("mu-idea").value.trim(),instrumental:instr},"song");
       caption=j.style; lyrics=j.lyrics; title=j.title;
       // leave what was written in Custom, to tweak and make again
       $("mu-style").value=caption; $("mu-lyrics").value=lyrics; $("mu-title").value=title; muCount("mu-style",600);
     }else{
       caption=$("mu-style").value.trim(); title=$("mu-title").value.trim(); lyrics=instr?"":$("mu-lyrics").value.trim();
-      if(!instr&&!lyrics){ muBusy(true,"Writing lyrics");
-        const j=await muWrite({style:caption,title}); lyrics=j.lyrics; title=title||j.title;
+      if(!instr&&!lyrics){
+        const j=await muWrite({style:caption,title},"lyrics"); lyrics=j.lyrics; title=title||j.title;
         $("mu-lyrics").value=lyrics; $("mu-title").value=title; }
     }
     muBusy(true,"Starting");
@@ -3509,7 +3572,8 @@ function muCardHTML(s){
     <div class="mu-cbody" data-act="open"><div class="t">${s.rating>0?"♥ ":""}${escH(s.title||s.caption||"Song")}</div>
       <div class="c">${escH(s.caption||"")}</div>
       <div class="mu-cact"><button data-act="like" title="${s.rating>0?"unlike":"like"}">${s.rating>0?"♥":"♡"}</button>
-        ${!gen&&!fail?`<button data-act="remix" title="a new take of the same song">Remix</button>`:""}</div></div>`;
+        ${!gen&&!fail?`<button data-act="remix" title="a new take of the same song">Remix</button>`:""}
+        <button data-act="delete" title="delete this song" aria-label="Delete ${escA(s.title||"song")}" style="margin-left:auto">🗑</button></div></div>`;
 }
 function muRenderList(){
   const el=$("mu-list");
@@ -3529,6 +3593,7 @@ $("mu-list").addEventListener("click",e=>{
   if(a==="play"){ e.stopPropagation(); (MU.play&&MU.play.id===id)?muToggle():muPlayId(id); }
   else if(a==="like"){ e.stopPropagation(); muLike(id); }
   else if(a==="remix"){ e.stopPropagation(); muRemix(id); }
+  else if(a==="delete"){ e.stopPropagation(); muDelete(id); }
   else if(a==="open") muDetail(id);
 });
 // ---- one song in detail
@@ -3561,6 +3626,7 @@ async function muDetail(id){
       ${done?`<button onclick="muRemix('${id}')" title="a new take: same style and lyrics, new seed">Remix</button>
       <button id="mud-retake" onclick="muRetake('${id}')" title="keep the song up to where the player is, and write the rest again">Rewrite from here</button>`:""}
       <button onclick="muReuse('${id}')" title="put this style and these lyrics in Custom">Reuse Prompt</button>
+      <button class="danger" onclick="muDelete('${id}')" title="delete this song">Delete</button>
     </div>
     ${done?`<div class="acts">${["mp3","wav","flac"].map(f=>`<button onclick="location.href='/api/music/songs/${id}/${f}?download=1'">⤓ ${f.toUpperCase()}</button>`).join("")}</div>`:""}
     <pre>${escH(o.lyrics||"")||'<span class="sub">Instrumental</span>'}</pre>`;
@@ -3612,6 +3678,16 @@ async function muRetake(id){
     MU.order=[j.id,...MU.order.filter(x=>x!==j.id)]; muRenderList(); muPollSoon();
     toast(`Keeping the first ${muTime(at)} and writing the rest again`,"ok"); }
   catch(e){}
+}
+async function muDelete(id){
+  const s=MU.songs[id]; if(!s)return;
+  const running=!MU_DONE.has(s.status);
+  if(!confirm(`Delete “${s.title||"this song"}”?${running?" It is still being made: it will be stopped.":""} This can't be undone.`))return;
+  try{ await api(`/api/music/songs/${id}`,"DELETE"); }catch(e){ return; }
+  if(MU.play&&MU.play.id===id){ muStop(); MU.play=null; $("mu-audio").removeAttribute("src"); muPlayerUI(); }
+  if(MU.detail===id)muDetailClose();
+  delete MU.songs[id]; MU.order=MU.order.filter(x=>x!==id);
+  muRenderList(); toast("Song deleted","ok");
 }
 async function muReuse(id){
   const s=await muFull(id); if(!s)return; const o=s.options||{};
