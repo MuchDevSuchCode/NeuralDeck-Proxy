@@ -12,7 +12,7 @@ account must change its password at first sign-in, and the file is
 deleted when it does.
 
 Access is per view. An admin can do everything; a user has a list of the
-views they may use (Dashboard, Chat, Prompt Lab, Benchmarks, Settings),
+views they may use (Dashboard, Chat, Prompt Lab, Benchmarks, Music, Settings),
 each view carrying the API calls behind it. Accounts and proxy tokens are
 always admin-only.
 """
@@ -34,7 +34,7 @@ SESSIONS = config.DATA_DIR / "sessions.json"
 INITIAL = config.DATA_DIR / "admin-initial-password.txt"
 HF_FILE = config.DATA_DIR / "hf_tokens.json"   # each account's own Hugging Face token
 ROLES = ("admin", "user")
-VIEWS = ("dash", "chat", "prompt", "bench", "settings")
+VIEWS = ("dash", "chat", "prompt", "bench", "music", "settings")
 DEFAULT_ACCESS = ["dash", "chat", "prompt", "bench"]
 NAME_RE = re.compile(r"^[a-z0-9][a-z0-9._-]{0,31}$")
 MIN_PASSWORD = 8

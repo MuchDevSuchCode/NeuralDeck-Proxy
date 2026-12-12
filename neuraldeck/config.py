@@ -245,6 +245,7 @@ def _compute(src: dict = None, make_dirs: bool = True) -> dict:
     COMFY_LOG = _as_path(get("comfy_log", LOG_DIR / "comfy.log"))
     TTS_LOG = _as_path(get("tts_log", LOG_DIR / "tts.log"))
     SD_LOG = _as_path(get("sd_log", LOG_DIR / "sd.log"))
+    MUSIC_LOG = _as_path(get("music_log", LOG_DIR / "music.log"))
 
 
     def _default_model_dirs() -> list:
@@ -291,6 +292,7 @@ def _compute(src: dict = None, make_dirs: bool = True) -> dict:
     TTS_PORT = _int("tts_port", 8004)
     COMFY_PORT = _int("comfy_port", 8188)
     SD_PORT = _int("sd_port", 7860)
+    MUSIC_PORT = _int("music_port", 23765)
 
 
     # A reversed range is swapped; one that is not a range at all falls back
@@ -353,6 +355,33 @@ def _compute(src: dict = None, make_dirs: bool = True) -> dict:
     SD_EXTRA_ARGS = _list("sd_extra_args", [])
     SD_EDIT_MODEL = _bool("sd_edit_model", False)
 
+    # Music: ACE Music's `acemusic` service (text and lyrics to a song). The
+    # Music tab appears once the program and its models folder are set.
+    def _ace_default():
+        found = shutil.which("acemusic")
+        if found:
+            return found
+        built = Path.home() / "ACE-Music-V1-Flash" / "target" / "release" / f"acemusic{EXE}"
+        return str(built) if built.is_file() else ""
+    MUSIC_BIN = os.path.expanduser(str(get("music_bin", _ace_default()) or ""))
+
+    def _ace_python():
+        # a source checkout keeps its inference environment in .venv beside
+        # target/; a packaged install manages its own when this is empty
+        if not MUSIC_BIN:
+            return ""
+        root = Path(MUSIC_BIN).resolve().parent.parent.parent
+        py = root / ".venv" / ("Scripts/python.exe" if IS_WINDOWS else "bin/python")
+        return str(py) if py.is_file() else ""
+    MUSIC_PYTHON = os.path.expanduser(str(get("music_python", _ace_python()) or ""))
+    MUSIC_MODELS = os.path.expanduser(str(get("music_models", "") or ""))
+    MUSIC_OUT = os.path.expanduser(str(get("music_out", DATA_DIR / "music") or ""))
+    MUSIC_EXTRA_ARGS = _cmd("music_extra_args", [])
+    # Unified-memory APUs report a tiny dedicated VRAM, which acemusic plans
+    # for (staged, low-VRAM); this many GiB is what it should plan for
+    # instead. 0 lets it read the card.
+    MUSIC_VRAM_GIB = _int("music_vram_gib", 0)
+
     # Optional extras: a start command each, as a list or a shell-style
     # string. Empty means "not installed here" and the service is hidden.
     COMFY_CMD = _cmd("comfy_cmd", [])
@@ -403,6 +432,7 @@ def _compute(src: dict = None, make_dirs: bool = True) -> dict:
     TTS_ENDPOINT = str(get("tts_endpoint", f"http://127.0.0.1:{TTS_PORT}"))
     COMFY_URL = str(get("comfy_url", f"http://127.0.0.1:{COMFY_PORT}"))
     SD_URL = str(get("sd_url", f"http://127.0.0.1:{SD_PORT}"))
+    MUSIC_URL = f"http://127.0.0.1:{MUSIC_PORT}"
     PROXY_CHAT = str(get("proxy_chat",
                          f"http://127.0.0.1:{PROXY_PORT}/v1/chat/completions"))
     STRICT_MODEL_ROUTING = _bool("strict_model_routing", True)
@@ -438,6 +468,15 @@ def _compute(src: dict = None, make_dirs: bool = True) -> dict:
         'SD_EXTRA_ARGS': SD_EXTRA_ARGS,
         'SD_EDIT_MODEL': SD_EDIT_MODEL,
         'SD_URL': SD_URL,
+        'MUSIC_LOG': MUSIC_LOG,
+        'MUSIC_PORT': MUSIC_PORT,
+        'MUSIC_BIN': MUSIC_BIN,
+        'MUSIC_PYTHON': MUSIC_PYTHON,
+        'MUSIC_MODELS': MUSIC_MODELS,
+        'MUSIC_OUT': MUSIC_OUT,
+        'MUSIC_EXTRA_ARGS': MUSIC_EXTRA_ARGS,
+        'MUSIC_VRAM_GIB': MUSIC_VRAM_GIB,
+        'MUSIC_URL': MUSIC_URL,
         'MODEL_DIRS': MODEL_DIRS,
         'DECK_HOST': DECK_HOST,
         'DECK_PORT': DECK_PORT,

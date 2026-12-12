@@ -52,6 +52,33 @@ def _sd_cmd() -> list:
     return cmd + list(config.SD_EXTRA_ARGS)
 
 
+def music_ready() -> bool:
+    """The Music tab is offered once the program and its models are set."""
+    return bool(config.MUSIC_BIN) and os.path.isfile(config.MUSIC_BIN) \
+        and os.path.isdir(config.MUSIC_MODELS)
+
+
+def _music_cmd() -> list:
+    """ACE Music's service in the foreground (`serve`), so the deck holds
+    its pid and log. It binds loopback only; the deck relays to it."""
+    if not music_ready():
+        return []
+    cmd = [config.MUSIC_BIN, "serve", "--port", str(config.MUSIC_PORT),
+           "--models", config.MUSIC_MODELS]
+    if config.MUSIC_OUT:
+        cmd += ["--out", config.MUSIC_OUT]
+    return cmd + list(config.MUSIC_EXTRA_ARGS)
+
+
+def _music_env() -> dict:
+    env = {"ACEMUSIC_HOST": f"http://127.0.0.1:{config.MUSIC_PORT}"}
+    if config.MUSIC_PYTHON:
+        env["ACEMUSIC_PYTHON"] = config.MUSIC_PYTHON
+    if config.MUSIC_VRAM_GIB > 0:
+        env["ACEMUSIC_SIMULATE_VRAM_GIB"] = str(config.MUSIC_VRAM_GIB)
+    return env
+
+
 KOKORO_CONTAINER = "neuraldeck-kokoro"
 
 
@@ -116,6 +143,10 @@ def registry() -> dict:
         out["sd"] = {"label": "sd-server (images)", "port": config.SD_PORT,
                      "needle": os.path.basename(config.SD_BIN) + " ",
                      "log": config.SD_LOG, "cmd": _sd_cmd()}
+    if music_ready():
+        out["music"] = {"label": "ACE Music", "port": config.MUSIC_PORT,
+                        "needle": config.MUSIC_BIN + " serve", "log": config.MUSIC_LOG,
+                        "cmd": _music_cmd(), "env": _music_env()}
     return out
 
 
@@ -156,7 +187,7 @@ def start(name: str) -> dict:
         raise RuntimeError(f"port {svc['port']} is already in use by something else")
     log = Path(svc["log"])
     log.parent.mkdir(parents=True, exist_ok=True)
-    env = {**os.environ}
+    env = {**os.environ, **(svc.get("env") or {})}
     # The proxy is part of this package: make sure a child process can
     # import it even when the deck was started from a checkout.
     env["PYTHONPATH"] = os.pathsep.join(

@@ -293,10 +293,11 @@ _VIEW_OF_PATH = [
     (re.compile(r"^/api/chat$"), ("chat", "prompt")),
     (re.compile(r"^/api/bench"), ("bench", "prompt")),
     (re.compile(r"^/api/(settings|browse|restart)"), "settings"),
+    (re.compile(r"^/api/music/"), "music"),
 ]
 _ADMIN_RE = re.compile(r"^/api/(users|tokens)")
 _VIEW_NAMES = {"dash": "Dashboard", "chat": "Lumen", "prompt": "Prompt Lab",
-               "bench": "Benchmarks", "settings": "Settings"}
+               "bench": "Benchmarks", "settings": "Settings", "music": "Music"}
 
 
 def _bootstrap_admin():
@@ -1115,6 +1116,231 @@ async def service_stop(name: str):
         return JSONResponse(await asyncio.to_thread(services.stop, name))
     except LookupError as e:
         raise HTTPException(404, str(e))
+
+
+# ---------------------------------------------------------------------------
+# Music: ACE Music's acemusic service, relayed
+#
+# The service has no accounts and listens on loopback, so the deck is its
+# front door. Each deck account gets its own library workspace; listing
+# and making songs are pinned to it, and a song of another workspace is a
+# 404 (admins see every song).
+# ---------------------------------------------------------------------------
+
+_music_client = httpx.AsyncClient(timeout=httpx.Timeout(120.0, connect=3.0))
+_MUSIC_ID = re.compile(r"^[0-9a-f]{8,64}$")
+_MUSIC_GET = {"", "events", "mp3", "flac", "wav", "cover", "pcm"}
+_MUSIC_POST = {"pause", "resume", "stop", "retake", "song"}
+_MUSIC_FIELDS = {"caption": str, "lyrics": str, "duration": (int, float), "seed": int,
+                 "bpm": (int, float), "keyscale": str, "timesignature": int, "abc": bool,
+                 "streaming": bool}
+_music_ws: dict = {}              # account -> ACE workspace id
+_music_owner: dict = {}           # song id -> workspace id
+
+
+def _music_url(path: str) -> str:
+    return config.MUSIC_URL.rstrip("/") + path
+
+
+async def _music_call(method: str, path: str, **kw) -> httpx.Response:
+    try:
+        return await _music_client.request(method, _music_url(path), **kw)
+    except httpx.ConnectError:
+        raise HTTPException(503, "the music service is not running: start it on the Music tab")
+    except httpx.TimeoutException:
+        raise HTTPException(504, "the music service timed out")
+
+
+def _music_json(r: httpx.Response):
+    try:
+        j = r.json()
+    except ValueError:
+        j = None
+    if r.status_code >= 400:
+        msg = (j or {}).get("error") if isinstance(j, dict) else None
+        raise HTTPException(r.status_code, msg or r.text[:300] or f"music service: HTTP {r.status_code}")
+    return j
+
+
+async def _music_workspace(me: dict) -> str:
+    """The account's workspace in the music library, made on first use."""
+    who = me.get("name") or ""
+    if not who:
+        return "default"          # sign-in off: one shared library
+    if who in _music_ws:
+        return _music_ws[who]
+    name = f"deck:{who}"
+    lib = _music_json(await _music_call("GET", "/api/library"))
+    found = [w["id"] for w in lib.get("workspaces", []) if w.get("name") == name]
+    if not found:
+        lib = _music_json(await _music_call("POST", "/api/library",
+                                            json={"action": "create_workspace", "name": name}))
+        found = [w["id"] for w in lib.get("workspaces", []) if w.get("name") == name]
+    if not found:
+        raise HTTPException(502, "the music service did not make a workspace")
+    _music_ws[who] = found[0]
+    return found[0]
+
+
+async def _music_check(request: Request, sid: str):
+    """404 unless the song is in the caller's workspace (admins: any)."""
+    if not _MUSIC_ID.match(sid):
+        raise HTTPException(404, "no such song")
+    me = _user(request)
+    if me.get("role") == "admin" and me.get("name"):
+        return
+    ws = await _music_workspace(me)
+    owner = _music_owner.get(sid)
+    if owner is None:
+        j = _music_json(await _music_call("GET", f"/api/sessions/{sid}"))
+        owner = ((j or {}).get("song") or {}).get("workspace") or "default"
+        _music_owner[sid] = owner
+    if owner != ws:
+        raise HTTPException(404, "no such song")
+
+
+@app.get("/api/music/status")
+async def music_status():
+    svc = services.registry().get("music")
+    out = {"configured": svc is not None, "up": False, "info": None,
+           "models": config.MUSIC_MODELS, "port": config.MUSIC_PORT}
+    if svc is None:
+        return JSONResponse(out)
+    out["up"] = await asyncio.to_thread(services.find, "music") is not None
+    try:
+        r = await _music_client.get(_music_url("/api/info"), timeout=3.0)
+        if r.status_code == 200:
+            out["info"] = r.json()
+            out["up"] = True
+    except (httpx.HTTPError, ValueError):
+        pass
+    return JSONResponse(out)
+
+
+@app.post("/api/music/start")
+async def music_start():
+    if services.registry().get("music") is None:
+        raise HTTPException(404, "set the acemusic program and models folder under Settings → Music")
+    try:
+        return JSONResponse(await asyncio.to_thread(services.start, "music"))
+    except RuntimeError as e:
+        raise HTTPException(409, str(e))
+
+
+@app.get("/api/music/songs")
+async def music_list(request: Request, q: str = "", offset: int = 0, sort: str = "newest"):
+    me = _user(request)
+    params = {"q": q[:200], "offset": max(0, offset),
+              "sort": sort if sort in ("newest", "oldest", "liked") else "newest",
+              "workspace": await _music_workspace(me)}
+    j = _music_json(await _music_call("GET", "/api/sessions", params=params))
+    for s_ in (j or {}).get("sessions", []):
+        _music_owner[s_.get("id")] = s_.get("workspace") or "default"
+    return JSONResponse(j)
+
+
+@app.post("/api/music/songs")
+async def music_make(request: Request, body: dict):
+    caption = str(body.get("caption") or "").strip()
+    if not caption:
+        raise HTTPException(400, "describe the song first")
+    req = {}
+    for k, t in _MUSIC_FIELDS.items():
+        v = body.get(k)
+        if v is None or v == "":
+            continue
+        if not isinstance(v, t) or (t is not bool and isinstance(v, bool)):
+            raise HTTPException(400, f"{k} has the wrong type")
+        req[k] = v
+    req["caption"] = caption[:2000]
+    if "lyrics" in req:
+        req["lyrics"] = req["lyrics"][:20000]
+    if "duration" in req:
+        req["duration"] = max(5, min(600, float(req["duration"])))
+    req["workspace"] = await _music_workspace(_user(request))
+    j = _music_json(await _music_call("POST", "/api/sessions", json=req))
+    for sid in (j or {}).get("batch") or [j.get("id")]:
+        _music_owner[sid] = req["workspace"]
+    return JSONResponse(j)
+
+
+@app.get("/api/music/songs/{sid}")
+@app.get("/api/music/songs/{sid}/{what}")
+async def music_get(sid: str, request: Request, what: str = ""):
+    if what not in _MUSIC_GET:
+        raise HTTPException(404, "not relayed")
+    await _music_check(request, sid)
+    path = f"/api/sessions/{sid}" + (f"/{what}" if what else "")
+    if what in ("", "events"):
+        params = {"since": int(request.query_params.get("since") or 0)} if what else None
+        return JSONResponse(_music_json(await _music_call("GET", path, params=params)))
+    if what in ("mp3", "flac", "wav"):
+        return await _music_audio(sid, what, request)
+    # covers and raw samples stream through
+    hdrs = {k: v for k, v in request.headers.items() if k.lower() == "if-none-match"}
+    up = _music_client.build_request("GET", _music_url(path), headers=hdrs,
+                                     params=dict(request.query_params))
+    try:
+        resp = await _music_client.send(up, stream=True)
+    except httpx.HTTPError:
+        raise HTTPException(503, "the music service is not running")
+    keep = ("content-type", "content-length", "content-range", "accept-ranges", "etag",
+            "cache-control", "last-modified")
+    out = {k: v for k, v in resp.headers.items() if k.lower() in keep}
+    return StreamingResponse(resp.aiter_raw(), status_code=resp.status_code, headers=out,
+                             background=BackgroundTask(resp.aclose))
+
+
+_AUDIO_TYPES = {"mp3": "audio/mpeg", "flac": "audio/flac", "wav": "audio/wav"}
+_RANGE = re.compile(r"^bytes=(\d*)-(\d*)$")
+
+
+async def _music_audio(sid: str, fmt: str, request: Request):
+    """A finished song's file, with byte ranges: the service sends the whole
+    file every time, and a browser's player needs ranges to seek."""
+    r = await _music_call("GET", f"/api/sessions/{sid}/{fmt}")
+    if r.status_code != 200:
+        _music_json(r)
+    data, total = r.content, len(r.content)
+    headers = {"Accept-Ranges": "bytes", "Cache-Control": "private, max-age=60"}
+    if request.query_params.get("download"):
+        headers["Content-Disposition"] = f'attachment; filename="song-{sid[:8]}.{fmt}"'
+    m = _RANGE.match(request.headers.get("range", "").strip())
+    if m and total and (m.group(1) or m.group(2)):
+        if m.group(1):
+            start = int(m.group(1))
+            end = min(int(m.group(2)), total - 1) if m.group(2) else total - 1
+        else:                                 # bytes=-N: the last N bytes
+            start, end = max(0, total - int(m.group(2))), total - 1
+        if start >= total or start > end:
+            return Response(status_code=416, headers={"Content-Range": f"bytes */{total}"})
+        headers["Content-Range"] = f"bytes {start}-{end}/{total}"
+        return Response(data[start:end + 1], status_code=206, media_type=_AUDIO_TYPES[fmt],
+                        headers=headers)
+    return Response(data, media_type=_AUDIO_TYPES[fmt], headers=headers)
+
+
+@app.post("/api/music/songs/{sid}/{what}")
+async def music_control(sid: str, what: str, request: Request):
+    if what not in _MUSIC_POST:
+        raise HTTPException(404, "not relayed")
+    await _music_check(request, sid)
+    try:
+        body = await request.json()
+    except ValueError:
+        body = {}
+    if not isinstance(body, dict):
+        body = {}
+    if what == "song":
+        body = {k: body[k] for k in ("title", "rating") if k in body}
+    elif what == "retake":
+        body = {k: body[k] for k in ("seconds", "seed") if k in body}
+    else:
+        body = {}
+    j = _music_json(await _music_call("POST", f"/api/sessions/{sid}/{what}", json=body))
+    if what == "retake" and isinstance(j, dict) and j.get("id"):
+        _music_owner[j["id"]] = _music_owner.get(sid, "default")
+    return JSONResponse(j)
 
 
 # ---------------------------------------------------------------------------

@@ -63,6 +63,7 @@ runs on **Linux and Windows** (macOS for everything but GPU telemetry).
 * [Choosing a quantisation](#choosing-a-quantisation)
 * [Prompt Lab](#prompt-lab)
 * [Benchmarks](#benchmarks)
+* [Music](#music)
 * [Android app](#android-app)
 * [Using the proxy](#using-the-proxy)
 * [How-to recipes](#how-to-recipes)
@@ -400,8 +401,8 @@ What NeuralDeck does for a Crucible launch:
 
 ## The dashboard
 
-The dashboard is at `http://localhost:8770`. It has five views: Dashboard,
-Chat, Prompt Lab, Benchmarks and Settings.
+The dashboard is at `http://localhost:8770`. It has six views: Dashboard,
+Chat, Prompt Lab, Benchmarks, Music and Settings.
 
 On a phone, install it as an app: the page carries a web app manifest, so
 Chrome, Edge and Samsung Internet on Android show an install button (a phone
@@ -1071,6 +1072,53 @@ python bench/code_bench.py --compare a.json b.json # side by side
 
 Requests show up in the Benchmarks tab as traffic, like any client's.
 
+## Music
+
+The **Music** tab makes songs with [ACE Music V1 Flash](https://github.com/ACE-Music/ACE-Music-V1-Flash):
+describe the song (style, instruments, mood, voice, tempo), add lyrics with
+section tags such as `[Verse]` and `[Chorus]` or leave them empty for an
+instrumental, and press **Make Song**. Length, tempo, key and seed are
+optional; the model picks what is left out. The song plays while it is
+being made, and once it is done it can be played, liked, and downloaded as
+MP3, FLAC or WAV. Songs are 48 kHz stereo, up to 10 minutes.
+
+Each account has its own song library (a workspace in ACE Music's
+library, named `deck:<account>`); the list on the right is the account's
+own songs, with search and sorting. Music is a view like the others, so
+an admin can give or withhold it per account.
+
+The tab drives ACE Music's `acemusic` service, which the deck starts (the
+**Start Music Service** button, or the Servers panel) and relays to; it
+listens on 127.0.0.1 only, so it is reached through the deck's sign-in.
+
+### Setting it up
+
+```bash
+git clone https://github.com/ACE-Music/ACE-Music-V1-Flash.git ~/ACE-Music-V1-Flash
+cd ~/ACE-Music-V1-Flash
+cargo build --release --locked              # the acemusic program (Rust 1.89+)
+# the inference environment; on Linux with an AMD GPU (ROCm), as its INSTALL.md says:
+uv venv --python 3.14
+uv pip install "vllm==0.34.0rc1.dev1108+gf8b29fab4.rocm100" \
+  --extra-index-url https://wheels.vllm.ai/rocm/f8b29fab414884206460fe63b983ca34fc6e3e9b/rocm100/
+uv sync --inexact
+# the models (about 10 GB: lm/, dit/, decoder/)
+hf download ACE-Music/ACE-Music-V1-Flash --local-dir /mnt/models/ACE-Music-V1-Flash \
+  --include "lm/*" --include "dit/*" --include "decoder/*" --include "*.json"
+```
+
+Then under **Settings → Music** set **Music Models Folder**. The program is
+found at `~/ACE-Music-V1-Flash/target/release/acemusic` (or `acemusic` on
+`PATH`), and its python in that checkout's `.venv`. NVIDIA and Apple
+machines use the other install lines in ACE Music's INSTALL.md.
+
+On an APU with shared memory (Strix Halo), the card reports only its small
+dedicated VRAM and `acemusic` would plan for its slow low-memory mode; set
+**Plan for GPU Memory** to `16`. Give vLLM a small fixed share too, since
+it otherwise takes a fraction of all the shared memory: **Extra acemusic
+Args** `--gpu-memory-utilization`, `0.1`, `--kv-cache-memory-bytes`,
+`2147483648`.
+
 ## Android app
 
 Lumen, the native Android client (Kotlin, Jetpack Compose), lives in its
@@ -1320,6 +1368,18 @@ Launch-time defaults; a request can always override them.
 | `sd_steps`, `sd_cfg_scale` | `8`, `1.0` | next start | generation defaults a request can override |
 | `sd_extra_args` | — | next start | appended to the command, e.g. `--offload-to-cpu` |
 | `sd_edit_model` | `false` | at once | the loaded model is an instruction-editing model (FLUX.2 Klein, Qwen Image Edit, Kontext): a picture from the chat is sent as a reference to edit rather than an img2img start |
+
+### Music
+
+| Key | Default | Applies | Meaning |
+| --- | --- | --- | --- |
+| `music_bin` | `acemusic` on `PATH`, else `~/ACE-Music-V1-Flash/target/release/acemusic` | next start | ACE Music's program; with a models folder the Music tab can use it |
+| `music_models` | — | next start | the folder holding `lm/`, `dit/` and `decoder/` |
+| `music_python` | the checkout's `.venv` python | next start | the inference environment (`ACEMUSIC_PYTHON`) |
+| `music_out` | `<data dir>/music` | next start | songs and the music library |
+| `music_port` | `23765` | next start | where the service listens, on 127.0.0.1 |
+| `music_vram_gib` | `0` | next start | GPU memory acemusic plans for (`ACEMUSIC_SIMULATE_VRAM_GIB`); 0 reads the card |
+| `music_extra_args` | — | next start | appended to `acemusic serve`, e.g. `--lm-backend nanovllm` |
 
 ### Tool integrations
 
@@ -1597,10 +1657,13 @@ a view the account lacks answers 403.
 | `POST /api/llama/launch` | launch: `{"model", "backend", "ctx", "slots", "spec", "thinking", "replace", "relaunch"}` |
 | `GET /api/launch/status` | progress and log of the current launch |
 | `POST /api/llama/{port}/stop` | stop the instance on a port |
-| `POST /api/service/{name}/start`, `…/stop` | start or stop `proxy`, `whisper`, `tts`, `comfy` |
+| `POST /api/service/{name}/start`, `…/stop` | start or stop `proxy`, `whisper`, `tts`, `comfy`, `sd`, `music` |
+| `GET /api/music/status`, `POST /api/music/start` | the music service's state and loaded models; start it |
+| `GET /api/music/songs`, `POST /api/music/songs` | the account's songs (`q`, `sort`, `offset`); make one (`{"caption", "lyrics", "duration", "bpm", "keyscale", "seed"}`) |
+| `GET /api/music/songs/{id}[/events\|mp3\|flac\|wav\|pcm\|cover]`, `POST /api/music/songs/{id}/pause\|resume\|stop\|retake\|song` | one song: its state, progress events, audio, cover; control it, or rename or rate it |
 | `GET /api/logs/{service}?lines=N` | the tail of a log (1–2000 lines) |
 | `POST /api/login`, `POST /api/logout`, `GET /api/me`, `POST /api/me/password` | sign in (`{"name", "password"}`; sets the session cookie), sign out, who am I, change my password (`{"current", "new"}`) |
-| `GET /api/users`, `POST /api/users`, `DELETE /api/users/{name}`, `POST /api/users/{name}/password`, `POST /api/users/{name}/access` | accounts (admin): list, add (`{"name", "password", "role", "access"}`), delete, reset a password, change role and/or access (`{"role": "admin"\|"user", "access": ["dash", "chat", "prompt", "bench", "settings"]}`) |
+| `GET /api/users`, `POST /api/users`, `DELETE /api/users/{name}`, `POST /api/users/{name}/password`, `POST /api/users/{name}/access` | accounts (admin): list, add (`{"name", "password", "role", "access"}`), delete, reset a password, change role and/or access (`{"role": "admin"\|"user", "access": ["dash", "chat", "prompt", "bench", "music", "settings"]}`) |
 | `GET /api/settings`, `POST /api/settings` | read or save settings |
 | `GET /api/settings/export`, `POST /api/settings/import` | download `config.json`; apply one (`{"config": {...}, "replace": bool}`) |
 | `GET /api/tokens`, `POST /api/tokens`, `GET /api/tokens/{id}/secret`, `POST /api/tokens/{id}/regenerate`, `DELETE /api/tokens/{id}` | proxy auth tokens: list, generate (`{"name": …}`; the reply carries the `token`), show one, give one a new secret, revoke |

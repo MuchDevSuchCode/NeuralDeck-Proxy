@@ -473,6 +473,25 @@
   .pathrow button { white-space:nowrap; flex:none; }
   .pathrow input[type=text] { min-width:0; }
   .pl-grid { display:grid; grid-template-columns:minmax(0,1fr) 260px; gap:12px; align-items:start; }
+  /* Music tab */
+  .mu-grid { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); gap:12px; align-items:start; }
+  .mu-row { display:flex; gap:8px; flex-wrap:wrap; align-items:center; margin:8px 0; }
+  .mu-row label.sub input { width:84px; }
+  .mu-now { background:var(--well); border:1px solid var(--border-dim); border-radius:6px; padding:10px 12px; }
+  .mu-now h3 { margin:0 0 4px; font-size:14px; }
+  .mu-now audio { width:100%; margin-top:8px; }
+  .mu-bar { height:6px; background:var(--surface2); border-radius:3px; overflow:hidden; margin-top:8px; }
+  .mu-bar > i { display:block; height:100%; width:0; background:var(--cyan); transition:width .4s; }
+  .mu-list { display:flex; flex-direction:column; gap:6px; max-height:560px; overflow:auto; }
+  .mu-song { display:flex; gap:10px; align-items:center; padding:6px; border:1px solid var(--border-dim);
+             border-radius:6px; cursor:pointer; background:var(--surface2); }
+  .mu-song.active { border-color:var(--cyan); }
+  .mu-song img { width:44px; height:44px; border-radius:4px; object-fit:cover; flex:none; background:var(--well); }
+  .mu-song .t { font-weight:600; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .mu-song .c { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .mu-song > div { min-width:0; flex:1; }
+  #mu-lyrics { font-family:var(--mono, monospace); }
+  @media (max-width:900px){ .mu-grid { grid-template-columns:1fr; } }
   .rl-fix { background:none; border:none; clip-path:none; padding:0; color:var(--cyan);
             text-transform:none; letter-spacing:0; text-decoration:underline; font-size:inherit; }
 
@@ -1010,6 +1029,7 @@
     <button id="vt-chat" onclick="setView('chat')">Lumen</button>
     <button id="vt-prompt" onclick="setView('prompt')">Prompt Lab</button>
     <button id="vt-bench" onclick="setView('bench')">Benchmarks</button>
+    <button id="vt-music" onclick="setView('music')">Music</button>
     <button id="vt-settings" onclick="setView('settings')">Settings</button>
   </nav>
   <span class="sub" id="hw-line">—</span>
@@ -1376,6 +1396,53 @@
       <th class="num" title="Wall time: the whole request, start to finish (reading the prompt plus writing the answer)">Wall</th>
       <th><span class="vh">Delete</span></th>
     </tr></thead><tbody></tbody></table></div>
+  </div>
+</div>
+
+<!-- ═══════════ MUSIC view ═══════════ -->
+<div id="view-music" style="display:none">
+  <div class="panel">
+    <h2>Music <span class="meta" id="mu-status">—</span></h2>
+    <div class="advisory" id="mu-setup" style="display:none"></div>
+    <div class="mu-grid">
+      <div style="min-width:0">
+        <textarea id="mu-caption" class="pl-input" rows="3" aria-label="Song description"
+          placeholder="Describe the song: style, instruments, mood, voice, tempo. e.g. Upbeat synth pop, bright female vocal, 118 BPM"
+          oninput="muValid()"></textarea>
+        <textarea id="mu-lyrics" class="pl-input" rows="10" aria-label="Lyrics" style="margin-top:8px"
+          placeholder="Lyrics (optional), with section tags:&#10;[Verse]&#10;Neon on the water&#10;&#10;[Chorus]&#10;Stay a little longer&#10;&#10;Leave empty for an instrumental."></textarea>
+        <div class="mu-row">
+          <label class="sub">Length (s) <input id="mu-dur" class="pl-input" type="number" min="5" max="600" step="5" placeholder="auto"></label>
+          <label class="sub">BPM <input id="mu-bpm" class="pl-input" type="number" min="30" max="300" placeholder="auto"></label>
+          <label class="sub">Key <input id="mu-key" class="pl-input" type="text" placeholder="auto" style="width:110px" autocomplete="off"></label>
+          <label class="sub">Seed <input id="mu-seed" class="pl-input" type="number" placeholder="random"></label>
+        </div>
+        <div class="mu-row">
+          <button class="primary" id="mu-make" onclick="muMake()" disabled>Make Song ▸</button>
+          <button id="mu-start" onclick="muStart()" style="display:none">Start Music Service</button>
+          <button class="danger" id="mu-svc-stop" onclick="muSvcStop()" style="display:none"
+            title="Stop the music service and free its memory">Stop Service</button>
+        </div>
+        <div class="mu-now" id="mu-now" style="display:none">
+          <h3 id="mu-now-title"></h3>
+          <div class="sub" id="mu-now-meta"></div>
+          <div class="mu-bar"><i id="mu-now-bar"></i></div>
+          <div class="sub" id="mu-now-stage" style="margin-top:6px"></div>
+          <audio id="mu-audio" controls preload="metadata" style="display:none"></audio>
+          <div class="mu-row" id="mu-now-btns"></div>
+        </div>
+      </div>
+      <div style="min-width:0">
+        <div class="mu-row" style="margin-top:0">
+          <input id="mu-q" class="pl-input" placeholder="search your songs" aria-label="Search songs"
+            style="flex:1" oninput="clearTimeout(muQT);muQT=setTimeout(()=>muList(),300)" autocomplete="off">
+          <select id="mu-sort" onchange="muList()" aria-label="Sort songs">
+            <option value="newest">Newest</option><option value="oldest">Oldest</option><option value="liked">Liked</option></select>
+        </div>
+        <div class="mu-list" id="mu-list"></div>
+        <div class="mu-row"><button id="mu-more" onclick="muList(true)" style="display:none">More</button></div>
+      </div>
+    </div>
   </div>
 </div>
 
@@ -3087,9 +3154,9 @@ async function hfTick(){
 }
 
 /* ---------- view tabs ---------- */
-const VIEWS=["dash","chat","prompt","bench","settings"];
+const VIEWS=["dash","chat","prompt","bench","music","settings"];
 let curView=null;
-const VIEW_NAMES={dash:"Dashboard",chat:"Lumen",prompt:"Prompt Lab",bench:"Benchmarks",settings:"Settings"};
+const VIEW_NAMES={dash:"Dashboard",chat:"Lumen",prompt:"Prompt Lab",bench:"Benchmarks",music:"Music",settings:"Settings"};
 const canView=v=>!ME.auth||ME.role==="admin"||(ME.access||[]).includes(v);
 function setView(v){
   if(!VIEWS.includes(v))v="chat";
@@ -3110,8 +3177,185 @@ function setView(v){
   if(v==="settings"&&was!=="settings")tokLoad();
   if(v==="dash")refreshLog();
   if(v==="chat")chatShow();
+  if(v==="music")muShow(); else muHide();
 }
 
+
+/* ---------- Music tab: ACE Music through /api/music ---------- */
+const MU={ready:false,up:false,cur:null,since:0,poll:null,statT:null,offset:0,more:false,
+  live:null,audioEnd:0,dur:0,info:null};
+let muQT=null;
+const muTime=s=>{ s=Math.max(0,Math.round(s||0)); return Math.floor(s/60)+":"+String(s%60).padStart(2,"0"); };
+const muCover=c=>c?String(c).replace(/^\/api\/sessions\//,"/api/music/songs/"):"";
+const MU_DONE=new Set(["complete","stopped","failed"]);
+function muShow(){ muStatus(); muList(); clearInterval(MU.statT); MU.statT=setInterval(muStatus,4000); }
+function muHide(){ clearInterval(MU.statT); MU.statT=null; }
+async function muStatus(){
+  let j; try{ j=await api("/api/music/status","GET",undefined,{quiet:true}); }catch(e){ return; }
+  const st=$("mu-status"), setup=$("mu-setup"), admin=!ME.auth||ME.role==="admin";
+  MU.up=j.up; MU.info=j.info; MU.ready=!!(j.info&&j.info.readiness==="ready");
+  setup.style.display="none";
+  $("mu-start").style.display=j.configured&&!j.up?"":"none";
+  $("mu-svc-stop").style.display=j.up&&admin?"":"none";
+  if(!j.configured){ st.textContent="NOT SET UP";
+    setup.style.display=""; setup.textContent=admin?"Set the acemusic program and the music models folder under Settings → Music.":"Music isn't set up on this deck yet: ask an admin."; }
+  else if(!j.up) st.textContent="STOPPED";
+  else if(!j.info) st.textContent="STARTING…";
+  else if(j.info.readiness==="warming") st.textContent="LOADING MODELS…";
+  else if(j.info.readiness==="failed"){ st.textContent="FAILED";
+    setup.style.display=""; setup.textContent="The music models failed to load: see the ACE Music log on the Dashboard."; }
+  else if(MU.ready) st.textContent=(j.info.busy?"MAKING A SONG":"READY")+` · ${j.info.lm_backend||""} ${j.info.flash_precision||""}`.trimEnd();
+  else st.textContent=String(j.info.readiness||"").toUpperCase();
+  muValid();
+}
+function muValid(){ $("mu-make").disabled=!MU.ready||!$("mu-caption").value.trim(); }
+async function muStart(){
+  $("mu-start").disabled=true;
+  try{ await api("/api/music/start","POST",{}); toast("Starting ACE Music: loading the models takes a minute or two","ok"); }
+  catch(e){} finally{ $("mu-start").disabled=false; }
+  setTimeout(muStatus,1500);
+}
+async function muSvcStop(){
+  if(!confirm("Stop the music service? Songs being made are stopped."))return;
+  try{ await api("/api/service/music/stop","POST",{}); toast("ACE Music stopped","ok"); }catch(e){}
+  setTimeout(muStatus,800);
+}
+async function muMake(){
+  const num=id=>{ const v=$(id).value.trim(); return v===""?undefined:Number(v); };
+  const body={caption:$("mu-caption").value.trim(), lyrics:$("mu-lyrics").value,
+    duration:num("mu-dur"), bpm:num("mu-bpm"), seed:num("mu-seed"),
+    keyscale:$("mu-key").value.trim()||undefined};
+  if(body.seed!==undefined)body.seed=Math.trunc(body.seed);
+  if(!body.lyrics.trim())delete body.lyrics;
+  // the click is the gesture that lets audio start while the song is made
+  muLiveReset(); try{ MU.live={ac:new (window.AudioContext||window.webkitAudioContext)({sampleRate:48000}),next:0,fetched:0,busy:false}; }catch(e){ MU.live=null; }
+  $("mu-make").disabled=true;
+  let j; try{ j=await api("/api/music/songs","POST",body); }catch(e){ muLiveReset(); muValid(); return; }
+  muValid();
+  muOpen(j,true);
+  setTimeout(()=>muList(),800);
+}
+function muLiveReset(){ if(MU.live&&MU.live.ac){ try{MU.live.ac.close();}catch(e){} } MU.live=null; }
+async function muLivePump(){
+  const L=MU.live, id=MU.cur&&MU.cur.id;
+  if(!L||L.busy||!id||L.fetched>=MU.audioEnd)return;
+  L.busy=true;
+  try{
+    const end=Math.min(MU.audioEnd,L.fetched+1536000);
+    const r=await fetch(`/api/music/songs/${id}/pcm?start=${L.fetched}&end=${end}`);
+    if(!r.ok||MU.live!==L||!MU.cur||MU.cur.id!==id)return;
+    const f=new Float32Array(await r.arrayBuffer()), n=f.length>>1;
+    if(n>0){
+      const b=L.ac.createBuffer(2,n,48000), l=b.getChannelData(0), rr=b.getChannelData(1);
+      for(let i=0;i<n;i++){ l[i]=f[2*i]; rr[i]=f[2*i+1]; }
+      const src=L.ac.createBufferSource(); src.buffer=b; src.connect(L.ac.destination);
+      const at=Math.max(L.ac.currentTime+0.2,L.next); src.start(at); L.next=at+n/48000;
+      L.fetched+=n;
+    }
+  }catch(e){} finally{ L.busy=false; }
+  if(MU.live===L&&L.fetched<MU.audioEnd)muLivePump();
+}
+function muNowButtons(){
+  const c=MU.cur, el=$("mu-now-btns"); if(!c){ el.innerHTML=""; return; }
+  const running=!MU_DONE.has(c.status);
+  let h="";
+  if(running){
+    h+=c.status==="paused"?`<button onclick="muCtl('resume')">Resume</button>`:`<button onclick="muCtl('pause')">Pause</button>`;
+    h+=`<button class="danger" onclick="muCtl('stop')" title="end the song now and keep what was made">Finish Here</button>`;
+    if(MU.live)h+=`<button onclick="muLiveReset();muNowButtons()" title="stop listening; the song keeps being made">Mute</button>`;
+  }
+  if(c.status!=="failed"&&(MU.audioEnd>0||!running)){
+    for(const f of ["mp3","flac","wav"]) h+=`<button onclick="location.href='/api/music/songs/${c.id}/${f}?download=1'" title="download as ${f.toUpperCase()}">⤓ ${f.toUpperCase()}</button>`;
+  }
+  if(!running)h+=`<button onclick="muLike()" title="like">${c.rating>0?"♥ Liked":"♡ Like"}</button>`;
+  el.innerHTML=h;
+}
+async function muCtl(what){
+  if(!MU.cur)return;
+  try{ const j=await api(`/api/music/songs/${MU.cur.id}/${what}`,"POST",{}); MU.cur.status=j.status||MU.cur.status; }catch(e){}
+  if(what==="stop")muLiveReset();
+  muNowButtons();
+}
+async function muLike(){
+  const c=MU.cur; if(!c)return;
+  try{ const j=await api(`/api/music/songs/${c.id}/song`,"POST",{rating:c.rating>0?0:1}); c.rating=j.rating??(c.rating>0?0:1); }catch(e){}
+  muNowButtons(); muList();
+}
+function muRenderNow(){
+  const c=MU.cur; if(!c)return;
+  $("mu-now").style.display="";
+  $("mu-now-title").textContent=c.title||c.options?.caption||"Song";
+  const m=c.meta||{}, bits=[];
+  if(m.bpm)bits.push(m.bpm+" BPM"); if(m.keyscale)bits.push(m.keyscale);
+  if(MU.dur)bits.push(muTime(MU.dur)); if(c.seed!==undefined)bits.push("seed "+c.seed);
+  bits.push(c.status);
+  $("mu-now-meta").textContent=bits.join(" · ");
+  const made=MU.audioEnd/48000, pct=c.status==="complete"?100:MU.dur?Math.min(99,100*made/MU.dur):0;
+  $("mu-now-bar").style.width=pct+"%";
+}
+async function muOpen(song,live){
+  clearTimeout(MU.poll); if(!live)muLiveReset();
+  MU.cur={id:song.id,status:song.status,title:song.song?.title||song.title,options:song.options||{},
+    rating:song.song?.rating??song.rating??0,seed:song.options?.seed??song.seed,meta:{}};
+  MU.since=0; MU.audioEnd=0; MU.dur=song.options?.duration||song.seconds||0;
+  const a=$("mu-audio"); a.pause(); a.removeAttribute("src"); a.style.display="none";
+  $("mu-now-stage").textContent=""; $("mu-now-stage").style.color="";
+  document.querySelectorAll(".mu-song").forEach(e=>e.classList.toggle("active",e.dataset.id===song.id));
+  muRenderNow(); muNowButtons();
+  await muPoll();
+}
+async function muPoll(){
+  const c=MU.cur; if(!c)return;
+  let j; try{ j=await api(`/api/music/songs/${c.id}/events?since=${MU.since}`,"GET",undefined,{quiet:true}); }
+  catch(e){ MU.poll=setTimeout(muPoll,3000); return; }
+  if(MU.cur!==c)return;
+  for(const ev of j.events||[]){
+    MU.since=Math.max(MU.since,ev.seq||0);
+    if(ev.event==="metadata"&&ev.metadata){ c.meta=ev.metadata; if(ev.metadata.duration)MU.dur=ev.metadata.duration; }
+    else if(ev.event==="status"){ if(ev.seed!==undefined)c.seed=ev.seed;
+      if(ev.samples)MU.audioEnd=Math.max(MU.audioEnd,ev.samples); }
+    else if(ev.event==="lm_progress"){
+      const what={plan:"Planning the song",abc:"Writing the score",music:"Writing the music"}[ev.stage]||ev.stage;
+      $("mu-now-stage").textContent=`${what}… ${ev.tokens||0} tokens`; }
+    else if(ev.event==="audio"){ MU.audioEnd=Math.max(MU.audioEnd,ev.end||0);
+      $("mu-now-stage").textContent=`Rendering audio… ${muTime(MU.audioEnd/48000)}${MU.dur?" of "+muTime(MU.dur):""}`; }
+    else if(ev.event==="error"||ev.event==="warning"){
+      $("mu-now-stage").textContent=ev.message||ev.event; $("mu-now-stage").style.color=ev.event==="error"?"var(--pink)":"var(--yellow)"; }
+  }
+  const was=c.status; c.status=j.status||c.status;
+  muRenderNow();
+  if(was!==c.status)muNowButtons();
+  if(MU.live)muLivePump();
+  if(MU_DONE.has(c.status)){
+    if(c.status!=="failed"){
+      const a=$("mu-audio"); a.src=`/api/music/songs/${c.id}/mp3`; a.style.display="";
+      if(c.status==="complete"&&!$("mu-now-stage").style.color)$("mu-now-stage").textContent=MU.dur?`Done · ${muTime(MU.dur)}`:"Done";
+    }
+    muNowButtons();
+    if(was&&!MU_DONE.has(was))muList();
+    if(j.events&&j.events.length>=256)MU.poll=setTimeout(muPoll,50);   // read the rest of the history
+    return;
+  }
+  MU.poll=setTimeout(muPoll,(j.events||[]).length>=256?50:700);
+}
+async function muList(more){
+  if(!MU.up&&!more){ /* still try: the service may be up before the status poll says so */ }
+  const off=more?MU.offset:0;
+  let j; try{ j=await api(`/api/music/songs?q=${encodeURIComponent($("mu-q").value)}&sort=${$("mu-sort").value}&offset=${off}`,"GET",undefined,{quiet:true}); }
+  catch(e){ if(!more)$("mu-list").innerHTML=`<div class="advisory">${MU.up?escH(e.message):"Your songs appear here once the music service is running."}</div>`; return; }
+  const list=j.sessions||[];
+  MU.offset=off+list.length; $("mu-more").style.display=j.more?"":"none";
+  const html=list.map(x=>`<div class="mu-song${MU.cur&&MU.cur.id===x.id?" active":""}" data-id="${escA(x.id)}" tabindex="0" role="button">
+      <img src="${escA(muCover(x.cover))}" alt="" loading="lazy" onerror="this.style.visibility='hidden'">
+      <div><div class="t">${x.rating>0?"♥ ":""}${escH(x.title||x.caption||"Song")}</div>
+      <div class="sub c">${escH(x.caption||"")}</div>
+      <div class="sub">${x.seconds?muTime(x.seconds):""}${x.status&&x.status!=="complete"?" · "+escH(x.status):""}</div></div></div>`).join("");
+  if(more)$("mu-list").insertAdjacentHTML("beforeend",html);
+  else $("mu-list").innerHTML=html||`<div class="advisory">No songs yet. Describe one on the left and press Make Song.</div>`;
+  $("mu-list").querySelectorAll(".mu-song:not([data-b])").forEach(el=>{ el.dataset.b=1;
+    const go=async()=>{ try{ const s=await api(`/api/music/songs/${el.dataset.id}`); muOpen(s,false); }catch(e){} };
+    el.onclick=go; el.onkeydown=e=>{ if(e.key==="Enter"||e.key===" "){ e.preventDefault(); go(); } }; });
+}
 
 /* ---------- shared streaming client (prompt lab + bench runner) ---------- */
 // llama.cpp: prompt_progress is {total,cache,processed,time_ms} with

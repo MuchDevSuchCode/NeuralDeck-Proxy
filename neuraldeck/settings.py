@@ -190,6 +190,31 @@ SCHEMA = [
        "as a reference to edit, keeping the subject. Off for Z-Image and "
        "other text-to-image models, where a picture is an img2img start."),
 
+    # ── Music ─────────────────────────────────────────────────────────────
+    _f("music_bin", "acemusic Program", "file", "Music",
+       "ACE Music's acemusic program (github.com/ACE-Music/ACE-Music-V1-Flash, "
+       "built with cargo build --release). With a models folder set, the "
+       "Music tab can start it and make songs from a description and lyrics."),
+    _f("music_models", "Music Models Folder", "dir", "Music",
+       "The folder holding lm/, dit/ and decoder/ (hf download "
+       "ACE-Music/ACE-Music-V1-Flash)."),
+    _f("music_python", "Music Python", "file", "Music",
+       "The inference environment's python (ACEMUSIC_PYTHON). Empty: the "
+       ".venv of the checkout the program was built in."),
+    _f("music_out", "Songs Folder", "dir", "Music",
+       "Where songs and the music library are kept."),
+    _f("music_port", "acemusic Port", "int", "Music",
+       "Loopback only. Restart the music service from the Music tab to move it.",
+       min_=1, max_=65535),
+    _f("music_vram_gib", "Plan for GPU Memory (GiB)", "int", "Music",
+       "On an APU with shared memory (Strix Halo) the card reports a tiny "
+       "VRAM and acemusic falls back to its slow low-memory mode; set the "
+       "memory it should plan for, e.g. 16. 0 reads it from the card.",
+       min_=0, max_=1024),
+    _f("music_extra_args", "Extra acemusic Args", "strlist", "Music",
+       "Appended to acemusic serve, one argument per entry, e.g. "
+       "--lm-backend nanovllm or --precision int8."),
+
     # ── Tool Integrations ─────────────────────────────────────────────────
     _f("ha_url", "Home Assistant URL", "str", "Tool Integrations",
        "e.g. http://homeassistant.local:8123. With the token, enables the "
@@ -333,6 +358,9 @@ ATTR = {
     "sd_bin": "SD_BIN", "sd_diffusion_model": "SD_DIFFUSION_MODEL",
     "sd_text_encoder": "SD_TEXT_ENCODER", "sd_vae": "SD_VAE", "sd_port": "SD_PORT",
     "sd_steps": "SD_STEPS", "sd_cfg_scale": "SD_CFG_SCALE", "sd_extra_args": "SD_EXTRA_ARGS", "sd_edit_model": "SD_EDIT_MODEL",
+    "music_bin": "MUSIC_BIN", "music_models": "MUSIC_MODELS", "music_python": "MUSIC_PYTHON",
+    "music_out": "MUSIC_OUT", "music_port": "MUSIC_PORT", "music_extra_args": "MUSIC_EXTRA_ARGS",
+    "music_vram_gib": "MUSIC_VRAM_GIB",
     "proxy_port": "PROXY_PORT", "proxy_host": "PROXY_HOST",
     "whisper_bin": "WHISPER_BIN", "whisper_model": "WHISPER_MODEL",
     "whisper_port": "WHISPER_PORT", "ffmpeg": "FFMPEG",
