@@ -38,7 +38,7 @@ import shutil
 import socket
 import sys
 import time
-from collections import deque
+from collections import OrderedDict, deque
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Optional
@@ -1207,6 +1207,8 @@ async def music_status():
     if svc is None:
         return JSONResponse(out)
     out["up"] = await asyncio.to_thread(services.find, "music") is not None
+    out["writers"] = await asyncio.to_thread(_music_writers)
+    out["writer_default"] = config.MUSIC_LYRICS_MODEL or (out["writers"][0] if out["writers"] else "")
     try:
         r = await _music_client.get(_music_url("/api/info"), timeout=3.0)
         if r.status_code == 200:
@@ -1252,16 +1254,128 @@ async def music_make(request: Request, body: dict):
         if not isinstance(v, t) or (t is not bool and isinstance(v, bool)):
             raise HTTPException(400, f"{k} has the wrong type")
         req[k] = v
-    req["caption"] = caption[:2000]
+    req["caption"] = caption[:1500]
     if "lyrics" in req:
-        req["lyrics"] = req["lyrics"][:20000]
+        # the model reads description and lyrics together, 4,096 characters at most
+        req["lyrics"] = req["lyrics"][:_MUSIC_TEXT_MAX - len(req["caption"])]
     if "duration" in req:
         req["duration"] = max(5, min(600, float(req["duration"])))
+    takes = body.get("takes", 1)
+    takes = takes if isinstance(takes, int) and not isinstance(takes, bool) else 1
+    if takes > 1:
+        req["batch"] = min(takes, 2)
+        req["concurrency"] = req["batch"]   # both takes at once: vLLM batches them
     req["workspace"] = await _music_workspace(_user(request))
     j = _music_json(await _music_call("POST", "/api/sessions", json=req))
-    for sid in (j or {}).get("batch") or [j.get("id")]:
+    ids = (j or {}).get("batch") or [j.get("id")]
+    for sid in ids:
         _music_owner[sid] = req["workspace"]
+    title = str(body.get("title") or "").strip()[:120]
+    if title:
+        for sid in ids:
+            try:
+                await _music_call("POST", f"/api/sessions/{sid}/song", json={"title": title})
+            except HTTPException:
+                pass
+        j.setdefault("song", {})["title"] = title
     return JSONResponse(j)
+
+
+# ── the lyricist: a local chat model writes what ACE Music sings ─────────────
+
+_MUSIC_TEXT_MAX = 4000
+_LYRICIST = """You write songs for a music model. Reply with ONE JSON object and nothing else:
+{"title": "...", "style": "...", "lyrics": "..."}
+
+title: a short song title, 1-6 words, no quotes.
+style: one or two sentences (120-350 characters) on how it sounds, for the music model: genre and era, the main instruments, the voice (e.g. "warm male baritone", "bright female pop vocal", "duet"), mood, and tempo in BPM. Concrete sound words only, no story.
+lyrics: the full lyrics. Each section starts with a tag in square brackets on its own line, with a short arrangement note after a dash for the main sections, e.g. [Intro - Piano], [Verse 1 - Soft Vocal, Light Drums], [Pre-Chorus], [Chorus - Full Band, Stacked Harmonies], [Bridge], [Outro]. One sung phrase per line, singable, with rhyme and a memorable hook repeated in the chorus. About 2 verses, a pre-chorus, 2-3 choruses and a bridge (a 2-3 minute song) unless asked otherwise. Write in the language the request is in, unless it asks for another.
+Keep style plus lyrics under 3,000 characters. Keep it suitable for a general audience unless the request clearly asks otherwise."""
+_LYRICIST_INSTRUMENTAL = """You describe instrumental tracks for a music model. Reply with ONE JSON object and nothing else:
+{"title": "...", "style": "...", "lyrics": ""}
+
+title: a short evocative title, 1-6 words.
+style: two or three sentences (150-400 characters) on how it sounds: genre and era, the instruments and which leads, texture, mood, how it builds, and tempo in BPM. Say "instrumental". Concrete sound words only.
+lyrics: always empty."""
+_THINK = re.compile(r"<think>.*?</think>", re.S)
+
+
+def _music_writers() -> list:
+    """Chat models that are serving now, to write lyrics with."""
+    out = []
+    for i in procs.llama_instances():
+        if i.get("embeddings") or not i.get("alias"):
+            continue
+        name = i["alias"]
+        if "embed" in name.lower() or "rerank" in name.lower():
+            continue
+        if name not in out:
+            out.append(name)
+    return out
+
+
+def _json_obj(text: str) -> dict:
+    text = _THINK.sub("", text or "").strip()
+    text = re.sub(r"^```(?:json)?\s*|\s*```$", "", text)
+    start, end = text.find("{"), text.rfind("}")
+    if start < 0 or end <= start:
+        raise ValueError("no JSON object")
+    return json.loads(text[start:end + 1])
+
+
+@app.post("/api/music/write")
+async def music_write(body: dict):
+    """Title, style and lyrics from a one-line idea (Simple mode), or lyrics
+    for the style and title already chosen (Custom mode's Write Lyrics)."""
+    idea = str(body.get("idea") or "").strip()[:1000]
+    style = str(body.get("style") or "").strip()[:600]
+    title = str(body.get("title") or "").strip()[:120]
+    instrumental = bool(body.get("instrumental"))
+    if not (idea or style or title):
+        raise HTTPException(400, "say what the song is about first")
+    writers = await asyncio.to_thread(_music_writers)
+    model = str(body.get("model") or "").strip() or config.MUSIC_LYRICS_MODEL \
+        or (writers[0] if writers else "")
+    if not model:
+        raise HTTPException(409, "no chat model is running to write the lyrics: launch one on the Dashboard")
+    ask = []
+    if idea:
+        ask.append(f"The song: {idea}")
+    if style:
+        ask.append(f"Keep this style (you may tidy it): {style}")
+    if title:
+        ask.append(f"Keep this title: {title}")
+    payload = {"model": model, "stream": False, "temperature": 0.9, "top_p": 0.95,
+               "max_tokens": 2500,
+               "messages": [{"role": "system",
+                             "content": _LYRICIST_INSTRUMENTAL if instrumental else _LYRICIST},
+                            {"role": "user", "content": "\n".join(ask)}],
+               "chat_template_kwargs": {"enable_thinking": False}}
+    last = "no reply"
+    for _ in range(2):
+        try:
+            r = await _px_client.post(config.PROXY_CHAT, json=payload, headers=_proxy_headers(),
+                                      timeout=240.0)
+        except httpx.HTTPError:
+            raise HTTPException(502, f"proxy unreachable on :{config.PROXY_PORT}")
+        if r.status_code != 200:
+            raise HTTPException(502, f"{model} answered {r.status_code}: {r.text[:200]}")
+        msg = ((r.json().get("choices") or [{}])[0].get("message")) or {}
+        try:
+            j = _json_obj(msg.get("content") or "")
+        except ValueError as e:
+            last = str(e)
+            continue
+        lyrics = "" if instrumental else str(j.get("lyrics") or "").strip()
+        lyrics = re.sub(r"\[\s*([^\]\n]*?)\s*\]", r"[\1]", lyrics)   # "[ Verse 1 ]" -> "[Verse 1]"
+        lyrics = re.sub(r"\n{3,}", "\n\n", lyrics)
+        out = {"title": (title or str(j.get("title") or "")).strip().strip('"')[:120],
+               "style": str(j.get("style") or style).strip()[:600],
+               "lyrics": lyrics[:_MUSIC_TEXT_MAX - 600], "model": model}
+        if out["style"] and (lyrics or instrumental):
+            return JSONResponse(out)
+        last = "an empty song"
+    raise HTTPException(502, f"{model} did not write a usable song ({last}); try again or pick another model")
 
 
 @app.get("/api/music/songs/{sid}")
@@ -1295,13 +1409,38 @@ _AUDIO_TYPES = {"mp3": "audio/mpeg", "flac": "audio/flac", "wav": "audio/wav"}
 _RANGE = re.compile(r"^bytes=(\d*)-(\d*)$")
 
 
-async def _music_audio(sid: str, fmt: str, request: Request):
-    """A finished song's file, with byte ranges: the service sends the whole
-    file every time, and a browser's player needs ranges to seek."""
+_music_files: "OrderedDict[tuple, bytes]" = OrderedDict()   # (song, format) -> file
+_MUSIC_CACHE_MAX = 400 * 1024 * 1024
+
+
+async def _music_file(sid: str, fmt: str) -> bytes:
+    """The song as a file. The service encodes it again on every request
+    (3 s for an MP3), and a player asks several times with ranges, so a
+    finished song's file is kept here."""
+    key = (sid, fmt)
+    if key in _music_files:
+        _music_files.move_to_end(key)
+        return _music_files[key]
     r = await _music_call("GET", f"/api/sessions/{sid}/{fmt}")
     if r.status_code != 200:
         _music_json(r)
-    data, total = r.content, len(r.content)
+    data = r.content
+    try:
+        st = _music_json(await _music_call("GET", f"/api/sessions/{sid}")).get("status")
+    except HTTPException:
+        st = None
+    if st in ("complete", "stopped", "failed"):    # a paused song still grows
+        _music_files[key] = data
+        while sum(len(v) for v in _music_files.values()) > _MUSIC_CACHE_MAX and len(_music_files) > 1:
+            _music_files.popitem(last=False)
+    return data
+
+
+async def _music_audio(sid: str, fmt: str, request: Request):
+    """A song's file, with byte ranges: the service sends the whole file
+    every time, and a browser's player needs ranges to seek."""
+    data = await _music_file(sid, fmt)
+    total = len(data)
     headers = {"Accept-Ranges": "bytes", "Cache-Control": "private, max-age=60"}
     if request.query_params.get("download"):
         headers["Content-Disposition"] = f'attachment; filename="song-{sid[:8]}.{fmt}"'

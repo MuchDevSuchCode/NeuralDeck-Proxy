@@ -1074,22 +1074,49 @@ Requests show up in the Benchmarks tab as traffic, like any client's.
 
 ## Music
 
-The **Music** tab makes songs with [ACE Music V1 Flash](https://github.com/ACE-Music/ACE-Music-V1-Flash):
-describe the song (style, instruments, mood, voice, tempo), add lyrics with
-section tags such as `[Verse]` and `[Chorus]` or leave them empty for an
-instrumental, and press **Make Song**. Length, tempo, key and seed are
-optional; the model picks what is left out. The song plays while it is
-being made, and once it is done it can be played, liked, and downloaded as
-MP3, FLAC or WAV. Songs are 48 kHz stereo, up to 10 minutes.
+The **Music** tab makes songs with [ACE Music V1 Flash](https://github.com/ACE-Music/ACE-Music-V1-Flash),
+the way Suno-style apps work:
 
-Each account has its own song library (a workspace in ACE Music's
-library, named `deck:<account>`); the list on the right is the account's
-own songs, with search and sorting. Music is a view like the others, so
-an admin can give or withhold it per account.
+* **Simple**: describe the song in a line ("an upbeat pop song about a
+  golden retriever who loves the beach", or pick an idea chip) and press
+  **Create**. A chat model that is serving on the deck writes the title,
+  the style and the lyrics with section tags, and ACE Music sings them.
+  **Instrumental** gets a style and no words.
+* **Custom**: your own lyrics, a **Style of music** (genre, instruments,
+  voice, mood, tempo; the chips add common ones) and a title. **✨ Write
+  Lyrics** has the chat model write them for the style and title; Create
+  with the lyrics box empty does the same.
+* **More options**: length, tempo, key and seed, and which chat model
+  writes the lyrics (**Lyrics Model** under Settings → Music sets the
+  default; otherwise the first chat model serving).
+
+Each Create makes **two takes** at once, with consecutive seeds. They
+appear at the top of the library with their progress (planning, melody,
+composing, rendering), and the first starts playing as soon as its audio
+renders. The player bar at the bottom has play/pause, previous/next
+through the library, seeking and volume; a song still being made plays
+live, and switches to its finished file when it is done.
+
+Click a song for its page: cover, style, tempo, key, seed and lyrics,
+and:
+
+* **Rename** (edit the title), **Like**, and downloads as MP3, WAV or FLAC.
+* **Remix**: a new take with the same style and lyrics and a new seed.
+* **Rewrite from 1:23**: play the song, pause where it should change, and
+  ACE Music keeps everything up to there and writes the rest again.
+* **Reuse Prompt**: puts the style, lyrics and title in Custom to adjust.
+
+Each account has its own library (a workspace in ACE Music's library,
+named `deck:<account>`), with search and sorting. Music is a view like the
+others, so an admin can give or withhold it per account. Songs are 48 kHz
+stereo, up to 10 minutes; a 40-second song with vocals takes about a
+minute and a half here, both takes together, after the lyrics are written.
 
 The tab drives ACE Music's `acemusic` service, which the deck starts (the
 **Start Music Service** button, or the Servers panel) and relays to; it
 listens on 127.0.0.1 only, so it is reached through the deck's sign-in.
+The deck keeps finished songs' files in memory (up to 400 MB), because the
+service encodes an MP3 again on every request.
 
 ### Setting it up
 
@@ -1379,6 +1406,7 @@ Launch-time defaults; a request can always override them.
 | `music_out` | `<data dir>/music` | next start | songs and the music library |
 | `music_port` | `23765` | next start | where the service listens, on 127.0.0.1 |
 | `music_vram_gib` | `0` | next start | GPU memory acemusic plans for (`ACEMUSIC_SIMULATE_VRAM_GIB`); 0 reads the card |
+| `music_lyrics_model` | — | at once | the chat model that writes titles, styles and lyrics; empty: the first serving |
 | `music_extra_args` | — | next start | appended to `acemusic serve`, e.g. `--lm-backend nanovllm` |
 
 ### Tool integrations
@@ -1659,7 +1687,8 @@ a view the account lacks answers 403.
 | `POST /api/llama/{port}/stop` | stop the instance on a port |
 | `POST /api/service/{name}/start`, `…/stop` | start or stop `proxy`, `whisper`, `tts`, `comfy`, `sd`, `music` |
 | `GET /api/music/status`, `POST /api/music/start` | the music service's state and loaded models; start it |
-| `GET /api/music/songs`, `POST /api/music/songs` | the account's songs (`q`, `sort`, `offset`); make one (`{"caption", "lyrics", "duration", "bpm", "keyscale", "seed"}`) |
+| `GET /api/music/songs`, `POST /api/music/songs` | the account's songs (`q`, `sort`, `offset`); make one or two (`{"caption", "lyrics", "title", "takes", "duration", "bpm", "keyscale", "seed"}`) |
+| `POST /api/music/write` | a chat model writes a song: `{"idea", "style", "title", "instrumental", "model"}` → `{"title", "style", "lyrics", "model"}` |
 | `GET /api/music/songs/{id}[/events\|mp3\|flac\|wav\|pcm\|cover]`, `POST /api/music/songs/{id}/pause\|resume\|stop\|retake\|song` | one song: its state, progress events, audio, cover; control it, or rename or rate it |
 | `GET /api/logs/{service}?lines=N` | the tail of a log (1–2000 lines) |
 | `POST /api/login`, `POST /api/logout`, `GET /api/me`, `POST /api/me/password` | sign in (`{"name", "password"}`; sets the session cookie), sign out, who am I, change my password (`{"current", "new"}`) |

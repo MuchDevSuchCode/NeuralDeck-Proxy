@@ -381,6 +381,8 @@ def _compute(src: dict = None, make_dirs: bool = True) -> dict:
     # for (staged, low-VRAM); this many GiB is what it should plan for
     # instead. 0 lets it read the card.
     MUSIC_VRAM_GIB = _int("music_vram_gib", 0)
+    # the chat model that writes lyrics for the Music tab; empty: the first serving
+    MUSIC_LYRICS_MODEL = str(get("music_lyrics_model", "") or "").strip()
 
     # Optional extras: a start command each, as a list or a shell-style
     # string. Empty means "not installed here" and the service is hidden.
@@ -476,6 +478,7 @@ def _compute(src: dict = None, make_dirs: bool = True) -> dict:
         'MUSIC_OUT': MUSIC_OUT,
         'MUSIC_EXTRA_ARGS': MUSIC_EXTRA_ARGS,
         'MUSIC_VRAM_GIB': MUSIC_VRAM_GIB,
+        'MUSIC_LYRICS_MODEL': MUSIC_LYRICS_MODEL,
         'MUSIC_URL': MUSIC_URL,
         'MODEL_DIRS': MODEL_DIRS,
         'DECK_HOST': DECK_HOST,
