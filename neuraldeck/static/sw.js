@@ -7,7 +7,7 @@ self.addEventListener("fetch", (e) => {
   if (e.request.mode !== "navigate") return;
   e.respondWith(fetch(e.request).catch(() => new Response(
     "<!doctype html><meta charset=utf-8><meta name=viewport content='width=device-width'>" +
-    "<title>NeuralDeck</title><body style='background:#05080f;color:#d6e4ff;font:16px system-ui;" +
+    "<title>NeuralDeck</title><body style='background:#0e0f15;color:#d6e4ff;font:16px system-ui;" +
     "display:flex;align-items:center;justify-content:center;height:100vh;margin:0'>" +
     "<p>NeuralDeck is out of reach. Check the connection and pull to refresh.</p>",
     {status: 503, headers: {"Content-Type": "text/html; charset=utf-8"}})));
