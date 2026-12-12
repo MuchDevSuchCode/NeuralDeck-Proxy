@@ -1148,8 +1148,26 @@ like one you already have:
    rewrite the style to push those differences the right way and pins the
    reference's tempo, key and length; Create again and compare.
 
-What is matched is the sound: the measurements cannot carry a melody or
-the words, and the lyrics are written new from the theme. A model that
+**Keep its melody** on the Matching chip makes the takes covers: ACE
+Music's SheetSage2 transcriber writes the reference's vocal melody,
+instrumental melody and chords down as a score (about a minute on the
+CPU, once per reference), and the music model follows that score with
+your style, voice and lyrics; the score's own tempo and key replace the
+estimates. The box appears once the transcriber is set up, as ACE Music's
+docs/COVER.md describes (its weights are CC BY-NC 4.0, non-commercial):
+
+```bash
+mkdir /mnt/models/sheetsage2 && cd /mnt/models/sheetsage2
+hf download m-a-p/SheetSage2 --local-dir SheetSage2
+hf download m-a-p/MERT-v2-FullSong --local-dir MERT-v2-FullSong
+uv venv --python 3.11 .venv
+uv pip install --python .venv/bin/python torch==2.8.0 torchaudio==2.8.0 -r SheetSage2/requirements.txt \
+  --extra-index-url https://download.pytorch.org/whl/cpu --index-strategy unsafe-best-match
+acemusic sheetsage2 /mnt/models/sheetsage2      # with the music service running
+```
+
+Without it, what is matched is the sound: the measurements cannot carry
+a melody or the words, and the lyrics are written new from the theme. A model that
 only reads numbers cannot name instruments either, so the description
 leans on the stems; without Demucs it stays general.
 
@@ -1763,9 +1781,10 @@ a view the account lacks answers 403.
 | `GET /api/music/songs`, `POST /api/music/songs` | the account's songs (`q`, `sort`, `offset`); make one or two (`{"caption", "lyrics", "title", "takes", "ref", "duration", "bpm", "keyscale", "seed"}`) |
 | `DELETE /api/music/songs/{id}` | delete a song (stopped first if it is being made); its files go at the music service's next start |
 | `POST /api/music/write` | a chat model writes a song: `{"idea", "style", "title", "instrumental", "model"}` → `{"title", "style", "lyrics", "model"}` |
-| `GET /api/music/analysis` | what song analysis can do here: `{"ready", "desuno", "stems", "why"}` |
+| `GET /api/music/analysis` | what song analysis can do here: `{"ready", "desuno", "stems", "cover", "why"}` |
 | `GET /api/music/refs`, `POST /api/music/refs` | the account's reference songs; add one (the file as the body, its name in `X-Name`, or `{"song": id}`) |
 | `GET /api/music/refs/{id}`, `DELETE`, `GET …/audio`, `GET …/stems/{part}`, `POST …/analyze` | a reference with its analysis; delete it; its file and stems; analyse again (`{"deep": true}` for stems) |
+| `POST /api/music/refs/{id}/score` | the reference's melody and chords as ABC (`{"abc", "bars"}`), transcribed once; `"cover": true` with `"ref"` on `POST /api/music/songs` makes the takes follow it |
 | `POST /api/music/refs/{id}/style` | the reference in words: `{"model", "note"}` → `{"style", "title", "theme", "bpm", "key", "duration", "instrumental", "facts"}` |
 | `GET /api/music/songs/{id}/analysis`, `POST /api/music/songs/{id}/analyze` | a song's analysis and its likeness to its reference (`?ref=` for another); run it (`{"deep", "ref", "again"}`) |
 | `GET /api/music/songs/{id}/stems/{part}`, `POST /api/music/songs/{id}/refine` | a separated part; a style rewritten toward the reference: `{"style", "model"}` → `{"style", "hints", "bpm", "key", "duration"}` |

@@ -500,6 +500,7 @@
                 background:color-mix(in srgb,var(--cyan) 12%,transparent); border:1px solid var(--border-dim); }
   .mu-refchip[hidden] { display:none; }
   .mu-refchip span { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .mu-refchip label { display:flex; align-items:center; gap:5px; white-space:nowrap; cursor:pointer; }
   .mu-refchip button { padding:0 7px; }
   .mu-art .match { position:absolute; left:6px; top:6px; font-size:11px; font-weight:600; padding:1px 7px; border-radius:999px;
                    background:rgba(0,0,0,.65); color:#fff; font-variant-numeric:tabular-nums; }
@@ -3694,6 +3695,11 @@ async function muCreate(){
     const body={caption,title:title||undefined,takes:2,...opts};
     if(lyrics)body.lyrics=lyrics;
     if(MU.ref)body.ref=MU.ref.id;
+    if(MU.ref&&MU.ref.cover){           // a cover: have the melody and chords written down first
+      muBusy(true,"Transcribing the melody");
+      await api(`/api/music/refs/${MU.ref.id}/score`,"POST",{});
+      body.cover=true; muBusy(true,"Starting");
+    }
     const j=await api("/api/music/songs","POST",body);
     const ids=j.batch&&j.batch.length?j.batch:[j.id];
     ids.forEach((id,k)=>{ muPut({id,title:title||j.song?.title||caption,caption,status:j.status||"queued",
@@ -3975,6 +3981,7 @@ async function muRefDelete(id){
 function muRefChip(){
   const el=$("mu-refchip"); el.hidden=!MU.ref;
   if(MU.ref)el.innerHTML=`<span title="new takes are scored against this song">Matching <b>${escH(MU.ref.name)}</b></span>
+    ${(MU.caps||{}).cover?`<label title="A cover: the song is transcribed to a score (about a minute, once), and the takes follow its melody and chords with your style, voice and lyrics"><input type="checkbox" id="mu-cover" ${MU.ref.cover?"checked":""} onchange="MU.ref.cover=this.checked"> Keep its melody</label>`:""}
     <button onclick="muRefClear()" aria-label="Stop matching this song" title="stop matching">✕</button>`;
 }
 function muRefClear(){ MU.ref=null; muRefChip(); }

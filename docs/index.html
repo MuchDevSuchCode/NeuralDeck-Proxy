@@ -1630,8 +1630,23 @@ closer. <strong>✨ Refine Style for the Next Take</strong> has the chat model
 rewrite the style to push those differences the right way and pins the
 reference's tempo, key and length; Create again and compare.</li>
 </ol>
-<p>What is matched is the sound: the measurements cannot carry a melody or
-the words, and the lyrics are written new from the theme. A model that
+<p><strong>Keep its melody</strong> on the Matching chip makes the takes covers: ACE
+Music's SheetSage2 transcriber writes the reference's vocal melody,
+instrumental melody and chords down as a score (about a minute on the
+CPU, once per reference), and the music model follows that score with
+your style, voice and lyrics; the score's own tempo and key replace the
+estimates. The box appears once the transcriber is set up, as ACE Music's
+docs/COVER.md describes (its weights are CC BY-NC 4.0, non-commercial):</p>
+<pre><code class="language-bash">mkdir /mnt/models/sheetsage2 &amp;&amp; cd /mnt/models/sheetsage2
+hf download m-a-p/SheetSage2 --local-dir SheetSage2
+hf download m-a-p/MERT-v2-FullSong --local-dir MERT-v2-FullSong
+uv venv --python 3.11 .venv
+uv pip install --python .venv/bin/python torch==2.8.0 torchaudio==2.8.0 -r SheetSage2/requirements.txt \
+  --extra-index-url https://download.pytorch.org/whl/cpu --index-strategy unsafe-best-match
+acemusic sheetsage2 /mnt/models/sheetsage2      # with the music service running
+</code></pre>
+<p>Without it, what is matched is the sound: the measurements cannot carry
+a melody or the words, and the lyrics are written new from the theme. A model that
 only reads numbers cannot name instruments either, so the description
 leans on the stems; without Demucs it stays general.</p>
 <p>Every finished song's page also has an <strong>Analysis</strong> section, with
@@ -2817,7 +2832,7 @@ a view the account lacks answers 403.</p>
 </tr>
 <tr>
 <td data-label="Method and path"><span class="cell"><code>GET /api/music/analysis</code></span></td>
-<td data-label="Purpose"><span class="cell">what song analysis can do here: <code>{&quot;ready&quot;, &quot;desuno&quot;, &quot;stems&quot;, &quot;why&quot;}</code></span></td>
+<td data-label="Purpose"><span class="cell">what song analysis can do here: <code>{&quot;ready&quot;, &quot;desuno&quot;, &quot;stems&quot;, &quot;cover&quot;, &quot;why&quot;}</code></span></td>
 </tr>
 <tr>
 <td data-label="Method and path"><span class="cell"><code>GET /api/music/refs</code>, <code>POST /api/music/refs</code></span></td>
@@ -2826,6 +2841,10 @@ a view the account lacks answers 403.</p>
 <tr>
 <td data-label="Method and path"><span class="cell"><code>GET /api/music/refs/{id}</code>, <code>DELETE</code>, <code>GET …/audio</code>, <code>GET …/stems/{part}</code>, <code>POST …/analyze</code></span></td>
 <td data-label="Purpose"><span class="cell">a reference with its analysis; delete it; its file and stems; analyse again (<code>{&quot;deep&quot;: true}</code> for stems)</span></td>
+</tr>
+<tr>
+<td data-label="Method and path"><span class="cell"><code>POST /api/music/refs/{id}/score</code></span></td>
+<td data-label="Purpose"><span class="cell">the reference's melody and chords as ABC (<code>{&quot;abc&quot;, &quot;bars&quot;}</code>), transcribed once; <code>&quot;cover&quot;: true</code> with <code>&quot;ref&quot;</code> on <code>POST /api/music/songs</code> makes the takes follow it</span></td>
 </tr>
 <tr>
 <td data-label="Method and path"><span class="cell"><code>POST /api/music/refs/{id}/style</code></span></td>

@@ -42,7 +42,7 @@ from collections import OrderedDict, deque
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Optional
-from urllib.parse import unquote, urlsplit
+from urllib.parse import quote, unquote, urlsplit
 
 import httpx
 import psutil
@@ -1272,11 +1272,17 @@ async def music_make(request: Request, body: dict):
         req["batch"] = min(takes, 2)
         req["concurrency"] = req["batch"]   # both takes at once: vLLM batches them
     req["workspace"] = await _music_workspace(_user(request))
+    rid = str(body.get("ref") or "")
+    if rid and body.get("cover"):
+        # a cover: the music model follows the reference's score, whose own
+        # tempo and key stand in for the estimates
+        req["score"] = await _ref_score(request, rid)
+        req.pop("bpm", None)
+        req.pop("keyscale", None)
     j = _music_json(await _music_call("POST", "/api/sessions", json=req))
     ids = (j or {}).get("batch") or [j.get("id")]
     for sid in ids:
         _music_owner[sid] = req["workspace"]
-    rid = str(body.get("ref") or "")
     if rid:                                   # made to match a reference: remember which
         try:
             if musicref.ref_view(_music_acct(request), rid):
@@ -1476,7 +1482,50 @@ async def _music_writer(body: dict) -> str:
 
 @app.get("/api/music/analysis")
 async def music_analysis_caps(fresh: bool = False):
-    return JSONResponse(await asyncio.to_thread(musicref.capabilities, fresh))
+    out = dict(await asyncio.to_thread(musicref.capabilities, fresh))
+    # covers: ACE Music follows a reference's melody and chords when its
+    # SheetSage2 transcriber is set up (acemusic sheetsage2 FOLDER)
+    out["cover"] = False
+    try:
+        r = await _music_client.get(_music_url("/api/cover"), timeout=20.0)
+        out["cover"] = r.status_code == 200 and bool(r.json().get("ready"))
+    except (httpx.HTTPError, ValueError):
+        pass
+    return JSONResponse(out)
+
+
+async def _ref_score(request: Request, rid: str) -> str:
+    """The reference's melody and chords as ABC, transcribed once by ACE
+    Music's SheetSage2 and kept with the reference."""
+    _ref_or_404(request, rid)
+    acct = _music_acct(request)
+    path = musicref.ref_dir(acct, rid) / "score.abc"
+    if path.is_file():
+        return path.read_text("utf-8")
+    audio = musicref.ref_audio(acct, rid)
+    if not audio:
+        raise HTTPException(404, "the file is gone")
+    # the song goes into the hidden trash workspace: only its score is wanted
+    data = await asyncio.to_thread(audio.read_bytes)
+    up = _music_json(await _music_call(
+        "POST", "/api/library/upload", content=data, timeout=300.0,
+        headers={"Content-Type": "application/octet-stream", "X-Filename": quote(audio.name, safe=""),
+                 "X-Workspace": quote(await _music_trash_ws(), safe="")}))
+    sid = (up or {}).get("id") or ((up or {}).get("song") or {}).get("id")
+    if not sid:
+        raise HTTPException(502, "the music service did not take the song")
+    j = _music_json(await _music_call("POST", f"/api/sessions/{sid}/score", json={}, timeout=1200.0))
+    abc = str((j or {}).get("abc") or "").strip()
+    if not abc:
+        raise HTTPException(502, "the transcriber returned no score")
+    await asyncio.to_thread(path.write_text, abc, "utf-8")
+    return abc
+
+
+@app.post("/api/music/refs/{rid}/score")
+async def music_ref_score(rid: str, request: Request):
+    abc = await _ref_score(request, rid)
+    return JSONResponse({"abc": abc, "bars": abc.count("|")})
 
 
 @app.get("/api/music/refs")
