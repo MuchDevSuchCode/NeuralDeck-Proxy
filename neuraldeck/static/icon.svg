@@ -1,1 +1,24 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><defs><linearGradient id="a" x2=".8" y2="1"><stop stop-color="#9cdcff"/><stop offset=".5" stop-color="#a28aff"/><stop offset="1" stop-color="#d499ff"/></linearGradient></defs><path fill="url(#a)" d="M16 1 31 9 16 17 1 9ZM1 16l4-2 11 6 11-6 4 2-15 8Zm0 7 4-2 11 6 11-6 4 2-15 8Z"/></svg>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="470 102 592 592">
+  <title>NeuralDeck</title>
+  <path fill="#67f1c5" d="M499 335
+    C626 380 665 209 790 209
+    C906 209 929 354 1060 342
+    L1046 386
+    C946 385 911 271 812 271
+    C709 271 655 402 560 402
+    Q523 402 488 379Z"/>
+  <path fill="#65c7fa" d="M482 402
+    C625 513 695 307 822 307
+    C917 307 951 399 1038 412
+    L1024 456
+    C954 438 926 368 841 368
+    C739 368 702 496 593 496
+    C543 496 511 468 473 440Z"/>
+  <path fill="#b490fa" d="M501 482
+    C641 620 730 405 851 405
+    C924 405 960 465 1016 482
+    L1004 525
+    C962 494 923 466 883 466
+    C787 466 746 586 656 586
+    C593 586 554 551 501 482Z"/>
+</svg>

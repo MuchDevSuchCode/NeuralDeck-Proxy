@@ -492,7 +492,7 @@ the header restores the default arrangement.
 **Themes:** the header's theme picker offers **NeuralDeck** (the default
 dark violet look), **Dark**, **Light**, **System** (Dark or Light, following
 the device), and **llama.cpp**: the llama.cpp web UI's own look, as
-**llama.cpp Light**, **llama.cpp Dark**, or plain **llama.cpp** to follow the
+**llama.cpp Light**, **llama.cpp Dark**, or **llama.cpp System** to follow the
 device. The choice is remembered per browser. The Lumen tab keeps the
 Android app's palette whichever theme is picked, dark or light to match it.
 

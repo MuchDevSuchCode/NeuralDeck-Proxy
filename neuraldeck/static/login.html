@@ -9,9 +9,9 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="NeuralDeck">
-<link rel="manifest" href="/static/manifest.webmanifest">
-<link rel="icon" href="/static/icon.svg" type="image/svg+xml">
-<link rel="apple-touch-icon" href="/static/icon-192.png">
+<link rel="manifest" href="/static/manifest.webmanifest?v=signal">
+<link rel="icon" href="/static/icon.svg?v=signal" type="image/svg+xml">
+<link rel="apple-touch-icon" href="/static/icon-192.png?v=signal">
 <script>if("serviceWorker" in navigator)addEventListener("load",()=>navigator.serviceWorker.register("/sw.js").catch(()=>{}));</script>
 <script>try{let t=localStorage.getItem("nd-theme");const L=matchMedia("(prefers-color-scheme: light)").matches;
   if(t==="system")t=L?"light":"dark"; else if(t==="llama")t=L?"llama-light":"llama-dark";
@@ -61,7 +61,7 @@
 </head>
 <body>
 <main class="card">
-  <h1><img src="/static/icon.svg" alt="" width="34" height="34">NeuralDeck</h1>
+  <h1><img src="/static/icon.svg?v=signal" alt="" width="34" height="34">NeuralDeck</h1>
   <form id="login" class="step on" autocomplete="on">
     <p class="sub">Sign in to your workspace.</p>
     <label for="u">Username</label><input id="u" name="username" autocomplete="username" autocapitalize="none" spellcheck="false" required autofocus>

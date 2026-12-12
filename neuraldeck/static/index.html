@@ -9,9 +9,9 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="NeuralDeck">
-<link rel="manifest" href="/static/manifest.webmanifest">
-<link rel="icon" href="/static/icon.svg" type="image/svg+xml">
-<link rel="apple-touch-icon" href="/static/icon-192.png">
+<link rel="manifest" href="/static/manifest.webmanifest?v=signal">
+<link rel="icon" href="/static/icon.svg?v=signal" type="image/svg+xml">
+<link rel="apple-touch-icon" href="/static/icon-192.png?v=signal">
 <script>if("serviceWorker" in navigator)addEventListener("load",()=>navigator.serviceWorker.register("/sw.js").catch(()=>{}));</script>
 <script>try{let t=localStorage.getItem("nd-theme");const L=matchMedia("(prefers-color-scheme: light)").matches;
   if(t==="system")t=L?"light":"dark"; else if(t==="llama")t=L?"llama-light":"llama-dark";
@@ -1136,7 +1136,7 @@ input { accent-color:var(--cyan); }
 }
 #conn { border:0; background:none; padding:0; letter-spacing:0; font-weight:550; font-size:12px; white-space:nowrap; }
 #conn::before { content:""; display:inline-block; width:7px; height:7px; margin-right:7px; border-radius:50%; background:currentColor; }
-#theme-sel { font-size:12px; height:32px; max-width:122px; border-radius:8px; }
+#theme-sel { font-size:12px; height:32px; max-width:158px; border-radius:8px; }
 .theme-lbl { display:none; }
 .machine-info { display:flex; align-items:center; gap:14px; margin:0 4px 14px; font-size:13px; color:var(--muted); }
 .machine-info #hw-line,.machine-info .uptime-lbl { display:inline; }
@@ -1232,7 +1232,7 @@ input:user-invalid { border-color:var(--critical); }
 </head>
 <body>
 <header>
-  <h1><img src="/static/icon.svg" alt="">NeuralDeck</h1>
+  <h1><img src="/static/icon.svg?v=signal" alt="">NeuralDeck</h1>
   <nav class="viewtabs" aria-label="Main">
     <button id="vt-dash" onclick="setView('dash')">Dashboard</button>
     <button id="vt-chat" onclick="setView('chat')">Lumen</button>
@@ -1249,7 +1249,7 @@ input:user-invalid { border-color:var(--critical); }
       <option value="dark">Dark</option>
       <option value="light">Light</option>
       <option value="system">System</option>
-      <option value="llama">llama.cpp</option>
+      <option value="llama">llama.cpp System</option>
       <option value="llama-light">llama.cpp Light</option>
       <option value="llama-dark">llama.cpp Dark</option></select></label>
     <span class="umenu-wrap"><button id="hdr-install" class="ibtn" style="display:none" onclick="installDeck(event)"
@@ -5473,9 +5473,9 @@ const CS_SECTIONS=[
   {slug:"email", title:"Email", custom:()=>csEmailHTML()},
   {slug:"google", title:"Google", custom:()=>csGoogleHTML()},
   {slug:"general", title:"General", fields:[
-    {key:"theme",label:"Theme",help:"Choose the color theme. System follows your device; NeuralDeck is the deck's own look; llama.cpp is the llama.cpp web UI's. This is the same setting as the header's theme picker.",
+    {key:"theme",label:"Theme",help:"System and llama.cpp System follow your device’s light or dark mode. Choose a fixed Light or Dark theme to keep the same appearance.",
       type:"select",def:"neuraldeck",options:[["system","System"],["light","Light"],["dark","Dark"],["neuraldeck","NeuralDeck"],
-      ["llama","llama.cpp (follows device)"],["llama-light","llama.cpp Light"],["llama-dark","llama.cpp Dark"]]},
+      ["llama","llama.cpp System"],["llama-light","llama.cpp Light"],["llama-dark","llama.cpp Dark"]]},
     csIn("apiKey","API Key","Set the API Key if you are using <code>--api-key</code> option for the server.",""),
     {key:"systemMessage",label:"System Message",help:"The starting message that defines how model should behave.",type:"textarea",def:""},
     csIn("pasteLongTextToFileLen","Paste long text to file length","On pasting long text, it will be converted to a file. You can control the file length by setting the value of this parameter. Value 0 means disable.",2500,{num:true}),
