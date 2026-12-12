@@ -1117,6 +1117,66 @@ and:
   nobody can open it, and removes its files the next time it starts the
   music service.
 
+### Matching a song, and song analysis
+
+**Match** (the third mode beside Simple and Custom) makes songs that sound
+like one you already have:
+
+1. **Upload a Song** (mp3, wav, flac, m4a, ogg or opus, up to 200 MB; or
+   drop it on the list), or open one of your own songs and press **Use as
+   Reference**. The deck measures it: tempo, key, tonal balance, timbre,
+   loudness and dynamics, stereo width and how its energy moves. With
+   Demucs installed it then separates the song into vocals, drums, bass,
+   guitar, piano and the rest, measures how much of the mix each part is
+   and the singer's pitch range, and has the whisper service write down
+   the words. A three-minute song takes about a quarter of a minute to
+   measure and a minute or two more for the parts.
+2. **✨ Build a Song Like This** hands those measurements, the file's
+   tags, the words heard and your own note to the **Lyrics by** model,
+   which writes a style for the music model and a theme for new lyrics.
+   Style, title, tempo, key and length go into Custom to check and edit.
+   With no chat model running the style is the bare measurements in
+   words.
+3. **Create**. The takes are linked to the reference (the **Matching …**
+   chip above Create; ✕ ends it), measured when they finish, and each
+   card shows its **% match**.
+4. The song's page shows the **likeness** by aspect (tempo, key, tonal
+   balance, timbre, loudness and dynamics, stereo width, energy over
+   time, rhythmic density, length and, when both songs have stems, the
+   arrangement and the voice's register), and what to change to get
+   closer. **✨ Refine Style for the Next Take** has the chat model
+   rewrite the style to push those differences the right way and pins the
+   reference's tempo, key and length; Create again and compare.
+
+What is matched is the sound: the measurements cannot carry a melody or
+the words, and the lyrics are written new from the theme. A model that
+only reads numbers cannot name instruments either, so the description
+leans on the stems; without Demucs it stays general.
+
+Every finished song's page also has an **Analysis** section, with
+**Analyze** for the measurements above, **Deep Analysis (Stems)** for the
+parts (each playable on its own), and **Compare with…** to score it
+against any reference. With [DeSuno](https://github.com/MuchDevSuchCode/DeSuno)
+installed, the analysis includes its verdict on whether the audio looks
+machine-made, with p(AI), the evidence in bits and every finding behind
+it, and the deep pass adds DeSuno's stem inspection report, calibrated on
+its three bundled human recordings (separated once, on the first deep
+pass). References are per account, 60 at most; analyses are kept under
+`<songs folder>/analysis`. One analysis runs at a time, on the CPU, and
+the stems pass is refused when less than 3 GB of memory is free.
+
+```bash
+git clone https://github.com/MuchDevSuchCode/DeSuno.git ~/DeSuno
+cd ~/DeSuno && python3 -m venv .venv
+.venv/bin/pip install torch==2.5.1 torchaudio==2.5.1 --index-url https://download.pytorch.org/whl/cpu
+.venv/bin/pip install demucs numpy scipy soundfile      # ffmpeg must be on PATH
+```
+
+`~/DeSuno` and its `.venv` are found on their own (**DeSuno Folder** and
+**Analysis Python** under Settings → Music). Without DeSuno, songs are
+still measured and matched by any python with numpy, with no verdict and
+no stems.
+
 Each account has its own library (a workspace in ACE Music's library,
 named `deck:<account>`), with search and sorting. Music is a view like the
 others, so an admin can give or withhold it per account. Songs are 48 kHz
@@ -1418,6 +1478,8 @@ Launch-time defaults; a request can always override them.
 | `music_port` | `23765` | next start | where the service listens, on 127.0.0.1 |
 | `music_vram_gib` | `0` | next start | GPU memory acemusic plans for (`ACEMUSIC_SIMULATE_VRAM_GIB`); 0 reads the card |
 | `music_lyrics_model` | — | at once | the chat model that writes titles, styles and lyrics; empty: the first serving |
+| `music_desuno` | `~/DeSuno` when it is there | at once | a DeSuno checkout: the AI-music verdict and stem inspection for song analysis |
+| `music_analysis_python` | the DeSuno folder's `.venv` python, else the music python | at once | the python that analyses songs (numpy, scipy; demucs for stems) |
 | `music_extra_args` | — | next start | appended to `acemusic serve`, e.g. `--lm-backend nanovllm` |
 
 ### Tool integrations
@@ -1698,9 +1760,15 @@ a view the account lacks answers 403.
 | `POST /api/llama/{port}/stop` | stop the instance on a port |
 | `POST /api/service/{name}/start`, `…/stop` | start or stop `proxy`, `whisper`, `tts`, `comfy`, `sd`, `music` |
 | `GET /api/music/status`, `POST /api/music/start` | the music service's state and loaded models; start it |
-| `GET /api/music/songs`, `POST /api/music/songs` | the account's songs (`q`, `sort`, `offset`); make one or two (`{"caption", "lyrics", "title", "takes", "duration", "bpm", "keyscale", "seed"}`) |
+| `GET /api/music/songs`, `POST /api/music/songs` | the account's songs (`q`, `sort`, `offset`); make one or two (`{"caption", "lyrics", "title", "takes", "ref", "duration", "bpm", "keyscale", "seed"}`) |
 | `DELETE /api/music/songs/{id}` | delete a song (stopped first if it is being made); its files go at the music service's next start |
 | `POST /api/music/write` | a chat model writes a song: `{"idea", "style", "title", "instrumental", "model"}` → `{"title", "style", "lyrics", "model"}` |
+| `GET /api/music/analysis` | what song analysis can do here: `{"ready", "desuno", "stems", "why"}` |
+| `GET /api/music/refs`, `POST /api/music/refs` | the account's reference songs; add one (the file as the body, its name in `X-Name`, or `{"song": id}`) |
+| `GET /api/music/refs/{id}`, `DELETE`, `GET …/audio`, `GET …/stems/{part}`, `POST …/analyze` | a reference with its analysis; delete it; its file and stems; analyse again (`{"deep": true}` for stems) |
+| `POST /api/music/refs/{id}/style` | the reference in words: `{"model", "note"}` → `{"style", "title", "theme", "bpm", "key", "duration", "instrumental", "facts"}` |
+| `GET /api/music/songs/{id}/analysis`, `POST /api/music/songs/{id}/analyze` | a song's analysis and its likeness to its reference (`?ref=` for another); run it (`{"deep", "ref", "again"}`) |
+| `GET /api/music/songs/{id}/stems/{part}`, `POST /api/music/songs/{id}/refine` | a separated part; a style rewritten toward the reference: `{"style", "model"}` → `{"style", "hints", "bpm", "key", "duration"}` |
 | `GET /api/music/songs/{id}[/events\|mp3\|flac\|wav\|pcm\|cover]`, `POST /api/music/songs/{id}/pause\|resume\|stop\|retake\|song` | one song: its state, progress events, audio, cover; control it, or rename or rate it |
 | `GET /api/logs/{service}?lines=N` | the tail of a log (1–2000 lines) |
 | `POST /api/login`, `POST /api/logout`, `GET /api/me`, `POST /api/me/password` | sign in (`{"name", "password"}`; sets the session cookie), sign out, who am I, change my password (`{"current", "new"}`) |

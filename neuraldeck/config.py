@@ -384,6 +384,22 @@ def _compute(src: dict = None, make_dirs: bool = True) -> dict:
     # the chat model that writes lyrics for the Music tab; empty: the first serving
     MUSIC_LYRICS_MODEL = str(get("music_lyrics_model", "") or "").strip()
 
+    # Song analysis for the Music tab: a DeSuno checkout
+    # (github.com/MuchDevSuchCode/DeSuno) and the python that runs it. The
+    # python needs numpy and scipy, and demucs for stem inspection.
+    def _desuno_default():
+        d = Path.home() / "DeSuno"
+        return str(d) if (d / "desuno").is_dir() else ""
+    MUSIC_DESUNO = os.path.expanduser(str(get("music_desuno", _desuno_default()) or ""))
+
+    def _analysis_python():
+        sub = "Scripts/python.exe" if IS_WINDOWS else "bin/python"
+        for root in (MUSIC_DESUNO and Path(MUSIC_DESUNO) / ".venv", ):
+            if root and (root / sub).is_file():
+                return str(root / sub)
+        return MUSIC_PYTHON or shutil.which("python3") or shutil.which("python") or ""
+    MUSIC_ANALYSIS_PYTHON = os.path.expanduser(str(get("music_analysis_python", _analysis_python()) or ""))
+
     # Optional extras: a start command each, as a list or a shell-style
     # string. Empty means "not installed here" and the service is hidden.
     COMFY_CMD = _cmd("comfy_cmd", [])
@@ -479,6 +495,8 @@ def _compute(src: dict = None, make_dirs: bool = True) -> dict:
         'MUSIC_EXTRA_ARGS': MUSIC_EXTRA_ARGS,
         'MUSIC_VRAM_GIB': MUSIC_VRAM_GIB,
         'MUSIC_LYRICS_MODEL': MUSIC_LYRICS_MODEL,
+        'MUSIC_DESUNO': MUSIC_DESUNO,
+        'MUSIC_ANALYSIS_PYTHON': MUSIC_ANALYSIS_PYTHON,
         'MUSIC_URL': MUSIC_URL,
         'MODEL_DIRS': MODEL_DIRS,
         'DECK_HOST': DECK_HOST,

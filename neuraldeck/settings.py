@@ -214,6 +214,15 @@ SCHEMA = [
     _f("music_lyrics_model", "Lyrics Model", "str", "Music",
        "The chat model that writes titles, styles and lyrics in Simple mode. "
        "Empty: the first chat model serving. The Music tab can pick another."),
+    _f("music_desuno", "DeSuno Folder", "dir", "Music",
+       "A DeSuno checkout (github.com/MuchDevSuchCode/DeSuno) for song "
+       "analysis on the Music tab: the AI-music verdict with its findings, "
+       "and stem inspection. Empty: songs are still measured for matching, "
+       "without a verdict."),
+    _f("music_analysis_python", "Analysis Python", "file", "Music",
+       "The python that analyses songs. It needs numpy and scipy, and demucs "
+       "for stem inspection. Empty: the .venv in the DeSuno folder, then the "
+       "music python."),
     _f("music_extra_args", "Extra acemusic Args", "strlist", "Music",
        "Appended to acemusic serve, one argument per entry, e.g. "
        "--lm-backend nanovllm or --precision int8."),
@@ -364,6 +373,7 @@ ATTR = {
     "music_bin": "MUSIC_BIN", "music_models": "MUSIC_MODELS", "music_python": "MUSIC_PYTHON",
     "music_out": "MUSIC_OUT", "music_port": "MUSIC_PORT", "music_extra_args": "MUSIC_EXTRA_ARGS",
     "music_vram_gib": "MUSIC_VRAM_GIB", "music_lyrics_model": "MUSIC_LYRICS_MODEL",
+    "music_desuno": "MUSIC_DESUNO", "music_analysis_python": "MUSIC_ANALYSIS_PYTHON",
     "proxy_port": "PROXY_PORT", "proxy_host": "PROXY_HOST",
     "whisper_bin": "WHISPER_BIN", "whisper_model": "WHISPER_MODEL",
     "whisper_port": "WHISPER_PORT", "ffmpeg": "FFMPEG",

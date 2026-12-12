@@ -42,7 +42,7 @@ from collections import OrderedDict, deque
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Optional
-from urllib.parse import urlsplit
+from urllib.parse import unquote, urlsplit
 
 import httpx
 import psutil
@@ -52,7 +52,7 @@ from fastapi.responses import (FileResponse, HTMLResponse, JSONResponse, Redirec
 from starlette.background import BackgroundTask
 
 from . import __version__
-from . import (bench, chats, config, gguf, launcher, llama_log, modelprefs, models, procs, scheduler, tools,
+from . import (bench, chats, config, gguf, launcher, llama_log, modelprefs, models, musicref, procs, scheduler, tools,
                services, settings, sysinfo, tokens, users)
 
 STATIC_DIR = Path(__file__).resolve().parent / "static"
@@ -1276,6 +1276,14 @@ async def music_make(request: Request, body: dict):
     ids = (j or {}).get("batch") or [j.get("id")]
     for sid in ids:
         _music_owner[sid] = req["workspace"]
+    rid = str(body.get("ref") or "")
+    if rid:                                   # made to match a reference: remember which
+        try:
+            if musicref.ref_view(_music_acct(request), rid):
+                for sid in ids:
+                    await asyncio.to_thread(musicref.link, sid, _music_acct(request), rid)
+        except KeyError:
+            pass
     title = str(body.get("title") or "").strip()[:120]
     if title:
         for sid in ids:
@@ -1397,6 +1405,315 @@ async def music_write(body: dict):
             return JSONResponse(out)
         last = "an empty song"
     raise HTTPException(502, f"{model} did not write a usable song ({last}); try again or pick another model")
+
+
+# ── song analysis: references, fingerprints, likeness (musicref.py) ──────────
+#
+# These sit before the relayed /api/music/songs/{sid}/{what} routes, which
+# would otherwise answer "not relayed" for them.
+
+_MATCHER = """You describe an existing recording so a music model can make a NEW song that sounds like it. You get measurements of the recording (tempo, key, tone, dynamics, the level of each separated part, the singer's pitch range), its file tags when it has them, and what a speech recogniser heard of the words (often imperfect). Reply with ONE JSON object and nothing else:
+{"title": "...", "style": "...", "theme": "...", "instrumental": false}
+
+style: 2-3 sentences (200-450 characters) of concrete sound words for the music model: genre and era, the instruments that are actually present (loudest first) and which one leads, the voice (register and delivery), mood, production (bright or dark, wide or narrow, punchy or compressed), how the energy moves, and the tempo in BPM. The measurements are facts: do not contradict them, and do not list a part the measurements call absent. When the parts were not separated, name instruments only if the tags make them certain; otherwise describe the sound in general terms. Use the tags and the heard words only to infer genre and mood. Never name an artist, band or song.
+theme: 1-2 sentences on what the words are about and their tone, so a lyricist can write new lyrics; empty for an instrumental, and empty when no words were heard. Do not quote the heard words.
+title: a new 1-5 word title in the same spirit, not the original's.
+instrumental: true when nothing is sung."""
+_REFINER = """You tune a music model's style description so its next take sounds closer to a reference recording. You get the current style and the measured differences between the last take and the reference. Reply with ONE JSON object and nothing else:
+{"style": "..."}
+
+style: the description rewritten (200-450 characters). Keep what already matches. For each listed difference change the wording so the music model moves the right way, in concrete sound words (darker, warmer low end, wider stereo, sparser drums, a lower male voice, no piano). Give a tempo in BPM only when a reference tempo is given, and never the length in seconds: those are set apart from the style. Never name an artist, band or song."""
+
+
+def _music_acct(request: Request) -> str:
+    return _user(request).get("name") or ""
+
+
+def _ref_or_404(request: Request, rid: str) -> dict:
+    try:
+        v = musicref.ref_view(_music_acct(request), rid)
+    except KeyError:
+        v = None
+    if not v:
+        raise HTTPException(404, "no such reference")
+    return v
+
+
+def _music_ready() -> None:
+    caps = musicref.capabilities()
+    if not caps["ready"]:
+        raise HTTPException(409, "song analysis is not set up: " + caps["why"])
+
+
+async def _music_llm(model: str, system: str, user: str, temperature: float = 0.6) -> dict:
+    """One JSON object from a chat model, through the proxy."""
+    payload = {"model": model, "stream": False, "temperature": temperature, "top_p": 0.95,
+               "max_tokens": 4000,
+               "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}],
+               "chat_template_kwargs": {"enable_thinking": False}}
+    last = "no reply"
+    for _ in range(2):
+        try:
+            r = await _px_client.post(config.PROXY_CHAT, json=payload, headers=_proxy_headers(), timeout=240.0)
+        except httpx.HTTPError:
+            raise HTTPException(502, f"proxy unreachable on :{config.PROXY_PORT}")
+        if r.status_code != 200:
+            raise HTTPException(502, f"{model} answered {r.status_code}: {r.text[:200]}")
+        msg = ((r.json().get("choices") or [{}])[0].get("message")) or {}
+        try:
+            j = _json_obj(msg.get("content") or "")
+            if isinstance(j, dict):
+                return j
+        except ValueError as e:
+            last = str(e)
+    raise HTTPException(502, f"{model} did not answer in the expected form ({last}); try again or pick another model")
+
+
+async def _music_writer(body: dict) -> str:
+    writers = await asyncio.to_thread(_music_writers)
+    return str(body.get("model") or "").strip() or config.MUSIC_LYRICS_MODEL or (writers[0] if writers else "")
+
+
+@app.get("/api/music/analysis")
+async def music_analysis_caps(fresh: bool = False):
+    return JSONResponse(await asyncio.to_thread(musicref.capabilities, fresh))
+
+
+@app.get("/api/music/refs")
+async def music_refs(request: Request):
+    acct = _music_acct(request)
+    return JSONResponse({"refs": await asyncio.to_thread(musicref.list_refs, acct),
+                         "links": await asyncio.to_thread(musicref.links_of, acct)})
+
+
+@app.post("/api/music/refs")
+async def music_ref_add(request: Request):
+    """A reference to match: an uploaded file (the raw body, its name in
+    X-Name), or {"song": id} for a song from the library."""
+    _music_ready()
+    acct = _music_acct(request)
+    tmpdir = musicref.root() / "tmp"
+    tmpdir.mkdir(parents=True, exist_ok=True)
+    tmp = tmpdir / f"up-{os.getpid()}-{time.time_ns()}"
+    source = ""
+    if request.headers.get("content-type", "").startswith("application/json"):
+        try:
+            sid = str((await request.json()).get("song") or "")
+        except ValueError:
+            sid = ""
+        await _music_check(request, sid)
+        j = _music_json(await _music_call("GET", f"/api/sessions/{sid}"))
+        if j.get("status") not in ("complete", "stopped"):
+            raise HTTPException(409, "that song is not finished")
+        tmp.write_bytes(await _music_file(sid, "flac"))
+        name = (((j.get("song") or {}).get("title") or j.get("title") or "song") + ".flac").replace("/", "-")
+        source = sid
+    else:
+        name = unquote(request.headers.get("x-name") or "")
+        size = 0
+        try:
+            with open(tmp, "wb") as f:
+                async for chunk in request.stream():
+                    size += len(chunk)
+                    if size > musicref.MAX_UPLOAD:
+                        raise HTTPException(413, f"the file is over {musicref.MAX_UPLOAD >> 20} MB")
+                    f.write(chunk)
+        except HTTPException:
+            tmp.unlink(missing_ok=True)
+            raise
+        if size < 1024:
+            tmp.unlink(missing_ok=True)
+            raise HTTPException(400, "the file is empty")
+    try:
+        meta = await asyncio.to_thread(musicref.add_ref, acct, name, tmp, source)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    item = musicref.ref_dir(acct, meta["id"])
+    if not musicref.analysis(item).get("profile"):
+        # a reference gets the deep pass at once: matching leans on its stems
+        steps = ["profile", "stems", "transcript"] if musicref.capabilities()["stems"] else ["profile", "transcript"]
+        musicref.enqueue(item, musicref.ref_audio(acct, meta["id"]), steps)
+    return JSONResponse(musicref.ref_view(acct, meta["id"]))
+
+
+@app.get("/api/music/refs/{rid}")
+async def music_ref(rid: str, request: Request):
+    return JSONResponse(_ref_or_404(request, rid))
+
+
+@app.delete("/api/music/refs/{rid}")
+async def music_ref_delete(rid: str, request: Request):
+    _ref_or_404(request, rid)
+    await asyncio.to_thread(musicref.delete_ref, _music_acct(request), rid)
+    return JSONResponse({"deleted": rid})
+
+
+@app.get("/api/music/refs/{rid}/audio")
+async def music_ref_audio(rid: str, request: Request):
+    _ref_or_404(request, rid)
+    path = musicref.ref_audio(_music_acct(request), rid)
+    if not path:
+        raise HTTPException(404, "the file is gone")
+    return FileResponse(path)
+
+
+@app.get("/api/music/refs/{rid}/stems/{name}")
+async def music_ref_stem(rid: str, name: str, request: Request):
+    _ref_or_404(request, rid)
+    path = musicref.stem_file(musicref.ref_dir(_music_acct(request), rid), name)
+    if not path:
+        raise HTTPException(404, "no such stem")
+    return FileResponse(path)
+
+
+@app.post("/api/music/refs/{rid}/analyze")
+async def music_ref_analyze(rid: str, request: Request, body: dict):
+    """Run the analysis again, or the deep pass (stems) with {"deep": true}."""
+    _music_ready()
+    _ref_or_404(request, rid)
+    acct = _music_acct(request)
+    deep = bool(body.get("deep"))
+    if deep and not musicref.capabilities()["stems"]:
+        raise HTTPException(409, "stem inspection needs DeSuno and Demucs in the analysis environment")
+    musicref.enqueue(musicref.ref_dir(acct, rid), musicref.ref_audio(acct, rid),
+                     ["stems", "transcript"] if deep else ["profile", "transcript"])
+    return JSONResponse(musicref.ref_view(acct, rid))
+
+
+@app.post("/api/music/refs/{rid}/style")
+async def music_ref_style(rid: str, request: Request, body: dict):
+    """The reference in words: a style for the music model, a theme for the
+    lyricist, and the tempo, key and length to pin."""
+    v = _ref_or_404(request, rid)
+    an = v["analysis"]
+    if not an.get("profile"):
+        raise HTTPException(409, "the reference is still being analysed")
+    d = musicref.describe(an)
+    out = {"bpm": d["bpm"], "key": d["key"], "duration": d["duration"], "facts": d["facts"],
+           "instrumental": bool(d["instrumental"]), "style": musicref.plain_style(d), "theme": "",
+           "title": "", "model": ""}
+    model = await _music_writer(body)
+    if not model:
+        return JSONResponse(out)           # the measurements alone, in words
+    note = str(body.get("note") or "").strip()[:400]
+    ask = ["Measurements:"] + ["- " + f for f in d["facts"]]
+    if d["tags"]:
+        ask.append("File tags: " + "; ".join(f"{k}: {t}" for k, t in d["tags"].items()))
+    words = (an.get("transcript") or "").strip()
+    ask.append("Heard words: " + (words[:1500] if len(words) >= 40 else "(none)"))
+    if note:
+        ask.append("The listener adds: " + note)
+    j = await _music_llm(model, _MATCHER, "\n".join(ask))
+    style = str(j.get("style") or "").strip()
+    if style:
+        out["style"] = style[:600]
+    out["title"] = str(j.get("title") or "").strip().strip('"')[:120]
+    out["theme"] = str(j.get("theme") or "").strip()[:500]
+    if d["instrumental"] is None and isinstance(j.get("instrumental"), bool):
+        out["instrumental"] = j["instrumental"]
+    if out["instrumental"]:
+        out["theme"] = ""
+    out["model"] = model
+    return JSONResponse(out)
+
+
+def _song_likeness(request: Request, sid: str, an: dict, rid: str = "") -> dict:
+    acct = _music_acct(request)
+    rid = rid or musicref.linked(sid, acct) or ""
+    if not rid:
+        return {}
+    try:
+        ref = musicref.ref_view(acct, rid)
+    except KeyError:
+        ref = None
+    if not ref:
+        return {}
+    out = {"ref": {"id": rid, "name": ref["name"]}}
+    rp = ref["analysis"].get("profile")
+    if an.get("profile") and rp:
+        out["likeness"] = musicref.likeness(an["profile"], rp, an.get("stems"), ref["analysis"].get("stems"))
+        out["likeness"]["with_stems"] = bool(an.get("stems") and ref["analysis"].get("stems"))
+    return out
+
+
+@app.get("/api/music/songs/{sid}/analysis")
+async def music_song_analysis(sid: str, request: Request, ref: str = ""):
+    await _music_check(request, sid)
+    an = await asyncio.to_thread(musicref.analysis, musicref.song_dir(sid))
+    an.update(_song_likeness(request, sid, an, ref))
+    return JSONResponse(an)
+
+
+@app.post("/api/music/songs/{sid}/analyze")
+async def music_song_analyze(sid: str, request: Request, body: dict):
+    """Analyse a finished song; {"deep": true} separates its stems,
+    {"ref": id} sets the reference it is compared with."""
+    _music_ready()
+    await _music_check(request, sid)
+    deep = bool(body.get("deep"))
+    if deep and not musicref.capabilities()["stems"]:
+        raise HTTPException(409, "stem inspection needs DeSuno and Demucs in the analysis environment")
+    rid = str(body.get("ref") or "")
+    if rid:
+        _ref_or_404(request, rid)
+        await asyncio.to_thread(musicref.link, sid, _music_acct(request), rid)
+    item = musicref.song_dir(sid)
+    an = musicref.analysis(item)
+    if deep or not an.get("profile") or body.get("again"):
+        if an["job"]["state"] not in ("queued", "running"):
+            j = _music_json(await _music_call("GET", f"/api/sessions/{sid}"))
+            if j.get("status") not in ("complete", "stopped"):
+                raise HTTPException(409, "the song is not finished")
+            item.mkdir(parents=True, exist_ok=True)
+            audio = item / "audio.flac"
+            audio.write_bytes(await _music_file(sid, "flac"))
+            steps = (["profile"] if not an.get("profile") else []) + (["stems"] if deep else [])
+            musicref.enqueue(item, audio, steps or ["profile"], cleanup=True)
+        an = musicref.analysis(item)
+    an.update(_song_likeness(request, sid, an, rid))
+    return JSONResponse(an)
+
+
+@app.get("/api/music/songs/{sid}/stems/{name}")
+async def music_song_stem(sid: str, name: str, request: Request):
+    await _music_check(request, sid)
+    path = musicref.stem_file(musicref.song_dir(sid), name)
+    if not path:
+        raise HTTPException(404, "no such stem")
+    return FileResponse(path)
+
+
+@app.post("/api/music/songs/{sid}/refine")
+async def music_song_refine(sid: str, request: Request, body: dict):
+    """A style for the next take, pushed toward the reference by what the
+    last take measured differently."""
+    await _music_check(request, sid)
+    an = await asyncio.to_thread(musicref.analysis, musicref.song_dir(sid))
+    like = _song_likeness(request, sid, an, str(body.get("ref") or ""))
+    if "likeness" not in like:
+        raise HTTPException(409, "analyse the song against a reference first")
+    ref = _ref_or_404(request, like["ref"]["id"])
+    d = musicref.describe(ref["analysis"])
+    style = str(body.get("style") or "").strip()[:600]
+    hints = like["likeness"]["hints"]
+    out = {"style": style, "hints": hints, "bpm": d["bpm"], "key": d["key"], "duration": d["duration"],
+           "ref": like["ref"], "model": ""}
+    if not hints:
+        return JSONResponse(out)
+    model = await _music_writer(body)
+    if model and style:
+        j = await _music_llm(model, _REFINER, "Current style: " + style + "\n\nDifferences from the reference "
+                             "(what the next take needs):\n" + "\n".join("- " + h for h in hints if not h.startswith("length"))
+                             + (f"\n\nReference tempo: {d['bpm']} BPM" if d["bpm"]
+                                else "\n\nThe reference has no steady tempo: give none."), 0.4)
+        new = str(j.get("style") or "").strip()
+        if new:
+            out.update(style=new[:600], model=model)
+            return JSONResponse(out)
+    words = [h.split(": ", 1)[1] for h in hints if not h.startswith(("tempo", "key", "length"))]
+    out["style"] = (style.rstrip(". ") + ". " if style else "") + ", ".join(words)
+    out["style"] = out["style"][:600]
+    return JSONResponse(out)
 
 
 @app.get("/api/music/songs/{sid}")
