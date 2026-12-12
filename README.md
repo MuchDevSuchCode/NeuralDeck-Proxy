@@ -27,8 +27,10 @@ runs on **Linux and Windows** (macOS for everything but GPU telemetry).
   pronouns, birthday, occupation, home address (filled from the browser's
   location on request) and anything else, all optional; whatever is filled
   in joins the system message so the model can use it, and the name is the
-  greeting on a new chat. It stays in the browser and goes only to your
-  own server.
+  greeting on a new chat. It is kept on the deck with the account, as
+  are all Lumen settings, so no account sees another's and nothing
+  personal stays in the browser; a new account starts with its sign-in
+  name as the preferred name and nothing else.
 * **Prompt Lab**: send a prompt to any loaded model and watch it stream,
   with time-to-first-token, prefill/decode throughput and draft acceptance
   measured per run.
@@ -446,7 +448,10 @@ New accounts start with every view but Settings.
   The new user chooses their own password at first sign-in.
 * **Reset Password** sets a temporary one the same way and signs that
   user out everywhere.
-* **Delete** removes the account and ends its sessions. You cannot delete
+* **Delete** removes the account and ends its sessions. Its chats,
+  settings, files and scheduled tasks are moved to `removed/` in the data
+  directory (yours to keep or delete), so a later account of the same name
+  starts empty, with its own music library. You cannot delete
   yourself, untick your own Admin box, or delete the last admin.
 * Everyone changes their own password under **Account** in that menu.
 
@@ -1797,6 +1802,7 @@ a view the account lacks answers 403.
 | `GET /api/tokens`, `POST /api/tokens`, `GET /api/tokens/{id}/secret`, `POST /api/tokens/{id}/regenerate`, `DELETE /api/tokens/{id}` | proxy auth tokens: list, generate (`{"name": …}`; the reply carries the `token`), show one, give one a new secret, revoke |
 | `GET /api/browse?path=&mode=dir\|file&ext=` | directory listing for the file picker |
 | `POST /api/restart` | restart the dashboard |
+| `GET /api/me/settings`, `PUT /api/me/settings` | the signed-in account's own Lumen settings and About-me details: `{"saved", "settings"}` (a new account gets its defaults), and save (the body is the settings object) |
 | `GET /api/chats`, `PUT /api/chats/{id}`, `DELETE /api/chats/{id}`, `DELETE /api/chats` | the signed-in account's saved chats: list, save one (the body is the conversation), delete one, delete all |
 | `GET /api/tools`, `POST /api/tools/run` | the deck's built-in chat tools for this account and whether tool calls are on; run one (`{"name", "args"}`) |
 | `GET /api/generated/{file}` | an image or clip a tool made for this account |

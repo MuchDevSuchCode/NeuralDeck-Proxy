@@ -20,6 +20,7 @@ API behind it:
   GET  /api/tools               the deck's built-in chat tools (and the master switch)
   POST /api/tools/run           run one: {"name", "args"}
   GET  /api/generated/{file}    an image or clip a tool made for this account
+  GET  /api/me/settings         the account's own Lumen settings and About-me details; PUT saves
   GET  /api/chats               the signed-in account's saved chats
   PUT  /api/chats/{id}          save one; DELETE removes one, DELETE /api/chats all
   GET  /api/bench               benchmark history
@@ -52,8 +53,8 @@ from fastapi.responses import (FileResponse, HTMLResponse, JSONResponse, Redirec
 from starlette.background import BackgroundTask
 
 from . import __version__
-from . import (bench, chats, config, gguf, launcher, llama_log, modelprefs, models, musicref, procs, scheduler, tools,
-               services, settings, sysinfo, tokens, users)
+from . import (bench, chats, config, gguf, launcher, llama_log, modelprefs, models, musicref, procs, profiles, scheduler,
+               tools, services, settings, sysinfo, tokens, users)
 
 STATIC_DIR = Path(__file__).resolve().parent / "static"
 
@@ -443,6 +444,38 @@ async def me(request: Request):
     return {**_user(request), "auth": bool(config.DECK_AUTH)}
 
 
+@app.get("/api/me/settings")
+async def me_settings(request: Request):
+    """The account's own Lumen settings and About-me details. An account
+    that has saved none gets the defaults for a new user, never another
+    account's."""
+    acct = _user(request).get("name") or ""
+    try:
+        saved = await asyncio.to_thread(profiles.get, acct)
+        return JSONResponse({"saved": saved is not None,
+                             "settings": saved if saved is not None else profiles.defaults(acct)},
+                            headers={"Cache-Control": "no-store"})
+    except profiles.ProfileError as e:
+        raise HTTPException(e.status, str(e))
+
+
+@app.put("/api/me/settings")
+async def me_settings_put(request: Request):
+    try:
+        if int(request.headers.get("content-length") or 0) > profiles.MAX_BYTES:
+            raise HTTPException(413, f"settings are over {profiles.MAX_BYTES // 1024} KB")
+        body = await request.json()
+    except ValueError:
+        raise HTTPException(400, "the body is not JSON")
+    try:
+        await asyncio.to_thread(profiles.put, _user(request).get("name") or "", body)
+    except profiles.ProfileError as e:
+        raise HTTPException(e.status, str(e))
+    except OSError as e:
+        raise HTTPException(500, f"could not save the settings: {e}")
+    return {"ok": True}
+
+
 @app.post("/api/me/token")
 async def me_token(request: Request, body: dict = None):
     """The signed-in account's proxy token, for an app that is already
@@ -648,8 +681,14 @@ async def users_delete(name: str, request: Request):
         from . import google, mail
         await asyncio.to_thread(mail.save, name, None)
         await asyncio.to_thread(google.disconnect, name)
-    except users.UserError as e:
+        # chats, settings, files, tasks: out of reach of a later account of
+        # the same name (kept under removed/, not destroyed)
+        await asyncio.to_thread(profiles.retire, name)
+        _music_ws.pop(name, None)
+    except (users.UserError, profiles.ProfileError) as e:
         raise HTTPException(e.status, str(e))
+    except OSError as e:
+        raise HTTPException(500, f"the account is deleted, but its files could not be moved away: {e}")
     return {"users": users.list_users()}
 
 
@@ -1169,7 +1208,10 @@ async def _music_workspace(me: dict) -> str:
         return "default"          # sign-in off: one shared library
     if who in _music_ws:
         return _music_ws[who]
-    name = f"deck:{who}"
+    # an account made after one of the same name was deleted gets a library
+    # of its own, not the old account's songs
+    gen = await asyncio.to_thread(profiles.generation, who)
+    name = f"deck:{who}" + (f"~{gen}" if gen or f"deck:{who}" == services.MUSIC_TRASH else "")
     lib = _music_json(await _music_call("GET", "/api/library"))
     found = [w["id"] for w in lib.get("workspaces", []) if w.get("name") == name]
     if not found:
@@ -2107,7 +2149,7 @@ async def generated_file(name: str, request: Request):
     path = config.DATA_DIR / "generated" / _chat_account(request) / name
     if not path.is_file():
         raise HTTPException(404, "no such file")
-    headers = {"Cache-Control": "private, max-age=86400", "X-Content-Type-Options": "nosniff"}
+    headers = {"Cache-Control": "private, max-age=86400", "Vary": "Cookie", "X-Content-Type-Options": "nosniff"}
     ext = path.suffix.lower()
     if ext not in _GEN_INLINE:
         # anything but a picture or a clip downloads under its own name; an

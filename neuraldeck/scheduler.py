@@ -133,7 +133,7 @@ def _user_for(account: str) -> dict:
     if account == chats.LOCAL:
         return {"name": "", "role": "admin", "access": list(users.VIEWS)}
     u = users.get(account)
-    return users._public(u) if u else {"name": account, "role": "user", "access": ["chat"]}
+    return users._public(u) if u else None
 
 
 def _model_for(t: dict):
@@ -227,6 +227,8 @@ def _resolve_image(conv: dict, name: str, args: dict) -> dict:
 async def _tick():
     now = time.time()
     for account in _accounts():
+        if _user_for(account) is None:
+            continue            # a deleted account's tasks never run
         with _lock:
             due = [t for t in _read(account) if (t.get("next") or 0) <= now and t["id"] not in _running]
         for t in due:

@@ -4922,6 +4922,7 @@ async function hfDrop(){
 }
 async function signOut(){
   if(!confirm(`Sign out ${ME.name}?`))return;
+  if(csDirty&&csReady){ try{ await csPush(); }catch(e){} }
   try{ await api("/api/logout","POST",{}); }catch(e){}
   location.href="/login";
 }
@@ -5556,24 +5557,63 @@ const CS_FIELDS=Object.fromEntries(CS_SECTIONS.flatMap(s=>s.fields||[]).map(f=>[
 // not shown as fields: picked elsewhere in the UI
 const CS_EXTRA={reasoningEffort:"", mcpServers:[], toolsDisabled:{}, toolsAllowed:{}, sidebarHidden:false, lastModel:""};
 let CS={};
-function csLoad(){
-  let saved={};
-  try{ saved=JSON.parse(localStorage.getItem("nd-chat-settings")||"null"); }catch(e){}
-  if(!saved){   // the first chat tab kept a few settings under "nd-chat"
-    saved={};
-    try{ const o=JSON.parse(localStorage.getItem("nd-chat")||"{}")||{};
-      if(o.system) saved.systemMessage=o.system;
-      for(const k of ["temperature","top_p","max_tokens"]) if(o[k]!==""&&o[k]!=null) saved[k]=+o[k];
-      if(o.thinking) saved.reasoningEffort=o.thinking==="off"?"off":"medium";
-      saved.lastModel=localStorage.getItem("nd-chat-model")||"";
-    }catch(e){}
-  }
-  CS={};
-  for(const f of Object.values(CS_FIELDS)) CS[f.key]=f.def;
-  Object.assign(CS,structuredClone(CS_EXTRA),saved||{});
+// Settings belong to the account, not the browser: they are kept on the
+// deck (/api/me/settings) and nothing personal stays in this browser, so
+// someone else signing in here starts from their own, or from a new
+// user's defaults. Only the theme is the device's.
+let csReady=false, csTimer=null, csDirty=false;
+function csDefaults(){
+  const d={};
+  for(const f of Object.values(CS_FIELDS)) d[f.key]=f.def;
+  return Object.assign(d,structuredClone(CS_EXTRA));
+}
+function csLoad(saved){
+  CS=Object.assign(csDefaults(),saved||{});
   CS.theme=(()=>{ try{ return localStorage.getItem("nd-theme")||"neuraldeck"; }catch(e){ return "neuraldeck"; } })();
 }
-function csSave(){ try{ localStorage.setItem("nd-chat-settings",JSON.stringify(CS)); }catch(e){} }
+// what this browser kept before settings moved to the deck, if anything
+function csLegacy(){
+  let saved=null;
+  try{ saved=JSON.parse(localStorage.getItem("nd-chat-settings")||"null"); }catch(e){}
+  if(saved&&typeof saved==="object")return saved;
+  try{ const o=JSON.parse(localStorage.getItem("nd-chat")||"null");   // the first chat tab's few settings
+    if(!o||typeof o!=="object")return null;
+    saved={};
+    if(o.system) saved.systemMessage=o.system;
+    for(const k of ["temperature","top_p","max_tokens"]) if(o[k]!==""&&o[k]!=null) saved[k]=+o[k];
+    if(o.thinking) saved.reasoningEffort=o.thinking==="off"?"off":"medium";
+    saved.lastModel=localStorage.getItem("nd-chat-model")||"";
+    return saved;
+  }catch(e){ return null; }
+}
+function csLegacyDrop(){ try{ for(const k of ["nd-chat-settings","nd-chat","nd-chat-model"]) localStorage.removeItem(k); }catch(e){} }
+async function csFetch(){
+  let d;
+  try{ d=await api("/api/me/settings","GET",undefined,{quiet:true}); }
+  catch(e){ setTimeout(csFetch,5000); return; }   // nothing is saved until the account's own copy has loaded
+  let own=d.settings||{}, adopt=false;
+  // The copy an older version left in this browser belongs to whoever set
+  // the deck up: it goes to an admin who has none yet (or to the one
+  // implicit account with sign-in off), never to another account.
+  if(!d.saved&&(!ME.auth||ME.role==="admin")){
+    const old=csLegacy();
+    if(old){ own=Object.assign({},own,old); adopt=true; }
+  }
+  csLoad(own); csReady=true; csApply();
+  if(adopt){ try{ await csPush(); csLegacyDrop(); }catch(e){} }
+  else if(d.saved&&(!ME.auth||ME.role==="admin")) csLegacyDrop();
+}
+function csPush(keepalive){
+  csDirty=false; clearTimeout(csTimer); csTimer=null;
+  return fetch("/api/me/settings",{method:"PUT",headers:{"Content-Type":"application/json"},body:JSON.stringify(CS),
+    credentials:"same-origin",keepalive:!!keepalive}).then(r=>{ if(!r.ok) throw new Error("HTTP "+r.status); });
+}
+function csSave(){
+  if(!csReady)return;
+  csDirty=true; clearTimeout(csTimer);
+  csTimer=setTimeout(()=>csPush().catch(e=>{ csDirty=true; toast("couldn't save your settings: "+e.message,"err"); }),400);
+}
+addEventListener("pagehide",()=>{ if(csDirty&&csReady) csPush(true).catch(()=>{}); });
 function csSet(key,val){
   CS[key]=val; csSave();
   if(key==="theme"){ setTheme(val); $("theme-sel").value=val; }
@@ -5785,7 +5825,7 @@ async function csGoogleClientSave(btn){
 function csAboutHTML(){
   const f=k=>csFieldHTML(CS_FIELDS[k]);
   return `<p class="cs-intro">Everything here is optional. What you fill in is added to Lumen's instructions, so it can call you by name,
-    plan around your birthday or give directions from home. It is kept in this browser and goes only to your own server, with each request.</p>
+    plan around your birthday or give directions from home. It is kept with your account on this deck, so no other account sees it, and it goes only to your own server.</p>
     <div class="cs-grp">Who you are</div>${f("meName")}${f("mePronouns")}${f("meBirthday")}${f("meOccupation")}
     <div class="cs-grp">Where you live</div>${f("meAddress")}
     <div class="cs-f"><label><span>Use my location</span></label><div class="help">Fill in the address from where this device is now (the browser asks first; the spot is looked up with OpenStreetMap).</div>
@@ -7542,6 +7582,7 @@ plUpdateModels([]);
 
 (async function boot(){
   await loadMe();
+  await csFetch();
   try{ applyConfig(await api("/api/config","GET",undefined,{quiet:true})); }
   catch(e){ applyConfig(null); }
   try{

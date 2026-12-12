@@ -206,7 +206,7 @@
     </div>
     <div class="cards">
 <div class="card"><h3>Dashboard</h3><p>live CPU/GPU/VRAM/thermal telemetry, every running model server with the flags it was launched with, KV-cache occupancy, a roofline estimate, per-service start/stop, logs, and model management: launch, relaunch, delete, and download from Hugging Face.</p></div>
-<div class="card"><h3>Lumen</h3><p>the chat tab, the llama.cpp web UI&#x27;s feature set in the look of the Lumen Android app (see below): Gemini-style tonal greys with blue as the one accent, the spark gradient, a drawer with a search pill, date-grouped chats (pin, rename, export/import) and a collapsible rail, the user&#x27;s words in a bubble and every reply under the spark, a gradient greeting with suggestion pills, a rounded composer card with Tools and Image chips, and a lightbox for pictures. Underneath: a model picker with capability icons (vision, audio, video, reasoning, tools, speculative decoding), streaming markdown with code, tables and math, reasoning effort, edit/regenerate/continue/stop, image, PDF, text, audio, video and voice attachments, all sampling and penalty parameters, and tool calling with permission prompts: the deck&#x27;s own weather, web search, page-fetch and clock tools, llama-server built-ins, a sandboxed JavaScript tool and MCP servers (relayed through the deck to avoid CORS), with a platform-wide switch and a per-chat switch. **About me** (Lumen Settings → About me), as on the phone: a preferred name, pronouns, birthday, occupation, home address (filled from the browser&#x27;s location on request) and anything else, all optional; whatever is filled in joins the system message so the model can use it, and the name is the greeting on a new chat. It stays in the browser and goes only to your own server.</p></div>
+<div class="card"><h3>Lumen</h3><p>the chat tab, the llama.cpp web UI&#x27;s feature set in the look of the Lumen Android app (see below): Gemini-style tonal greys with blue as the one accent, the spark gradient, a drawer with a search pill, date-grouped chats (pin, rename, export/import) and a collapsible rail, the user&#x27;s words in a bubble and every reply under the spark, a gradient greeting with suggestion pills, a rounded composer card with Tools and Image chips, and a lightbox for pictures. Underneath: a model picker with capability icons (vision, audio, video, reasoning, tools, speculative decoding), streaming markdown with code, tables and math, reasoning effort, edit/regenerate/continue/stop, image, PDF, text, audio, video and voice attachments, all sampling and penalty parameters, and tool calling with permission prompts: the deck&#x27;s own weather, web search, page-fetch and clock tools, llama-server built-ins, a sandboxed JavaScript tool and MCP servers (relayed through the deck to avoid CORS), with a platform-wide switch and a per-chat switch. **About me** (Lumen Settings → About me), as on the phone: a preferred name, pronouns, birthday, occupation, home address (filled from the browser&#x27;s location on request) and anything else, all optional; whatever is filled in joins the system message so the model can use it, and the name is the greeting on a new chat. It is kept on the deck with the account, as are all Lumen settings, so no account sees another&#x27;s and nothing personal stays in the browser; a new account starts with its sign-in name as the preferred name and nothing else.</p></div>
 <div class="card"><h3>Prompt Lab</h3><p>send a prompt to any loaded model and watch it stream, with time-to-first-token, prefill/decode throughput and draft acceptance measured per run.</p></div>
 <div class="card"><h3>Benchmarks</h3><p>every request through the stack is recorded, from the Prompt Lab, from a standard prompt, or from any other client on your network. Compare models, backends and speculation settings on medians.</p></div>
 <div class="card"><h3>Settings</h3><p>point NeuralDeck at your model folders and server builds from the page itself, with a file picker, validation, and an honest account of which changes apply at once and which need a restart.</p></div>
@@ -594,7 +594,10 @@ New accounts start with every view but Settings.</p>
 The new user chooses their own password at first sign-in.</li>
 <li><strong>Reset Password</strong> sets a temporary one the same way and signs that
 user out everywhere.</li>
-<li><strong>Delete</strong> removes the account and ends its sessions. You cannot delete
+<li><strong>Delete</strong> removes the account and ends its sessions. Its chats,
+settings, files and scheduled tasks are moved to <code>removed/</code> in the data
+directory (yours to keep or delete), so a later account of the same name
+starts empty, with its own music library. You cannot delete
 yourself, untick your own Admin box, or delete the last admin.</li>
 <li>Everyone changes their own password under <strong>Account</strong> in that menu.</li>
 </ul>
@@ -2893,6 +2896,10 @@ a view the account lacks answers 403.</p>
 <tr>
 <td data-label="Method and path"><span class="cell"><code>POST /api/restart</code></span></td>
 <td data-label="Purpose"><span class="cell">restart the dashboard</span></td>
+</tr>
+<tr>
+<td data-label="Method and path"><span class="cell"><code>GET /api/me/settings</code>, <code>PUT /api/me/settings</code></span></td>
+<td data-label="Purpose"><span class="cell">the signed-in account's own Lumen settings and About-me details: <code>{&quot;saved&quot;, &quot;settings&quot;}</code> (a new account gets its defaults), and save (the body is the settings object)</span></td>
 </tr>
 <tr>
 <td data-label="Method and path"><span class="cell"><code>GET /api/chats</code>, <code>PUT /api/chats/{id}</code>, <code>DELETE /api/chats/{id}</code>, <code>DELETE /api/chats</code></span></td>
