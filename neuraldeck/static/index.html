@@ -426,7 +426,7 @@
   /* Music tab */
   body.view-music { max-width:none; }
   .mu-wrap {
-    --create-width:clamp(300px, 27vw, 460px);
+    --create-width:clamp(320px, 32vw, 560px);
     display:grid; grid-template-columns:var(--create-width) minmax(0,1fr);
     gap:12px; align-items:start;
   }
@@ -444,6 +444,8 @@
   .mu-link { background:none !important; border:none !important; clip-path:none; color:var(--cyan); padding:0 !important;
              text-transform:none; letter-spacing:0; font-size:12px; cursor:pointer; }
   .mu-link:disabled { opacity:.5; cursor:default; }
+  .mu-lbl .n.over { color:var(--red, #ff6b6b); font-weight:600; }
+  textarea.mu-grow { resize:vertical; overflow-y:auto; line-height:1.45; }
   .mu-toggle { display:flex; align-items:center; gap:8px; margin-top:12px; cursor:pointer; }
   .mu-adv { margin-top:10px; }
   .mu-adv summary { cursor:pointer; color:var(--muted); font-size:12px; }
@@ -1632,20 +1634,21 @@ input:user-invalid { border-color:var(--critical); }
       </div>
       <div id="mu-simple">
         <div class="mu-lbl"><span>Song description</span><span class="n" id="mu-idea-n">0 / 500</span></div>
-        <textarea id="mu-idea" class="pl-input" rows="4" maxlength="500" aria-label="Song description"
+        <textarea id="mu-idea" class="pl-input mu-grow" rows="5" maxlength="500" aria-label="Song description"
           placeholder="an upbeat pop song about a golden retriever who loves the beach"
           oninput="muCount('mu-idea',500);muValid()"></textarea>
         <div class="mu-chips" id="mu-ideas"></div>
       </div>
       <div id="mu-custom" hidden>
         <div class="mu-lbl"><span>Lyrics</span>
+          <span class="n" id="mu-lyrics-n" title="lyrics and style together: the music model reads 4,000 characters"></span>
           <button class="mu-link" id="mu-writebtn" onclick="muWriteLyrics()" title="a chat model writes lyrics for the style and title">✨ Write Lyrics</button></div>
-        <textarea id="mu-lyrics" class="pl-input" rows="11" aria-label="Lyrics" oninput="muValid()"
+        <textarea id="mu-lyrics" class="pl-input mu-grow" rows="16" aria-label="Lyrics" oninput="muValid()" onpaste="muLyricsPaste(event)"
           placeholder="[Verse 1 - Soft Vocal, Piano]&#10;Write your own lyrics, or press Write Lyrics&#10;&#10;[Chorus - Full Band]&#10;Section tags shape the song"></textarea>
-        <div class="mu-lbl"><span>Style of music</span><span class="n" id="mu-style-n">0 / 600</span></div>
-        <textarea id="mu-style" class="pl-input" rows="3" maxlength="600" aria-label="Style of music"
+        <div class="mu-lbl"><span>Style of music</span><span class="n" id="mu-style-n">0 / 1000</span></div>
+        <textarea id="mu-style" class="pl-input mu-grow" rows="4" maxlength="1000" aria-label="Style of music"
           placeholder="indie folk, fingerpicked acoustic guitar, warm male vocal, 92 BPM"
-          oninput="muCount('mu-style',600);muValid()"></textarea>
+          oninput="muCount('mu-style',1000);muValid()"></textarea>
         <div class="mu-chips" id="mu-styles"></div>
         <div class="mu-lbl"><span>Title</span></div>
         <input id="mu-title" class="pl-input" type="text" maxlength="120" placeholder="optional" aria-label="Title" autocomplete="off">
@@ -3517,7 +3520,7 @@ function muInit(){
   $("mu-ideas").querySelectorAll("button").forEach(b=>b.onclick=()=>{ $("mu-idea").value=MU_IDEAS[+b.dataset.i]; muCount("mu-idea",500); muValid(); });
   $("mu-styles").innerHTML=MU_STYLES.map(t=>`<button>${escH(t)}</button>`).join("");
   $("mu-styles").querySelectorAll("button").forEach(b=>b.onclick=()=>{ const el=$("mu-style"), v=el.value.trim();
-    el.value=v?(v.replace(/[,\s]+$/,"")+", "+b.textContent):b.textContent; muCount("mu-style",600); muValid(); });
+    el.value=v?(v.replace(/[,\s]+$/,"")+", "+b.textContent):b.textContent; muCount("mu-style",1000); muValid(); });
   let m="simple"; try{ m=localStorage.getItem("nd-mu-mode")||"simple"; }catch(e){}
   muMode(m);
   let tk=2; try{ tk=localStorage.getItem("nd-mu-takes")==="1"?1:2; }catch(e){}
@@ -3543,7 +3546,39 @@ function muInstr(){
   $("mu-lyrics").style.opacity=instr?.45:"";
   muValid();
 }
-function muCount(id,max){ const n=$(id+"-n"); if(n)n.textContent=`${$(id).value.length} / ${max}`; }
+function muCount(id,max){ const n=$(id+"-n"); if(n)n.textContent=`${$(id).value.length} / ${max}`; muFit(); }
+// The text boxes grow with what is in them, and the lyrics count shows the
+// room left: the music model reads lyrics and style together, 4,000 characters.
+const MU_TEXT_MAX=4000;
+function muFit(){
+  for(const el of document.querySelectorAll("#view-music textarea.mu-grow")){
+    if(!el.offsetParent)continue;
+    el.style.height="auto";
+    el.style.height=Math.min(el.scrollHeight+2,Math.round(innerHeight*0.7))+"px";
+  }
+  const n=$("mu-lyrics-n"); if(!n)return;
+  const len=$("mu-lyrics").value.length, room=MU_TEXT_MAX-$("mu-style").value.trim().length, over=len-room;
+  n.textContent=len?`${len} / ${room}`:""; n.classList.toggle("over",over>0);
+  n.title=over>0?`${over} characters too long: the end of the lyrics will be cut off. Shorten the lyrics or the style.`
+    :"lyrics and style together: the music model reads 4,000 characters";
+}
+// A pasted song sheet often ends with its title and style ("Song Title: …
+// Style Prompt: …"): those go to their own boxes, the rest stays as lyrics.
+function muLyricsPaste(e){
+  const t=(e.clipboardData||window.clipboardData)?.getData("text")||"";
+  const m=/\n[ \t>*_#-]*(?:suno\s+)?(?:style\s+prompt|song\s+title|title|style(?:\s+of\s+music)?)\b[^\n]*:[\s\S]*$/i.exec("\n"+t);
+  if(!m||m.index<40)return;
+  const tail=m[0], clean=x=>x.replace(/[*_`"“”]+/g,"").trim().replace(/[.\s]+$/,"");
+  const st=/style(?:\s+prompt|\s+of\s+music)?\s*:\s*([\s\S]+?)(?=(?:song\s+)?title\s*:|$)/i.exec(tail);
+  const ti=/title\s*:\s*([\s\S]+?)(?=style(?:\s+prompt|\s+of\s+music)?\s*:|\n|$)/i.exec(tail);
+  if(!st)return;
+  e.preventDefault();
+  const el=$("mu-lyrics"), body=t.slice(0,m.index).replace(/\s+$/,"");
+  el.setRangeText(body,el.selectionStart,el.selectionEnd,"end");
+  $("mu-style").value=clean(st[1]).slice(0,1000); muCount("mu-style",1000);
+  if(ti&&clean(ti[1])) $("mu-title").value=clean(ti[1]).slice(0,120);
+  muValid(); toast("the style"+(ti?" and title":"")+" at the end went to their own boxes","ok");
+}
 async function muStatus(){
   let j; try{ j=await api("/api/music/status","GET",undefined,{quiet:true}); }catch(e){ return; }
   const st=$("mu-status"), setup=$("mu-setup"), admin=!ME.auth||ME.role==="admin";
@@ -3577,6 +3612,7 @@ async function muStatus(){
   muValid();
 }
 function muValid(){
+  muFit();
   let ok=MU.ready&&!MU.busy;
   const writer=!!$("mu-writer").value;
   if(MU.mode==="simple") ok=ok&&!!$("mu-idea").value.trim()&&writer;
@@ -3688,7 +3724,7 @@ async function muWriteLyrics(){
   const b=$("mu-writebtn"); b.disabled=true; const was=b.textContent; b.textContent="✨ Writing…";
   try{ const j=await muWrite({idea:hint,style,title},"lyrics");
     $("mu-lyrics").value=j.lyrics; if(!style)$("mu-style").value=j.style; if(!title)$("mu-title").value=j.title;
-    muCount("mu-style",600); }
+    muCount("mu-style",1000); }
   catch(e){} finally{ b.disabled=false; b.textContent=was; muBusy(false); }
 }
 function muLiveStart(){
@@ -3714,7 +3750,7 @@ async function muCreate(){
       const j=await muWrite({idea:$("mu-idea").value.trim(),instrumental:instr},"song");
       caption=j.style; lyrics=j.lyrics; title=j.title;
       // leave what was written in Custom, to tweak and make again
-      $("mu-style").value=caption; $("mu-lyrics").value=lyrics; $("mu-title").value=title; muCount("mu-style",600);
+      $("mu-style").value=caption; $("mu-lyrics").value=lyrics; $("mu-title").value=title; muCount("mu-style",1000);
     }else{
       caption=$("mu-style").value.trim(); title=$("mu-title").value.trim(); lyrics=instr?"":$("mu-lyrics").value.trim();
       if(!instr&&!lyrics){
@@ -3946,7 +3982,7 @@ async function muDelete(id){
 async function muReuse(id){
   const s=await muFull(id); if(!s)return; const o=s.options||{};
   muMode("custom"); $("mu-style").value=o.caption||s.caption||""; $("mu-lyrics").value=o.lyrics||"";
-  $("mu-title").value=s.title||""; $("mu-instr").checked=!(o.lyrics||"").trim(); muInstr(); muCount("mu-style",600);
+  $("mu-title").value=s.title||""; $("mu-instr").checked=!(o.lyrics||"").trim(); muInstr(); muCount("mu-style",1000);
   $("mu-style").focus();
 }
 // ---- matching a reference song, and song analysis (DeSuno)
@@ -4030,7 +4066,7 @@ async function muRefBuild(){
     muBusy(true,"Describing the song");
     const j=await api(`/api/music/refs/${r.id}/style`,"POST",{model:model||undefined,note:$("mu-ref-note").value.trim()});
     muMode("custom");
-    $("mu-style").value=j.style; muCount("mu-style",600); $("mu-title").value=j.title||""; $("mu-lyrics").value="";
+    $("mu-style").value=j.style; muCount("mu-style",1000); $("mu-title").value=j.title||""; $("mu-lyrics").value="";
     $("mu-instr").checked=!!j.instrumental; muFormPin(j);
     MU.ref={id:r.id,name:r.name,theme:j.theme||""}; muRefChip(); muInstr();
     toast(j.model?"Style written from the song. Check it, then press Create.":"No chat model is running, so the style is the bare measurements: edit it, then press Create.","ok",{ms:8000});
@@ -4158,7 +4194,7 @@ async function muRefine(id){
     muBusy(true,"Refining the style");
     const j=await api(`/api/music/songs/${id}/refine`,"POST",{style:o.caption||s.caption||"",model:model||undefined});
     muMode("custom");
-    $("mu-style").value=j.style; muCount("mu-style",600); $("mu-lyrics").value=o.lyrics||""; $("mu-title").value=s.title||"";
+    $("mu-style").value=j.style; muCount("mu-style",1000); $("mu-lyrics").value=o.lyrics||""; $("mu-title").value=s.title||"";
     $("mu-instr").checked=!(o.lyrics||"").trim(); muFormPin(j);
     MU.ref={id:j.ref.id,name:j.ref.name,theme:""}; muRefChip(); muInstr();
     toast("Style refined toward the reference. Press Create for the next takes.","ok",{ms:8000});

@@ -1102,6 +1102,13 @@ the way Suno-style apps work:
 * **More options**: length and tempo (sliders; all the way left is Auto,
   the model chooses), key and seed.
 * **Takes**: 1 or 2. The choice is remembered.
+* The text boxes grow with what is in them. The music model reads lyrics
+  and style together, 4,000 characters: the count above the lyrics shows
+  the room left and turns red when the end would be cut off. The style
+  takes up to 1,000. Lines in square brackets (`[Verse 1]`, `[Vocal: soft,
+  breathy]`, `[Strings swell]`) direct the song and are not sung. A pasted
+  song sheet that ends with "Song Title: … Style Prompt: …" has those
+  moved to the Title and Style boxes.
 
 With two, each Create makes **two takes** at once, with consecutive seeds. They
 appear at the top of the library with their progress (planning, melody,

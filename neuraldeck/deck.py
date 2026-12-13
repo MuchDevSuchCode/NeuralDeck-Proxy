@@ -1405,7 +1405,7 @@ async def music_write(body: dict):
     """Title, style and lyrics from a one-line idea (Simple mode), or lyrics
     for the style and title already chosen (Custom mode's Write Lyrics)."""
     idea = str(body.get("idea") or "").strip()[:1000]
-    style = str(body.get("style") or "").strip()[:600]
+    style = str(body.get("style") or "").strip()[:1000]
     title = str(body.get("title") or "").strip()[:120]
     instrumental = bool(body.get("instrumental"))
     if not (idea or style or title):
@@ -1785,7 +1785,7 @@ async def music_song_refine(sid: str, request: Request, body: dict):
         raise HTTPException(409, "analyse the song against a reference first")
     ref = _ref_or_404(request, like["ref"]["id"])
     d = musicref.describe(ref["analysis"])
-    style = str(body.get("style") or "").strip()[:600]
+    style = str(body.get("style") or "").strip()[:1000]
     hints = like["likeness"]["hints"]
     out = {"style": style, "hints": hints, "bpm": d["bpm"], "key": d["key"], "duration": d["duration"],
            "ref": like["ref"], "model": ""}
