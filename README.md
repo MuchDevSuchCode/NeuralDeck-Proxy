@@ -1099,9 +1099,11 @@ the way Suno-style apps work:
   progress shows under the picker, and a model that does not fit in
   memory is refused with the reason. **Lyrics Model** under Settings →
   Music sets the default; otherwise the first chat model serving.
-* **More options**: length, tempo, key and seed.
+* **More options**: length and tempo (sliders; all the way left is Auto,
+  the model chooses), key and seed.
+* **Takes**: 1 or 2. The choice is remembered.
 
-Each Create makes **two takes** at once, with consecutive seeds. They
+With two, each Create makes **two takes** at once, with consecutive seeds. They
 appear at the top of the library with their progress (planning, melody,
 composing, rendering), and the first starts playing as soon as its audio
 renders. The player bar at the bottom has play/pause, previous/next

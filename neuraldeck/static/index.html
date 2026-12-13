@@ -449,6 +449,9 @@
   .mu-adv summary { cursor:pointer; color:var(--muted); font-size:12px; }
   .mu-adv .mu-row { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; margin-top:8px; }
   .mu-adv label { font-size:11.5px; color:var(--muted); }
+  .mu-slide { grid-column:1/-1; }
+  .mu-slide output { float:right; color:var(--ink); font-variant-numeric:tabular-nums; }
+  .mu-slide input[type=range] { display:block; width:100%; margin:6px 0 2px; accent-color:var(--cyan); }
   .mu-writer { display:flex; align-items:center; gap:8px; margin-top:14px; }
   .mu-writer label { font-size:12px; color:var(--muted); white-space:nowrap; }
   .mu-writer select { flex:1; min-width:0; }
@@ -1668,8 +1671,10 @@ input:user-invalid { border-color:var(--critical); }
       <details class="mu-adv">
         <summary>More options</summary>
         <div class="mu-row">
-          <label>Length (seconds)<input id="mu-dur" class="pl-input" type="number" min="5" max="600" step="any" placeholder="auto"></label>
-          <label>Tempo (BPM)<input id="mu-bpm" class="pl-input" type="number" min="30" max="300" step="any" placeholder="auto"></label>
+          <label class="mu-slide">Length <output id="mu-dur-out" for="mu-dur">Auto</output>
+            <input id="mu-dur" type="range" min="0" max="600" step="5" value="0" oninput="muSlide()" title="all the way left lets the model choose"></label>
+          <label class="mu-slide">Tempo <output id="mu-bpm-out" for="mu-bpm">Auto</output>
+            <input id="mu-bpm" type="range" min="39" max="220" step="1" value="39" oninput="muSlide()" title="all the way left lets the model choose"></label>
           <label>Key<input id="mu-key" class="pl-input" type="text" placeholder="auto, e.g. A minor" autocomplete="off"></label>
           <label>Seed<input id="mu-seed" class="pl-input" type="number" min="-9007199254740991" max="9007199254740991" placeholder="random"></label>
         </div>
@@ -1679,8 +1684,15 @@ input:user-invalid { border-color:var(--critical); }
         <select id="mu-writer" onchange="muWriterPick()" aria-describedby="mu-writer-note"></select>
       </div>
       <div class="advisory" id="mu-writer-note" style="margin-top:4px"></div>
+      <div class="mu-writer">
+        <label id="mu-takes-l">Takes</label>
+        <div class="mu-seg" role="radiogroup" aria-labelledby="mu-takes-l" style="margin:0">
+          <button id="mu-takes-1" role="radio" onclick="muTakes(1)" title="make one version of the song">1</button>
+          <button id="mu-takes-2" role="radio" onclick="muTakes(2)" title="make two versions at once, to pick the better one">2</button>
+        </div>
+      </div>
       <button class="primary mu-make" id="mu-make" onclick="muCreate()" disabled>♪ Create</button>
-      <div class="advisory" id="mu-make-note">Makes two takes of the song. They start playing while they're being made.</div>
+      <div class="advisory" id="mu-make-note"></div>
     </aside>
     <section class="panel mu-lib">
       <h2>Library <span class="meta" id="mu-count"></span></h2>
@@ -3508,6 +3520,8 @@ function muInit(){
     el.value=v?(v.replace(/[,\s]+$/,"")+", "+b.textContent):b.textContent; muCount("mu-style",600); muValid(); });
   let m="simple"; try{ m=localStorage.getItem("nd-mu-mode")||"simple"; }catch(e){}
   muMode(m);
+  let tk=2; try{ tk=localStorage.getItem("nd-mu-takes")==="1"?1:2; }catch(e){}
+  muTakes(tk); muSlide();
   const a=$("mu-audio");
   a.ontimeupdate=muPlayerTick; a.onloadedmetadata=muPlayerTick;
   a.onplay=a.onpause=()=>muPlayerUI(); a.onended=()=>muStep(1,true);
@@ -3572,7 +3586,7 @@ function muValid(){
   $("mu-make").disabled=!ok;
   const note=$("mu-make-note");
   if(MU.ready&&MU.mode==="simple"&&!writer)note.textContent="Simple mode needs a chat model to write the lyrics: launch one on the Dashboard, or use Custom.";
-  else if(!MU.busy)note.textContent="Makes two takes of the song. They start playing while they're being made.";
+  else if(!MU.busy)note.textContent=muTakesNote();
 }
 async function muStart(){
   $("mu-start").disabled=true;
@@ -3585,9 +3599,25 @@ async function muSvcStop(){
   try{ await api("/api/service/music/stop","POST",{}); toast("ACE Music stopped","ok"); }catch(e){}
   setTimeout(muStatus,800);
 }
+// Length and tempo sliders: all the way left is "auto" (the model chooses)
+function muDur(){ const v=$("mu-dur").valueAsNumber; return v>=5?v:undefined; }
+function muBpm(){ const v=$("mu-bpm").valueAsNumber; return v>=40?v:undefined; }
+function muSlide(){
+  const d=muDur(), b=muBpm();
+  const dt=d?`${Math.floor(d/60)}:${String(d%60).padStart(2,"0")}`:"Auto", bt=b?b+" BPM":"Auto";
+  $("mu-dur-out").textContent=dt; $("mu-dur").setAttribute("aria-valuetext",d?`${d} seconds`:"Auto");
+  $("mu-bpm-out").textContent=bt; $("mu-bpm").setAttribute("aria-valuetext",bt);
+}
+function muTakes(n){
+  MU.takes=n===1?1:2; try{ localStorage.setItem("nd-mu-takes",MU.takes); }catch(e){}
+  for(const k of [1,2]){ $("mu-takes-"+k).classList.toggle("active",MU.takes===k); $("mu-takes-"+k).setAttribute("aria-checked",MU.takes===k); }
+  muValid();
+}
+function muTakesNote(){ return MU.takes===1?"Makes one take of the song. It starts playing while it's being made."
+  :"Makes two takes of the song. They start playing while they're being made."; }
 function muOpts(){
   const num=id=>$(id).value===""?undefined:$(id).valueAsNumber;
-  return {duration:num("mu-dur"),bpm:num("mu-bpm"),seed:num("mu-seed"),keyscale:$("mu-key").value.trim()||undefined};
+  return {duration:muDur(),bpm:muBpm(),seed:num("mu-seed"),keyscale:$("mu-key").value.trim()||undefined};
 }
 function muBusy(on,msg){
   MU.busy=on; clearInterval(MU.busyT);
@@ -3668,7 +3698,7 @@ function muLiveStart(){
   catch(e){ return null; }
 }
 async function muCreate(){
-  for(const id of ["mu-dur","mu-bpm","mu-seed"]){
+  for(const id of ["mu-seed"]){
     const field=$(id);
     if(!field.checkValidity()){
       const details=field.closest("details");
@@ -3692,7 +3722,7 @@ async function muCreate(){
         $("mu-lyrics").value=lyrics; $("mu-title").value=title; }
     }
     muBusy(true,"Starting");
-    const body={caption,title:title||undefined,takes:2,...opts};
+    const body={caption,title:title||undefined,takes:MU.takes===1?1:2,...opts};
     if(lyrics)body.lyrics=lyrics;
     if(MU.ref)body.ref=MU.ref.id;
     if(MU.ref&&MU.ref.cover){           // a cover: have the melody and chords written down first
@@ -3987,7 +4017,8 @@ function muRefChip(){
 function muRefClear(){ MU.ref=null; muRefChip(); }
 function muFormPin(j){
   const set=(id,v)=>{ if(v!=null&&v!=="")$(id).value=v; };
-  set("mu-bpm",j.bpm); set("mu-key",j.key); set("mu-dur",j.duration?Math.min(600,j.duration):null);
+  set("mu-bpm",j.bpm?Math.max(40,Math.min(220,Math.round(j.bpm))):null); set("mu-key",j.key);
+  set("mu-dur",j.duration?Math.max(5,Math.min(600,Math.round(j.duration/5)*5)):null); muSlide();
   if(j.bpm||j.key||j.duration)document.querySelector(".mu-adv").open=true;
 }
 // the reference in words: style, tempo, key and length go into Custom
