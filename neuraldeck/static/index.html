@@ -298,6 +298,11 @@
   .cfg-keys div.x { color:var(--yellow); }
   #users-table td:last-child { text-align:right; white-space:nowrap; }
   #users-table td:last-child button { margin-left:4px; }
+  .upres { white-space:nowrap; }
+  .uon { color:var(--good); font-weight:600; }
+  .uon i { display:inline-block; width:8px; height:8px; border-radius:50%; background:var(--good); margin-right:6px;
+    box-shadow:0 0 0 3px color-mix(in srgb, var(--good) 25%, transparent); }
+  .uoff { color:var(--muted); }
   .ubadge { display:inline-block; font-size:9.5px; padding:0 5px; margin-left:6px; border:1px solid var(--yellow);
     color:var(--yellow); border-radius:3px; letter-spacing:.5px; vertical-align:1px; }
   /* a non-admin account: accounts and proxy tokens are admin-only */
@@ -1907,7 +1912,7 @@ input:user-invalid { border-color:var(--critical); }
       at next sign-in. Changes apply at once.
     </div>
     <div class="tblwrap">
-      <table id="users-table"><thead><tr><th>Name</th><th class="acc-h">Access</th><th>Created</th><th>Last Sign-In</th><th></th></tr></thead>
+      <table id="users-table"><thead><tr><th>Name</th><th class="acc-h">Access</th><th>Status</th><th>Created</th><th>Last Sign-In</th><th></th></tr></thead>
       <tbody id="users-rows"></tbody></table>
     </div>
     <div class="tok-new" style="flex-wrap:wrap">
@@ -5013,13 +5018,29 @@ function accRead(id){
   const el=$(id), admin=el.querySelector('[data-v="admin"]').checked;
   return {role:admin?"admin":"user", access:VIEWS.filter(v=>el.querySelector(`[data-v="${v}"]`).checked)};
 }
+function agoWords(ts){
+  const s=Math.max(0,Date.now()/1000-ts), u=[[86400*365,"year"],[86400*30,"month"],[86400,"day"],[3600,"hour"],[60,"minute"]];
+  for(const [n,w] of u) if(s>=n){ const k=Math.floor(s/n); return `${k} ${w}${k===1?"":"s"} ago`; }
+  return "just now";
+}
+// who is online changes by itself: keep the list fresh while the dialog is open,
+// leaving the rows alone while someone is working in them
+setInterval(async()=>{
+  if(!$("acct-dialog").open||$("users-panel").hidden||document.hidden)return;
+  let rows; try{ rows=(await api("/api/users","GET",undefined,{quiet:true})).users; }catch(e){ return; }
+  if($("users-rows").contains(document.activeElement))return;
+  usersData=rows; usersRender();
+},15000);
 function usersRender(){
-  const n=usersData.length; $("users-count").textContent=`${n} account${n===1?"":"s"}`;
+  const n=usersData.length, on=usersData.filter(u=>u.online).length;
+  $("users-count").textContent=`${n} account${n===1?"":"s"} · ${on} online`;
   $("users-rows").innerHTML=usersData.map(u=>{
     const me=u.name===ME.name, a=escA(u.name), admin=u.role==="admin";
     return `<tr data-u="${a}"><td>${escH(u.name)}${me?' <span class="sub">(you)</span>':""}`
       +`${u.must_change?' <span class="ubadge" title="chooses a password at next sign-in">PASSWORD PENDING</span>':""}</td>`
-      +`<td>${accHTML("acc-"+u.name,u.access||[],admin,{self:me})}</td><td>${tokWhen(u.created)}</td><td>${tokWhen(u.last_login)}</td>`
+      +`<td>${accHTML("acc-"+u.name,u.access||[],admin,{self:me})}</td><td class="upres">${u.online?'<span class="uon"><i aria-hidden="true"></i>Online</span>'
+        :`<span class="uoff" title="${u.last_seen?"last active "+escA(tokWhen(u.last_seen)):"not seen since this was added"}">${u.last_seen?"Seen "+agoWords(u.last_seen):"Offline"}</span>`}</td>`
+      +`<td>${tokWhen(u.created)}</td><td>${tokWhen(u.last_login)}</td>`
       +`<td><button onclick="userReset('${a}')">Reset Password</button>`
       +`<button class="danger" onclick="userDelete('${a}')"${me?" disabled title=\"you cannot delete yourself\"":""}>Delete</button></td></tr>`;
   }).join("");

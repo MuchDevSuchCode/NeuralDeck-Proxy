@@ -448,6 +448,10 @@ New accounts start with every view but Settings.
   The new user chooses their own password at first sign-in.
 * **Reset Password** sets a temporary one the same way and signs that
   user out everywhere.
+* **Status** shows who is using the deck: **Online** while an account has
+  the dashboard open or made a request in the last 45 seconds, otherwise
+  when it was last seen. The list refreshes itself every 15 seconds while
+  the panel is open.
 * **Delete** removes the account and ends its sessions. Its chats,
   settings, files and scheduled tasks are moved to `removed/` in the data
   directory (yours to keep or delete), so a later account of the same name

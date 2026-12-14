@@ -127,7 +127,9 @@ def _public(u: dict) -> dict:
 
 def list_users() -> list:
     with _lock:
-        return [_public(u) for u in _read(FILE)]
+        rows = [_public(u) for u in _read(FILE)]
+    seen = presence()
+    return [{**r, **seen.get(r["name"], {"last_seen": None, "online": False})} for r in rows]
 
 
 def count() -> int:
@@ -199,6 +201,7 @@ def delete(name: str, by: str) -> None:
         _write(FILE, [u for u in users if u.get("name") != name])
     drop_user_sessions(name)
     set_hf_token(name, None)
+    forget_presence(name)
 
 
 def set_access(name: str, by: str, role=None, access=None) -> dict:
@@ -335,6 +338,59 @@ def drop_session(sid) -> None:
 def drop_user_sessions(name: str) -> None:
     with _lock:
         _write(SESSIONS, [s for s in _sessions() if s.get("name") != name])
+
+
+# ── presence ───────────────────────────────────────────────────────────────
+# When each account last used the deck, for the Users panel. Every signed-in
+# request counts, and an open dashboard counts for as long as it is open
+# (its live stream keeps touching). Held in memory and written to
+# presence.json at most once a minute, so "last seen" survives a restart.
+
+PRESENCE = config.DATA_DIR / "presence.json"
+ONLINE_WINDOW = 45              # seconds without a sign of life before "online" lapses
+_seen: dict = {}
+_seen_loaded = False
+_seen_saved = 0.0
+
+
+def _seen_load() -> None:
+    global _seen_loaded
+    if not _seen_loaded:
+        _seen_loaded = True
+        for r in _read(PRESENCE):
+            if isinstance(r.get("name"), str) and isinstance(r.get("seen"), (int, float)):
+                _seen.setdefault(r["name"], r["seen"])
+
+
+def touch(name: str) -> None:
+    """Note that the account is using the deck right now."""
+    global _seen_saved
+    if not name:
+        return
+    now = time.time()
+    with _lock:
+        _seen_load()
+        _seen[name] = now
+        if now - _seen_saved > 60:
+            _seen_saved = now
+            try:
+                _write(PRESENCE, [{"name": n, "seen": int(t)} for n, t in _seen.items()])
+            except OSError:
+                pass
+
+
+def forget_presence(name: str) -> None:
+    with _lock:
+        _seen_load()
+        _seen.pop(name, None)
+
+
+def presence() -> dict:
+    """account -> {"last_seen": epoch seconds, "online": bool}."""
+    now = time.time()
+    with _lock:
+        _seen_load()
+        return {n: {"last_seen": int(t), "online": now - t <= ONLINE_WINDOW} for n, t in _seen.items()}
 
 
 # ── Hugging Face tokens ────────────────────────────────────────────────────

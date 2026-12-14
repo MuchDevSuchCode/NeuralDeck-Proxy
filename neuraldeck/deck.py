@@ -348,6 +348,7 @@ async def require_login(request: Request, call_next):
             return RedirectResponse(f"/login?next={nxt}" if nxt != "/" else "/login", status_code=303)
         return _api_error(401, "sign in required")
     request.state.user = me
+    users.touch(me["name"])
     if me.get("must_change") and path not in _MUST_CHANGE_OK:
         if path.startswith("/api/"):
             return _api_error(403, "change your password first")
@@ -831,7 +832,9 @@ _server = None
 
 
 @app.get("/api/stream")
-async def stream():
+async def stream(request: Request):
+    who = _user(request).get("name") or ""
+
     async def gen():
         last_ts = None
         # End on shutdown rather than wait to be canceled: uvicorn waits for
@@ -841,6 +844,7 @@ async def stream():
             if latest_snapshot and latest_snapshot.get("ts") != last_ts:
                 last_ts = latest_snapshot.get("ts")
                 yield f"data: {json.dumps(latest_snapshot)}\n\n"
+            users.touch(who)        # an open dashboard is an online user
             await asyncio.sleep(config.SAMPLE_INTERVAL)
     return StreamingResponse(gen(), media_type="text/event-stream",
                              headers={"Cache-Control": "no-cache"})
