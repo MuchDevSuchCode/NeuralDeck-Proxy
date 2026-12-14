@@ -90,7 +90,7 @@
   body {
     background: var(--page); color: var(--ink-2);
     font: 12.5px/1.5 ui-monospace, "Cascadia Mono", "JetBrains Mono", Consolas, monospace;
-    padding: 14px; max-width: 1560px; margin: 0 auto;
+    padding: 14px; margin: 0;
   }
   header { display:flex; align-items:baseline; gap:14px; margin:2px 2px 14px; flex-wrap:wrap; }
   .viewtabs { display:flex; margin-left:6px; }
@@ -424,7 +424,6 @@
   .pathrow input[type=text] { min-width:0; }
   .pl-grid { display:grid; grid-template-columns:minmax(0,1fr) 260px; gap:12px; align-items:start; }
   /* Music tab */
-  body.view-music { max-width:none; }
   .mu-wrap {
     --create-width:clamp(320px, 32vw, 560px);
     display:grid; grid-template-columns:var(--create-width) minmax(0,1fr);
@@ -726,8 +725,8 @@
   .lm-spin { display:inline-block; width:14px; height:14px; border:2px solid color-mix(in srgb, var(--lm-primary) 25%, transparent); border-top-color:var(--lm-primary); border-radius:50%; animation:lm-turn .9s linear infinite; flex:none; }
   @keyframes lm-fade { from { opacity:0; } to { opacity:1; } }
   @keyframes lm-slide { from { transform:translateX(-100%); } to { transform:none; } }
-  /* the shell: sidebar | main. With the tab up the body drops its width cap and the chat cancels the page padding, so it runs edge to edge. */
-  body.view-chat { max-width:none; padding-bottom:0; }
+  /* the shell: sidebar | main. Chat cancels the page padding to run edge to edge. */
+  body.view-chat { padding-bottom:0; }
   body.view-chat #view-chat { margin:0 -14px; }
   @media (max-width:600px){ body.view-chat #view-chat { margin:0 -8px; } }
   @media (display-mode: standalone){
@@ -3466,7 +3465,6 @@ function setView(v){
     $("vt-"+v).scrollIntoView({block:"nearest",inline:"nearest"});
   }
   document.body.classList.toggle("view-chat",v==="chat");   // the chat runs edge to edge
-  document.body.classList.toggle("view-music",v==="music");
   if(v==="bench")benchLoad();
   // unsaved edits survive a trip to another tab: only (re)load settings
   // when there is nothing pending
