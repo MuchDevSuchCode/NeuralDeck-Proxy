@@ -104,12 +104,15 @@ def retire(account) -> list:
     name = _name(account)
     if name == chats.LOCAL:
         return []
-    from . import musicref
+    from . import integrations, musicref
     stamp = time.strftime("%Y%m%d-%H%M%S")
     dest = REMOVED / f"{name}@{stamp}"
     pairs = [(config.DATA_DIR / d / name, dest / d) for d in _DIRS]
     pairs += [(config.DATA_DIR / d / (name + ".json"), dest / (d + ".json")) for d in _FILES]
     pairs.append((musicref.root() / "refs" / musicref._acct(name), dest / "music-refs"))
+    pairs.append((integrations.notes_root() / name, dest / "notes"))
+    pairs.append((config.DATA_DIR / "memory" / (name + ".json"), dest / "memory.json"))
+    pairs.append((config.DATA_DIR / "browser" / name, dest / "browser"))
     moved = []
     with _lock:
         for src, dst in pairs:

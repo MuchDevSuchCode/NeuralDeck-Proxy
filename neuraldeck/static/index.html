@@ -5564,6 +5564,10 @@ const CS_SECTIONS=[
     {key:"meAddress",label:"Home address",help:"For directions, weather, deliveries and anything local.",type:"textarea",def:""},
     {key:"meNotes",label:"More about you",help:"",type:"textarea",def:"",placeholder:"Household, pets, diet, how you like answers written…"},
   ]},
+  {slug:"memory", title:"Memory", custom:()=>csMemoryHTML(), fields:[
+    csCb("memoryEnabled","Use memory in my chats","Lumen starts each new chat already knowing what it saved about you. Off: nothing saved is shown to the model, though the remember and recall tools still work unless you untick them under Tools.",true),
+  ]},
+  {slug:"connect", title:"Connections", custom:()=>csConnectHTML()},
   {slug:"email", title:"Email", custom:()=>csEmailHTML()},
   {slug:"google", title:"Google", custom:()=>csGoogleHTML()},
   {slug:"general", title:"General", fields:[
@@ -5818,6 +5822,8 @@ function chatSideWidth(w){
 let csSection="general";
 function csOpen(slug){
   if(slug) csSection=slug;
+  if(csSection==="memory") memLoad();
+  if(csSection==="connect") CONN=null;
   const d=$("cs-dialog");
   $("cs-nav").innerHTML=CS_SECTIONS.map(s=>`<button data-s="${s.slug}" class="${s.slug===csSection?"active":""}"`+
     `${s.slug===csSection?' aria-current="page"':""}>${escH(s.title)}</button>`).join("");
@@ -5953,7 +5959,88 @@ function chatAboutMe(){
   if(t("meNotes")) lines.push("More, in their words: "+t("meNotes"));
   return lines.length?"About the user (they shared this; use it when it helps, and do not recite it unasked):\n"+lines.map(l=>"- "+l).join("\n"):"";
 }
-function chatSystemText(){ return [String(CS.systemMessage||"").trim(),chatAboutMe()].filter(Boolean).join("\n\n"); }
+function chatSystemText(){ return [String(CS.systemMessage||"").trim(),chatAboutMe(),CS.memoryEnabled!==false?MEM.prompt:""].filter(Boolean).join("\n\n"); }
+/* ── memory: what Lumen saved about this account (the remember tool) ──
+   The block for the system message is fetched when the page loads and when a
+   new chat starts, not after each save: a system message that changed
+   mid-chat would make the server re-read the whole conversation. */
+let MEM={prompt:"",items:[]};
+async function memLoad(){
+  try{ const d=await api("/api/me/memory","GET",undefined,{quiet:true}); MEM={prompt:d.prompt||"",items:d.items||[]}; }catch(e){}
+  if($("cs-dialog").open&&csSection==="memory") csRenderBody();
+}
+function csMemoryHTML(){
+  const rows=MEM.items.map(m=>`<tr><td>${escH(m.text)}${m.about?` <span class="sub">· ${escH(m.about)}</span>`:""}</td>
+      <td class="sub" style="white-space:nowrap">${escH(new Date((m.updated||0)*1000).toLocaleDateString([], {dateStyle:"medium"}))}</td>
+      <td class="c"><button class="ghost" onclick="memForget('${escA(m.id)}')" aria-label="Forget: ${escA(m.text)}" title="forget this">✕</button></td></tr>`).join("");
+  return `<p class="cs-intro">Lumen can keep facts between chats: who is in your life, what you like, what you are working on.
+    It saves one when you ask it to remember something or share something lasting, and you can delete any of them here.
+    Memories belong to your account: no other account's chats can see them.</p>
+    ${csFieldHTML(CS_FIELDS.memoryEnabled)}
+    <div class="cs-f"><label><span>What Lumen remembers</span> <span class="sub">· ${MEM.items.length}</span></label>
+    ${MEM.items.length?`<div class="cs-tools"><table><tbody>${rows}</tbody></table></div>
+      <div style="margin-top:10px"><button class="ghost" onclick="memClear()">Forget everything</button></div>`
+      :`<div class="help">Nothing yet. Try "remember that my sister's birthday is the 3rd of May".</div>`}</div>`;
+}
+async function memForget(id){
+  try{ await api("/api/me/memory/"+encodeURIComponent(id),"DELETE"); }catch(e){ return; }
+  await memLoad(); csRenderBody();
+}
+async function memClear(){
+  if(!confirm(`Forget all ${MEM.items.length} memories? This cannot be undone.`))return;
+  try{ await api("/api/me/memory","DELETE"); }catch(e){ return; }
+  await memLoad(); csRenderBody(); toast("memory cleared","ok");
+}
+/* ── connections: this account's own keys for outside services ── */
+let CONN=null;
+async function connLoad(){
+  try{ CONN=await api("/api/me/connections","GET",undefined,{quiet:true}); }catch(e){ CONN=null; }
+  if($("cs-dialog").open&&csSection==="connect") csRenderBody();
+}
+function csConnectHTML(){
+  if(!CONN){ setTimeout(connLoad,0); return '<div class="help">Checking…</div>'; }
+  const card=(kind,title,what,how,ph)=>{ const c=CONN[kind]||{};
+    return `<div class="cs-f"><label><span>${title}</span>
+        <span class="tool-st ${c.set?"ok":""}" style="margin-left:8px">${c.set?"CONNECTED"+(c.who?" · "+escH(String(c.who)):""):"NOT CONNECTED"}</span></label>
+      <div class="help">${what}</div>
+      ${c.set?`<div class="row" style="margin-top:8px;display:flex;gap:8px;align-items:center"><span class="sub">${escH(c.hint||"")}</span>
+          <button class="ghost" onclick="connDrop('${kind}')">Disconnect</button></div>`
+        :`<div style="display:flex;gap:8px;margin-top:8px;flex-wrap:wrap"><input class="pl-input" id="conn-${kind}" type="password" autocomplete="off" spellcheck="false"
+            placeholder="${ph}" aria-label="${title} token" style="flex:1;min-width:200px" onkeydown="if(event.key==='Enter')connSave('${kind}')">
+          <button class="tonal" onclick="connSave('${kind}')">Connect</button></div><div class="help">${how}</div>`}</div>`; };
+  const pl=CONN.paperless||{}, br=CONN.browser||{};
+  const brState=br.available?(br.open?"OPEN NOW":"READY"):br.fetching?"DOWNLOADING…":!br.enabled?"TURNED OFF":!br.docker?"NEEDS DOCKER":"NOT READY";
+  return `<p class="cs-intro">Services Lumen can use on your behalf. Each key belongs to your account alone: it is kept on the deck,
+    used only for your chats, and never shown again after you save it.</p>
+    <div class="cs-f"><label><span>Your browser</span> <span class="tool-st ${br.available?"ok":""}" style="margin-left:8px">${brState}</span></label>
+      <div class="help">A real browser on the deck that Lumen drives for you (Microsoft's Playwright MCP): it can click through a site, fill in forms and
+        stay signed in between chats. It is yours alone, it opens only public websites, and Lumen asks before each step unless you allow a tool always.
+        Only type a password into a chat if you are content for the model to see it.</div>
+      ${br.profile?`<div style="margin-top:8px"><button class="ghost" onclick="connBrowserReset()" title="closes the browser and deletes its cookies, sign-ins and history">Sign Out Everywhere and Clear It</button></div>`:""}</div>
+    <div class="cs-f"><label><span>Your notes</span> <span class="tool-st ok" style="margin-left:8px">READY</span></label>
+      <div class="help">A vault of Markdown notes that Lumen can search, read and add to: "note that…", "what did I write about…", "add milk to my shopping list".
+        It is the same kind of folder Obsidian uses${(CONN.notes||{}).path?`: open or sync <code>${escH(CONN.notes.path)}</code> as a vault to share it`:", so the deck's admin can sync it with Obsidian for you"}.</div></div>
+    ${card("github","GitHub","Issues, pull requests, code search and Actions on the repositories your token can reach, through GitHub's own MCP server.",
+      'A token from GitHub → Settings → Developer settings → Personal access tokens. A fine-grained token limited to the repositories you want Lumen to see is safest; give it write access to Issues only if Lumen should open or comment on them.',"github_pat_…")}
+    ${pl.available?card("paperless","Paperless-ngx",pl.shared&&!pl.set?"Your scanned paperwork. This deck has a shared token, so the tools work already; add your own to search as your Paperless user instead."
+        :"Search and read your scanned paperwork: letters, bills, contracts, manuals.",'A token from Paperless → your name → My Profile → API Auth Token.',"token")
+      :`<div class="cs-f"><label><span>Paperless-ngx</span> <span class="tool-st" style="margin-left:8px">NOT SET UP</span></label>
+        <div class="help">${ME.role==="admin"?"Enter your archive's address under Settings → Tool Integrations first.":"The deck's admin has not set up a Paperless-ngx archive."}</div></div>`}`;
+}
+async function connSave(kind){
+  const el=$("conn-"+kind), v=el.value.trim(); if(!v){ el.focus(); return; }
+  try{ CONN=await api("/api/me/connections/"+kind,"PUT",{token:v}); }catch(e){ return; }
+  csRenderBody(); chatToolsRefresh(); toast("connected","ok");
+}
+async function connBrowserReset(){
+  if(!confirm("Close your browser on the deck and delete its cookies, sign-ins and history?"))return;
+  try{ CONN=await api("/api/me/browser/reset","POST",{}); }catch(e){ return; }
+  csRenderBody(); toast("browser cleared","ok");
+}
+async function connDrop(kind){
+  try{ CONN=await api("/api/me/connections/"+kind,"DELETE"); }catch(e){ return; }
+  csRenderBody(); chatToolsRefresh(); toast("disconnected","ok");
+}
 // the name Lumen greets by: the preferred name, else the deck account
 function chatDisplayName(){ const n=String(CS.meName||"").trim()||(ME.auth?(ME.name||""):""); return n?n.charAt(0).toUpperCase()+n.slice(1):""; }
 function csRenderBody(){
@@ -6260,6 +6347,7 @@ function chatFit(){
 }
 window.addEventListener("resize",()=>{ chatFit(); if(chatReady) csApply(); });
 function chatNew(){
+  memLoad();
   if(chatAbort) chatStop();
   chatCur={id:chatId(), title:"", created:Date.now(), updated:Date.now(),
            model:mpCurrent(), messages:[], draft:true};
@@ -7669,6 +7757,7 @@ plUpdateModels([]);
 (async function boot(){
   await loadMe();
   await csFetch();
+  memLoad();
   try{ applyConfig(await api("/api/config","GET",undefined,{quiet:true})); }
   catch(e){ applyConfig(null); }
   try{

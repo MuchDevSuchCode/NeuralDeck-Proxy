@@ -599,7 +599,7 @@ the dashboard open or made a request in the last 45 seconds, otherwise
 when it was last seen. The list refreshes itself every 15 seconds while
 the panel is open.</li>
 <li><strong>Delete</strong> removes the account and ends its sessions. Its chats,
-settings, files and scheduled tasks are moved to <code>removed/</code> in the data
+settings, files, notes, memories, browser profile and scheduled tasks are moved to <code>removed/</code> in the data
 directory (yours to keep or delete), so a later account of the same name
 starts empty, with its own music library. You cannot delete
 yourself, untick your own Admin box, or delete the last admin.</li>
@@ -1193,6 +1193,41 @@ reachable, or beyond the account's access is simply not offered.</p>
 <td data-label="Needs"><span class="cell">a Home Assistant URL and token</span></td>
 </tr>
 <tr>
+<td data-label="Tool"><span class="cell"><code>directions</code>, <code>find_places</code></span></td>
+<td data-label="Does"><span class="cell">OpenStreetMap: a route by car, on foot or by bike with distance, typical time and turn-by-turn steps, and places of a kind or name near somewhere, nearest first. <code>home</code> is the address in the account's About me</span></td>
+<td data-label="Needs"><span class="cell">nothing</span></td>
+</tr>
+<tr>
+<td data-label="Tool"><span class="cell"><code>notes_search</code>, <code>notes_read</code>, <code>notes_list</code>, <code>notes_write</code></span></td>
+<td data-label="Does"><span class="cell">the account's notes vault, a folder of Markdown files: search, read, list, and add to, create or replace a note (a replaced note's old text is kept in <code>.history</code>)</span></td>
+<td data-label="Needs"><span class="cell">nothing</span></td>
+</tr>
+<tr>
+<td data-label="Tool"><span class="cell"><code>remember</code>, <code>recall</code>, <code>forget</code></span></td>
+<td data-label="Does"><span class="cell">facts worth keeping between chats, per account; the newest are put in front of the model at the start of each chat</span></td>
+<td data-label="Needs"><span class="cell">nothing</span></td>
+</tr>
+<tr>
+<td data-label="Tool"><span class="cell"><code>paperless_search</code>, <code>paperless_read</code></span></td>
+<td data-label="Does"><span class="cell">a Paperless-ngx archive: full-text search with tag, correspondent, type and date filters; a document's text and details, and the file as a link</span></td>
+<td data-label="Needs"><span class="cell">a Paperless-ngx URL and a token</span></td>
+</tr>
+<tr>
+<td data-label="Tool"><span class="cell"><code>browser_navigate</code>, <code>browser_snapshot</code>, <code>browser_click</code>, <code>browser_type</code>, <code>browser_fill_form</code>, … (11)</span></td>
+<td data-label="Does"><span class="cell">Microsoft's <strong>Playwright MCP</strong>: a real browser per account that stays open between calls and keeps its sign-ins</span></td>
+<td data-label="Needs"><span class="cell">Docker, and the Interactive Browser switch</span></td>
+</tr>
+<tr>
+<td data-label="Tool"><span class="cell"><code>github_issue_read</code>, <code>github_search_code</code>, <code>github_pull_request_read</code>, <code>github_actions_list</code>, … (15)</span></td>
+<td data-label="Does"><span class="cell">GitHub's official <strong>MCP server</strong>: issues, pull requests, code search, files and Actions, as the account's own GitHub user</span></td>
+<td data-label="Needs"><span class="cell">the account's own GitHub token</span></td>
+</tr>
+<tr>
+<td data-label="Tool"><span class="cell"><code>resolve_library_id</code>, <code>query_docs</code></span></td>
+<td data-label="Does"><span class="cell"><strong>Context7</strong>: current documentation and code examples for a library</span></td>
+<td data-label="Needs"><span class="cell">the Library Docs switch</span></td>
+</tr>
+<tr>
 <td data-label="Tool"><span class="cell"><code>email_search</code>, <code>email_read</code>, <code>email_folders</code></span></td>
 <td data-label="Does"><span class="cell">search the account's own mailbox (Gmail-style queries: <code>OR</code>, <code>from:</code>, <code>subject:</code>, <code>newer_than:30d</code>, on any IMAP server), read a message in full with its attachments' names, list folders; read-only, nothing is marked read</span></td>
 <td data-label="Needs"><span class="cell">a mailbox connected under Lumen Settings → Email</span></td>
@@ -1305,6 +1340,52 @@ deleting the account) revokes the grant at Google.</p>
 schedule like &quot;every day at 7:00, give me my morning brief for Republic,
 MO&quot; (<code>schedule_task</code>) or the phone app's own morning routine needs a
 single tool call to speak it.</p>
+<p><strong>Maps.</strong> <code>directions</code> and <code>find_places</code> use the services
+openstreetmap.org itself uses (Nominatim to find places, the FOSSGIS OSRM
+servers to route), free and without a key. Travel times have no live
+traffic, and places carry no opening hours or ratings. Both services ask
+for light use; point the two settings under Tool Integrations at servers
+of your own for more.</p>
+<p><strong>Notes.</strong> Each account has a vault at <code>notes/&lt;account&gt;/</code> in the data
+directory (or under the Notes Directory setting): plain Markdown files in
+folders, which is also what an Obsidian vault is. Open or sync that
+folder as a vault in Obsidian and Lumen reads and writes the same notes.
+<code>today</code> is the day's note under <code>Daily/</code>. One account's tools cannot
+reach another's vault.</p>
+<p><strong>Memory.</strong> When someone shares something lasting, or asks Lumen to
+remember it, the model saves one sentence with <code>remember</code>. The newest
+memories are added to the system message of each new chat and of
+scheduled tasks, and <code>recall</code> searches the rest. <strong>Lumen Settings →
+Memory</strong> lists them, deletes any, and has the switch that keeps them out
+of the system message. Memory is per account.</p>
+<p><strong>Paperless-ngx.</strong> Set the archive's address under Settings → Tool
+Integrations. Each account adds its own Paperless token under <strong>Lumen
+Settings → Connections</strong> and sees what that Paperless user may; a shared
+token in Settings serves accounts without one.</p>
+<p><strong>MCP servers the deck runs.</strong> Three tool sets come from real MCP
+servers, with the deck as the client (<code>mcphost.py</code>), so they work from
+the dashboard, the phone app and anything else that uses the deck's
+tools, with nothing to set up in a browser:</p>
+<ul>
+<li><strong>Playwright MCP</strong> (<code>mcr.microsoft.com/playwright/mcp</code>, pinned) runs in
+a Docker container, one per account, started on first use and closed
+after ten idle minutes. Its profile is kept in <code>browser/&lt;account&gt;/</code>, so
+a site stays signed in between chats. Every action answers with a
+snapshot of the page. The deck only lets it open public addresses, and
+leaves a page that leads to a private one; this is a check on where
+the browser goes, not a firewall around the container. Its tools are
+never offered to scheduled tasks. <strong>Lumen Settings → Connections</strong> has
+the button that closes it and wipes the profile.</li>
+<li><strong>GitHub's MCP server</strong> (<code>api.githubcopilot.com/mcp/</code>) is used with the
+token each account saves under Connections, so every call acts as that
+GitHub user with that token's permissions. A fine-grained token limited
+to chosen repositories is the safe choice. Opening or changing an issue
+and commenting ask first and are never offered to scheduled tasks.</li>
+<li><strong>Context7</strong> (<code>mcp.context7.com</code>) needs no key; one from a free account
+raises its rate limit. What a model asks is sent to context7.com.</li>
+</ul>
+<p>Only a chosen subset of each server's tools is offered, since every tool
+costs prompt on every turn; a tool outside it cannot be called.</p>
 <p>They sit beside llama-server's built-ins, the JavaScript sandbox and any
 MCP servers under <strong>Chat Settings → Tools</strong>, where each can be unticked
 and marked &quot;always allow&quot;. The first call of each tool in a chat asks
@@ -2152,6 +2233,18 @@ restart button.</li>
 <td data-label="Meaning"><span class="cell">Whether the chat may pip/npm-install into the sandbox (<code>install_packages</code>)</span></td>
 </tr>
 <tr>
+<td data-label="Key"><span class="cell"><code>browser_sessions</code></span></td>
+<td data-label="Default"><span class="cell"><code>true</code></span></td>
+<td data-label="Applies"><span class="cell">at once</span></td>
+<td data-label="Meaning"><span class="cell">The per-account Playwright MCP browser (needs Docker; the image, about 1 GB, is fetched on first use)</span></td>
+</tr>
+<tr>
+<td data-label="Key"><span class="cell"><code>context7_enabled</code>, <code>context7_api_key</code></span></td>
+<td data-label="Default"><span class="cell"><code>true</code>, —</span></td>
+<td data-label="Applies"><span class="cell">at once</span></td>
+<td data-label="Meaning"><span class="cell">Context7's documentation tools, and an optional key for a higher rate limit</span></td>
+</tr>
+<tr>
 <td data-label="Key"><span class="cell"><code>git_push</code></span></td>
 <td data-label="Default"><span class="cell"><code>false</code></span></td>
 <td data-label="Applies"><span class="cell">at once</span></td>
@@ -2297,6 +2390,24 @@ restart button.</li>
 <td data-label="Default"><span class="cell">—</span></td>
 <td data-label="Applies"><span class="cell">at once</span></td>
 <td data-label="Meaning"><span class="cell">A Home Assistant instance and a long-lived token; enable <code>home_assistant</code></span></td>
+</tr>
+<tr>
+<td data-label="Key"><span class="cell"><code>paperless_url</code>, <code>paperless_token</code></span></td>
+<td data-label="Default"><span class="cell">—, —</span></td>
+<td data-label="Applies"><span class="cell">at once</span></td>
+<td data-label="Meaning"><span class="cell">A Paperless-ngx archive, and an optional token shared by accounts that have not saved their own</span></td>
+</tr>
+<tr>
+<td data-label="Key"><span class="cell"><code>notes_dir</code></span></td>
+<td data-label="Default"><span class="cell"><code>notes/</code> in the data directory</span></td>
+<td data-label="Applies"><span class="cell">at once</span></td>
+<td data-label="Meaning"><span class="cell">Where each account's notes vault lives, in a folder named after the account</span></td>
+</tr>
+<tr>
+<td data-label="Key"><span class="cell"><code>maps_geocoder_url</code>, <code>maps_router_url</code></span></td>
+<td data-label="Default"><span class="cell">—, —</span></td>
+<td data-label="Applies"><span class="cell">at once</span></td>
+<td data-label="Meaning"><span class="cell">Your own Nominatim and OSRM servers for <code>directions</code> and <code>find_places</code>; empty uses the public OpenStreetMap ones</span></td>
 </tr>
 <tr>
 <td data-label="Key"><span class="cell"><code>smtp_host</code>, <code>smtp_port</code>, <code>smtp_user</code>, <code>smtp_password</code>, <code>smtp_from</code></span></td>
@@ -2912,6 +3023,14 @@ a view the account lacks answers 403.</p>
 <tr>
 <td data-label="Method and path"><span class="cell"><code>GET /api/me/settings</code>, <code>PUT /api/me/settings</code></span></td>
 <td data-label="Purpose"><span class="cell">the signed-in account's own Lumen settings and About-me details: <code>{&quot;saved&quot;, &quot;settings&quot;}</code> (a new account gets its defaults), and save (the body is the settings object)</span></td>
+</tr>
+<tr>
+<td data-label="Method and path"><span class="cell"><code>GET /api/me/memory</code>, <code>DELETE /api/me/memory/{id}</code>, <code>DELETE /api/me/memory</code></span></td>
+<td data-label="Purpose"><span class="cell">what the <code>remember</code> tool saved for this account (<code>{&quot;items&quot;, &quot;prompt&quot;}</code>; <code>prompt</code> is the block for a system message), forget one, forget all</span></td>
+</tr>
+<tr>
+<td data-label="Method and path"><span class="cell"><code>GET /api/me/connections</code>, <code>PUT /api/me/connections/{github|paperless}</code>, <code>DELETE …</code>, <code>POST /api/me/browser/reset</code></span></td>
+<td data-label="Purpose"><span class="cell">this account's own service tokens (<code>{&quot;token&quot;}</code> to save; only whether one is set is ever returned), and closing and wiping its Playwright browser</span></td>
 </tr>
 <tr>
 <td data-label="Method and path"><span class="cell"><code>GET /api/chats</code>, <code>PUT /api/chats/{id}</code>, <code>DELETE /api/chats/{id}</code>, <code>DELETE /api/chats</code></span></td>

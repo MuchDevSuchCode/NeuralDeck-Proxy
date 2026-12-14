@@ -151,9 +151,12 @@ async def _run(account: str, t: dict) -> tuple:
         raise tools.ToolError("no model is loaded to run the task with")
     # nobody is there to approve a task's calls, so nothing that sends goes with it
     defs = [d for d in tools.definitions(user)
-            if d["function"]["name"] not in {"schedule_task", "cancel_task", "list_tasks"} | tools.CONFIRM]
+            if d["function"]["name"] not in {"schedule_task", "cancel_task", "list_tasks"} | set(tools.confirm_names())]
     offered = {d["function"]["name"] for d in defs}
-    msgs = [{"role": "system", "content": SYSTEM}, {"role": "user", "content": t["prompt"]}]
+    from . import integrations
+    known = integrations.memory_prompt(user.get("name") or "")
+    msgs = [{"role": "system", "content": SYSTEM + ("\n\n" + known if known else "")},
+            {"role": "user", "content": t["prompt"]}]
     headers = tools.CONTEXT["proxy_headers"]()
     cid = "task-" + secrets.token_hex(5)
     conv = {"id": cid, "title": "⏰ " + t["prompt"][:70], "created": int(time.time() * 1000),

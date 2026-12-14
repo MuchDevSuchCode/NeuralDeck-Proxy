@@ -276,6 +276,16 @@ def _compute(src: dict = None, make_dirs: bool = True) -> dict:
     COMFY_WORKFLOW = str(get("comfy_workflow", "") or "").strip()
     HA_URL = str(get("ha_url", "") or "").strip()
     HA_TOKEN = str(get("ha_token", "") or "").strip()
+    # more chat tools (integrations.py): notes vaults, Paperless-ngx, map services
+    NOTES_DIR = os.path.expanduser(str(get("notes_dir", DATA_DIR / "notes") or ""))
+    PAPERLESS_URL = str(get("paperless_url", "") or "").strip()
+    PAPERLESS_TOKEN = str(get("paperless_token", "") or "").strip()
+    MAPS_GEOCODER_URL = str(get("maps_geocoder_url", "") or "").strip()
+    MAPS_ROUTER_URL = str(get("maps_router_url", "") or "").strip()
+    # MCP servers the deck runs for the chat (mcphost.py)
+    BROWSER_SESSIONS = _bool("browser_sessions", True)
+    CONTEXT7_ENABLED = _bool("context7_enabled", True)
+    CONTEXT7_API_KEY = str(get("context7_api_key", "") or "").strip()
     SMTP_HOST = str(get("smtp_host", "") or "").strip()
     SMTP_PORT = _int("smtp_port", 587)
     SMTP_USER = str(get("smtp_user", "") or "").strip()
@@ -512,6 +522,14 @@ def _compute(src: dict = None, make_dirs: bool = True) -> dict:
         'COMFY_WORKFLOW': COMFY_WORKFLOW,
         'HA_URL': HA_URL,
         'HA_TOKEN': HA_TOKEN,
+        'NOTES_DIR': NOTES_DIR,
+        'PAPERLESS_URL': PAPERLESS_URL,
+        'PAPERLESS_TOKEN': PAPERLESS_TOKEN,
+        'MAPS_GEOCODER_URL': MAPS_GEOCODER_URL,
+        'MAPS_ROUTER_URL': MAPS_ROUTER_URL,
+        'BROWSER_SESSIONS': BROWSER_SESSIONS,
+        'CONTEXT7_ENABLED': CONTEXT7_ENABLED,
+        'CONTEXT7_API_KEY': CONTEXT7_API_KEY,
         'SMTP_HOST': SMTP_HOST,
         'SMTP_PORT': SMTP_PORT,
         'SMTP_USER': SMTP_USER,

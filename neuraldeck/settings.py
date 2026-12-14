@@ -146,6 +146,19 @@ SCHEMA = [
        "Optional. read_github works without one at 60 requests an hour; a "
        "fine-grained token with public-repo read raises that to 5,000.",
        placeholder="github_pat_…"),
+    _f("browser_sessions", "Interactive Browser", "bool", "Chat Tools",
+       "Microsoft's Playwright MCP server in a Docker container: each account "
+       "gets a browser of its own that stays open between calls and keeps its "
+       "sign-ins, so a model can click through a site, fill in forms and log "
+       "in. The image is about 1 GB and is fetched on first use; an open "
+       "browser uses up to 2 GB of memory and closes after ten idle minutes."),
+    _f("context7_enabled", "Library Docs (Context7)", "bool", "Chat Tools",
+       "Offers Context7's tools, which look up current documentation and "
+       "code examples for a library. The question a model asks is sent to "
+       "context7.com."),
+    _f("context7_api_key", "Context7 API Key", "secret", "Chat Tools",
+       "Optional. Without one Context7 works at a low rate limit; a free "
+       "account at context7.com raises it.", placeholder="ctx7sk-…"),
     _f("sandbox_installs", "Sandbox Package Installs", "bool", "Chat Tools",
        "Lets the chat's install_packages tool pip- or npm-install into the "
        "sandbox (wheels only, scripts disabled; the one sandbox step with "
@@ -233,6 +246,26 @@ SCHEMA = [
        "home_assistant tool.", placeholder="http://homeassistant.local:8123"),
     _f("ha_token", "Home Assistant Token", "secret", "Tool Integrations",
        "A long-lived access token from your Home Assistant profile page."),
+    _f("paperless_url", "Paperless-ngx URL", "str", "Tool Integrations",
+       "Where your Paperless-ngx archive answers, e.g. http://192.168.1.20:8000. "
+       "With a token, enables the paperless_search and paperless_read tools.",
+       placeholder="http://paperless.local:8000"),
+    _f("paperless_token", "Paperless-ngx Shared Token", "secret", "Tool Integrations",
+       "Optional. An API token (Paperless → My Profile) every account without "
+       "its own uses. Leave empty to have each account add its own under "
+       "Lumen Settings → Connections, and see only what that Paperless user may."),
+    _f("notes_dir", "Notes Directory", "dir", "Tool Integrations",
+       "Where the notes tools keep each account's vault: a folder of Markdown "
+       "files per account, named after it. Open or sync an account's folder "
+       "as an Obsidian vault to share notes with Lumen."),
+    _f("maps_geocoder_url", "Map Search Server", "str", "Tool Integrations",
+       "Optional. A Nominatim server of your own for the directions and "
+       "find_places tools. Empty uses nominatim.openstreetmap.org.",
+       placeholder="https://nominatim.openstreetmap.org"),
+    _f("maps_router_url", "Routing Server", "str", "Tool Integrations",
+       "Optional. An OSRM server of your own that answers under /routed-car, "
+       "/routed-bike and /routed-foot. Empty uses routing.openstreetmap.de.",
+       placeholder="https://routing.openstreetmap.de"),
     _f("smtp_host", "SMTP Server", "str", "Tool Integrations",
        "With a From address, enables the send_email tool. STARTTLS is used "
        "when the server offers it; port 465 means implicit TLS.",
@@ -364,6 +397,10 @@ ATTR = {
     "github_token": "GITHUB_TOKEN", "comfy_workflow": "COMFY_WORKFLOW",
     "sandbox_installs": "SANDBOX_INSTALLS", "git_push": "GIT_PUSH",
     "ha_url": "HA_URL", "ha_token": "HA_TOKEN", "smtp_host": "SMTP_HOST",
+    "browser_sessions": "BROWSER_SESSIONS", "context7_enabled": "CONTEXT7_ENABLED",
+    "context7_api_key": "CONTEXT7_API_KEY",
+    "paperless_url": "PAPERLESS_URL", "paperless_token": "PAPERLESS_TOKEN", "notes_dir": "NOTES_DIR",
+    "maps_geocoder_url": "MAPS_GEOCODER_URL", "maps_router_url": "MAPS_ROUTER_URL",
     "smtp_port": "SMTP_PORT", "smtp_user": "SMTP_USER", "smtp_password": "SMTP_PASSWORD",
     "smtp_from": "SMTP_FROM", "google_client_id": "GOOGLE_CLIENT_ID",
     "google_client_secret": "GOOGLE_CLIENT_SECRET", "google_redirect_uri": "GOOGLE_REDIRECT_URI",

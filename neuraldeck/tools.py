@@ -31,6 +31,9 @@ user can untick any one of them in Chat Settings like any other tool.
   speak             the TTS endpoint; the clip comes back as a link
   schedule_task, list_tasks, cancel_task
                     prompts the deck runs on a schedule (scheduler.py)
+  directions, find_places, notes_*, remember, recall, forget, paperless_*
+                    maps, the account's notes vault, memory between chats and
+                    Paperless-ngx (integrations.py)
   home_assistant    states and services on a Home Assistant instance
   send_email        mail through the SMTP server in Settings
 
@@ -2235,19 +2238,25 @@ def _merge() -> None:
     if _merged:
         return
     _merged = True
-    from . import coding
-    have = {d["function"]["name"] for d in DEFINITIONS}
-    DEFINITIONS.extend(d for d in coding.DEFINITIONS if d["function"]["name"] not in have)
+    from . import coding, integrations
+    for mod in (coding, integrations):
+        have = {d["function"]["name"] for d in DEFINITIONS}
+        DEFINITIONS.extend(d for d in mod.DEFINITIONS if d["function"]["name"] not in have)
+        RUN.update(mod.RUN)
+        PER_USER.update(mod.PER_USER)
+        NEEDS.update(mod.NEEDS)
     NAMES = [d["function"]["name"] for d in DEFINITIONS]
     ACCESS = {d["function"]["name"]: d.get("_access") for d in DEFINITIONS}
-    RUN.update(coding.RUN)
-    PER_USER.update(coding.PER_USER)
-    NEEDS.update(coding.NEEDS)
 
 
 def _CODING_NAMES() -> set:
     from . import coding
     return set(coding.RUN)
+
+
+def _INTEGRATION_NAMES() -> set:
+    from . import integrations
+    return set(integrations.RUN)
 
 
 def _offered(name: str, user) -> bool:
@@ -2260,6 +2269,10 @@ def _offered(name: str, user) -> bool:
         elif name in _CODING_NAMES():
             from . import coding
             if not coding.offered(name):
+                return False
+        elif name in _INTEGRATION_NAMES():
+            from . import integrations
+            if not integrations.offered(name, user):
                 return False
         elif name == "create_document":
             import markdown  # noqa: F401  (pdf and docx report their own missing package when asked for)
@@ -2347,14 +2360,22 @@ def catalog(user=None) -> list:
                     "offered": _offered(name, user),
                     "needs": NEEDS.get(name, "nothing"),
                     "no_access": bool(need and user is not None and need not in (user.get("access") or []))})
-    return out
+    from . import mcphost
+    return out + mcphost.catalog(user)
 
 
 def definitions(user=None) -> list:
     """What the chat offers the model for this account."""
     _merge()
+    from . import mcphost
     return [{k: v for k, v in d.items() if k != "_access"}
-            for d in DEFINITIONS if _offered(d["function"]["name"], user)]
+            for d in DEFINITIONS if _offered(d["function"]["name"], user)] + mcphost.definitions(user)
+
+
+def confirm_names() -> list:
+    """Tools a client asks the user about before each call."""
+    from . import mcphost
+    return sorted(CONFIRM | mcphost.CONFIRM)
 
 
 def run(name: str, args, user=None) -> str:
@@ -2362,6 +2383,9 @@ def run(name: str, args, user=None) -> str:
     _merge()
     fn = RUN.get(name)
     if fn is None:
+        from . import mcphost
+        if mcphost.owner(name):
+            return mcphost.run(name, args, user)
         raise ToolError(f"no built-in tool called {name}")
     need = ACCESS.get(name)
     if need and user is not None and need not in (user.get("access") or []):

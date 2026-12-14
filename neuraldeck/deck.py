@@ -53,7 +53,7 @@ from fastapi.responses import (FileResponse, HTMLResponse, JSONResponse, Redirec
 from starlette.background import BackgroundTask
 
 from . import __version__
-from . import (bench, chats, config, gguf, launcher, llama_log, modelprefs, models, musicref, procs, profiles, scheduler,
+from . import (bench, chats, config, connections, gguf, integrations, mcphost, launcher, llama_log, modelprefs, models, musicref, procs, profiles, scheduler,
                tools, services, settings, sysinfo, tokens, users)
 
 STATIC_DIR = Path(__file__).resolve().parent / "static"
@@ -268,6 +268,7 @@ async def lifespan(app: FastAPI):
     yield
     task.cancel()
     runner.cancel()
+    await asyncio.to_thread(mcphost.shutdown)       # close the browsers the deck started
 
 
 app = FastAPI(title="NeuralDeck", lifespan=lifespan)
@@ -477,6 +478,100 @@ async def me_settings_put(request: Request):
     return {"ok": True}
 
 
+@app.get("/api/me/memory")
+async def me_memory(request: Request):
+    """What Lumen has saved about this account (the remember tool), newest
+    first, and the same as a block a client adds to the system message."""
+    acct = _user(request).get("name") or ""
+    items = await asyncio.to_thread(integrations.memory_items, acct)
+    items.sort(key=lambda m: m.get("updated") or 0, reverse=True)
+    return JSONResponse({"items": items, "prompt": integrations.memory_prompt(acct)},
+                        headers={"Cache-Control": "no-store"})
+
+
+@app.delete("/api/me/memory")
+async def me_memory_clear(request: Request):
+    n = await asyncio.to_thread(integrations.memory_delete, _user(request).get("name") or "")
+    return {"ok": True, "deleted": n}
+
+
+@app.delete("/api/me/memory/{mid}")
+async def me_memory_delete(mid: str, request: Request):
+    n = await asyncio.to_thread(integrations.memory_delete, _user(request).get("name") or "", mid)
+    if not n:
+        raise HTTPException(404, "no such memory")
+    return {"ok": True, "deleted": n}
+
+
+async def _connection_owner(kind: str, tok: str):
+    """Who a token belongs to, asked of the service itself; raises when it is refused."""
+    try:
+        if kind == "github":
+            r = await _px_client.get("https://api.github.com/user", timeout=10.0, headers={
+                "Authorization": "Bearer " + tok, "Accept": "application/vnd.github+json", "User-Agent": tools.UA})
+            if r.status_code == 401:
+                raise HTTPException(400, "GitHub refused that token")
+            return r.json().get("login") if r.status_code == 200 else None
+        base = integrations.paperless_base()
+        if not base:
+            raise HTTPException(400, "Paperless-ngx is not set up on this deck yet (Settings → Tool Integrations)")
+        r = await _px_client.get(base + "/api/documents/", params={"page_size": 1}, timeout=10.0,
+                                 headers={"Authorization": "Token " + tok, "Accept": "application/json"})
+        if r.status_code in (401, 403):
+            raise HTTPException(400, "Paperless refused that token")
+        if r.status_code != 200:
+            raise HTTPException(502, f"Paperless answered {r.status_code}")
+        return f"{r.json().get('count', 0)} documents"
+    except httpx.HTTPError as e:
+        raise HTTPException(502, f"could not reach {kind}: {e.__class__.__name__}")
+
+
+def _connections_view(request: Request) -> dict:
+    out = connections.public(_user(request).get("name") or "")
+    out.update(mcphost.status(_user(request)))
+    # where the notes vault is: a path on the deck, which only its owner needs to know
+    me = _user(request)
+    out["notes"] = {"path": str(integrations.vault(me, create=False)) if me.get("role") == "admin" else None}
+    out["paperless"]["available"] = bool(integrations.paperless_base())
+    out["paperless"]["shared"] = bool((config.PAPERLESS_TOKEN or "").strip())
+    return out
+
+
+@app.get("/api/me/connections")
+async def me_connections(request: Request):
+    """This account's own keys for outside services: whether each is set, never the key."""
+    return await asyncio.to_thread(_connections_view, request)
+
+
+@app.put("/api/me/connections/{kind}")
+async def me_connection_put(kind: str, body: dict, request: Request):
+    tok = str(body.get("token") or "").strip()
+    try:
+        if kind not in connections.KINDS or not connections.KINDS[kind].match(tok):
+            connections.save("", kind, tok or "x")      # raises with the right message
+        who = await _connection_owner(kind, tok)
+        await asyncio.to_thread(connections.save, _user(request).get("name") or "", kind, tok, who)
+    except connections.ConnectionError_ as e:
+        raise HTTPException(e.status, str(e))
+    return await asyncio.to_thread(_connections_view, request)
+
+
+@app.post("/api/me/browser/reset")
+async def me_browser_reset(request: Request):
+    """Close this account's Playwright browser and wipe its profile (every sign-in in it)."""
+    await asyncio.to_thread(mcphost.browser_reset, _user(request))
+    return await asyncio.to_thread(_connections_view, request)
+
+
+@app.delete("/api/me/connections/{kind}")
+async def me_connection_delete(kind: str, request: Request):
+    try:
+        await asyncio.to_thread(connections.save, _user(request).get("name") or "", kind, None)
+    except connections.ConnectionError_ as e:
+        raise HTTPException(e.status, str(e))
+    return await asyncio.to_thread(_connections_view, request)
+
+
 @app.post("/api/me/token")
 async def me_token(request: Request, body: dict = None):
     """The signed-in account's proxy token, for an app that is already
@@ -684,7 +779,9 @@ async def users_delete(name: str, request: Request):
         await asyncio.to_thread(google.disconnect, name)
         # chats, settings, files, tasks: out of reach of a later account of
         # the same name (kept under removed/, not destroyed)
+        await asyncio.to_thread(mcphost.forget_account, name)
         await asyncio.to_thread(profiles.retire, name)
+        await asyncio.to_thread(connections.forget_account, name)
         _music_ws.pop(name, None)
     except (users.UserError, profiles.ProfileError) as e:
         raise HTTPException(e.status, str(e))
@@ -2107,7 +2204,7 @@ async def tools_list(request: Request):
             "tools": await asyncio.to_thread(tools.definitions, me) if config.TOOLS_ENABLED else [],
             "catalog": await asyncio.to_thread(tools.catalog, me),
             # tools that send, create, change or delete: a client asks the user before each call
-            "confirm": sorted(tools.CONFIRM)}
+            "confirm": tools.confirm_names()}
 
 
 @app.post("/api/tools/run")

@@ -453,7 +453,7 @@ New accounts start with every view but Settings.
   when it was last seen. The list refreshes itself every 15 seconds while
   the panel is open.
 * **Delete** removes the account and ends its sessions. Its chats,
-  settings, files and scheduled tasks are moved to `removed/` in the data
+  settings, files, notes, memories, browser profile and scheduled tasks are moved to `removed/` in the data
   directory (yours to keep or delete), so a later account of the same name
   starts empty, with its own music library. You cannot delete
   yourself, untick your own Admin box, or delete the last admin.
@@ -758,6 +758,13 @@ reachable, or beyond the account's access is simply not offered.
 | `speak` | a speech clip from the TTS endpoint, playable in the reply | the TTS service running |
 | `schedule_task`, `list_tasks`, `cancel_task` | prompts the deck runs on an interval or at a time of day, with these tools, each result saved as a new chat | nothing |
 | `home_assistant` | list entities, read a state, call a service | a Home Assistant URL and token |
+| `directions`, `find_places` | OpenStreetMap: a route by car, on foot or by bike with distance, typical time and turn-by-turn steps, and places of a kind or name near somewhere, nearest first. `home` is the address in the account's About me | nothing |
+| `notes_search`, `notes_read`, `notes_list`, `notes_write` | the account's notes vault, a folder of Markdown files: search, read, list, and add to, create or replace a note (a replaced note's old text is kept in `.history`) | nothing |
+| `remember`, `recall`, `forget` | facts worth keeping between chats, per account; the newest are put in front of the model at the start of each chat | nothing |
+| `paperless_search`, `paperless_read` | a Paperless-ngx archive: full-text search with tag, correspondent, type and date filters; a document's text and details, and the file as a link | a Paperless-ngx URL and a token |
+| `browser_navigate`, `browser_snapshot`, `browser_click`, `browser_type`, `browser_fill_form`, … (11) | Microsoft's **Playwright MCP**: a real browser per account that stays open between calls and keeps its sign-ins | Docker, and the Interactive Browser switch |
+| `github_issue_read`, `github_search_code`, `github_pull_request_read`, `github_actions_list`, … (15) | GitHub's official **MCP server**: issues, pull requests, code search, files and Actions, as the account's own GitHub user | the account's own GitHub token |
+| `resolve_library_id`, `query_docs` | **Context7**: current documentation and code examples for a library | the Library Docs switch |
 | `email_search`, `email_read`, `email_folders` | search the account's own mailbox (Gmail-style queries: `OR`, `from:`, `subject:`, `newer_than:30d`, on any IMAP server), read a message in full with its attachments' names, list folders; read-only, nothing is marked read | a mailbox connected under Lumen Settings → Email |
 | `find_trips` | the account's flights, found in its mail: every flight number in recent travel email (airline confirmations, check-in reminders, travel-agency itineraries and their calendar attachments) with its date, confirmation codes and the itinerary text around it, soonest first, with live FlightAware status for flights in the next two weeks; one call answers "when does my flight leave?" | a mailbox connected under Lumen Settings → Email |
 | `flight_status` | a flight's live status from FlightAware: scheduled, estimated and actual gate and runway times in each airport's local time, terminals, gates, delays, cancellation or diversion, aircraft | nothing |
@@ -816,6 +823,57 @@ deleting the account) revokes the grant at Google.
 schedule like "every day at 7:00, give me my morning brief for Republic,
 MO" (`schedule_task`) or the phone app's own morning routine needs a
 single tool call to speak it.
+
+**Maps.** `directions` and `find_places` use the services
+openstreetmap.org itself uses (Nominatim to find places, the FOSSGIS OSRM
+servers to route), free and without a key. Travel times have no live
+traffic, and places carry no opening hours or ratings. Both services ask
+for light use; point the two settings under Tool Integrations at servers
+of your own for more.
+
+**Notes.** Each account has a vault at `notes/<account>/` in the data
+directory (or under the Notes Directory setting): plain Markdown files in
+folders, which is also what an Obsidian vault is. Open or sync that
+folder as a vault in Obsidian and Lumen reads and writes the same notes.
+`today` is the day's note under `Daily/`. One account's tools cannot
+reach another's vault.
+
+**Memory.** When someone shares something lasting, or asks Lumen to
+remember it, the model saves one sentence with `remember`. The newest
+memories are added to the system message of each new chat and of
+scheduled tasks, and `recall` searches the rest. **Lumen Settings →
+Memory** lists them, deletes any, and has the switch that keeps them out
+of the system message. Memory is per account.
+
+**Paperless-ngx.** Set the archive's address under Settings → Tool
+Integrations. Each account adds its own Paperless token under **Lumen
+Settings → Connections** and sees what that Paperless user may; a shared
+token in Settings serves accounts without one.
+
+**MCP servers the deck runs.** Three tool sets come from real MCP
+servers, with the deck as the client (`mcphost.py`), so they work from
+the dashboard, the phone app and anything else that uses the deck's
+tools, with nothing to set up in a browser:
+
+* **Playwright MCP** (`mcr.microsoft.com/playwright/mcp`, pinned) runs in
+  a Docker container, one per account, started on first use and closed
+  after ten idle minutes. Its profile is kept in `browser/<account>/`, so
+  a site stays signed in between chats. Every action answers with a
+  snapshot of the page. The deck only lets it open public addresses, and
+  leaves a page that leads to a private one; this is a check on where
+  the browser goes, not a firewall around the container. Its tools are
+  never offered to scheduled tasks. **Lumen Settings → Connections** has
+  the button that closes it and wipes the profile.
+* **GitHub's MCP server** (`api.githubcopilot.com/mcp/`) is used with the
+  token each account saves under Connections, so every call acts as that
+  GitHub user with that token's permissions. A fine-grained token limited
+  to chosen repositories is the safe choice. Opening or changing an issue
+  and commenting ask first and are never offered to scheduled tasks.
+* **Context7** (`mcp.context7.com`) needs no key; one from a free account
+  raises its rate limit. What a model asks is sent to context7.com.
+
+Only a chosen subset of each server's tools is offered, since every tool
+costs prompt on every turn; a tool outside it cannot be called.
 
 They sit beside llama-server's built-ins, the JavaScript sandbox and any
 MCP servers under **Chat Settings → Tools**, where each can be unticked
@@ -1490,6 +1548,8 @@ Launch-time defaults; a request can always override them.
 | `github_token` | — | at once | Optional; raises `read_github`'s rate limit from 60 to 5,000 an hour |
 | `comfy_workflow` | — | at once | A ComfyUI API-format workflow with `{prompt}` etc.; enables `generate_image` |
 | `sandbox_installs` | `true` | at once | Whether the chat may pip/npm-install into the sandbox (`install_packages`) |
+| `browser_sessions` | `true` | at once | The per-account Playwright MCP browser (needs Docker; the image, about 1 GB, is fetched on first use) |
+| `context7_enabled`, `context7_api_key` | `true`, — | at once | Context7's documentation tools, and an optional key for a higher rate limit |
 | `git_push` | `false` | at once | Whether the chat's `git` tool may push, with the GitHub token for github.com |
 
 ### Image generation
@@ -1523,6 +1583,9 @@ Launch-time defaults; a request can always override them.
 | Key | Default | Applies | Meaning |
 | --- | --- | --- | --- |
 | `ha_url`, `ha_token` | — | at once | A Home Assistant instance and a long-lived token; enable `home_assistant` |
+| `paperless_url`, `paperless_token` | —, — | at once | A Paperless-ngx archive, and an optional token shared by accounts that have not saved their own |
+| `notes_dir` | `notes/` in the data directory | at once | Where each account's notes vault lives, in a folder named after the account |
+| `maps_geocoder_url`, `maps_router_url` | —, — | at once | Your own Nominatim and OSRM servers for `directions` and `find_places`; empty uses the public OpenStreetMap ones |
 | `smtp_host`, `smtp_port`, `smtp_user`, `smtp_password`, `smtp_from` | —, `587`, —, —, — | at once | The mail server for `send_email`; STARTTLS when offered, implicit TLS on 465 |
 | `google_client_id`, `google_client_secret`, `google_redirect_uri` | —, —, — | at once | The deck's Google OAuth client, which lets each account connect its own Google (see **Google** under Chat tools) |
 
@@ -1816,6 +1879,8 @@ a view the account lacks answers 403.
 | `GET /api/browse?path=&mode=dir\|file&ext=` | directory listing for the file picker |
 | `POST /api/restart` | restart the dashboard |
 | `GET /api/me/settings`, `PUT /api/me/settings` | the signed-in account's own Lumen settings and About-me details: `{"saved", "settings"}` (a new account gets its defaults), and save (the body is the settings object) |
+| `GET /api/me/memory`, `DELETE /api/me/memory/{id}`, `DELETE /api/me/memory` | what the `remember` tool saved for this account (`{"items", "prompt"}`; `prompt` is the block for a system message), forget one, forget all |
+| `GET /api/me/connections`, `PUT /api/me/connections/{github\|paperless}`, `DELETE …`, `POST /api/me/browser/reset` | this account's own service tokens (`{"token"}` to save; only whether one is set is ever returned), and closing and wiping its Playwright browser |
 | `GET /api/chats`, `PUT /api/chats/{id}`, `DELETE /api/chats/{id}`, `DELETE /api/chats` | the signed-in account's saved chats: list, save one (the body is the conversation), delete one, delete all |
 | `GET /api/tools`, `POST /api/tools/run` | the deck's built-in chat tools for this account and whether tool calls are on; run one (`{"name", "args"}`) |
 | `GET /api/generated/{file}` | an image or clip a tool made for this account |
