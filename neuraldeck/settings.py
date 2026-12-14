@@ -254,6 +254,14 @@ SCHEMA = [
        "Optional. An API token (Paperless → My Profile) every account without "
        "its own uses. Leave empty to have each account add its own under "
        "Lumen Settings → Connections, and see only what that Paperless user may."),
+    _f("music_assistant_url", "Music Assistant URL", "str", "Tool Integrations",
+       "A Music Assistant server (music-assistant.io), e.g. http://127.0.0.1:8095. "
+       "With the token, enables the music_play, music_control, music_players and "
+       "music_search tools: Lumen plays YouTube Music and the other services "
+       "connected there on the home's speakers, TVs and casts.",
+       placeholder="http://127.0.0.1:8095"),
+    _f("music_assistant_token", "Music Assistant Token", "secret", "Tool Integrations",
+       "A long-lived token from Music Assistant → Settings → Profile."),
     _f("notes_dir", "Notes Directory", "dir", "Tool Integrations",
        "Where the notes tools keep each account's vault: a folder of Markdown "
        "files per account, named after it. Open or sync an account's folder "
@@ -399,6 +407,7 @@ ATTR = {
     "ha_url": "HA_URL", "ha_token": "HA_TOKEN", "smtp_host": "SMTP_HOST",
     "browser_sessions": "BROWSER_SESSIONS", "context7_enabled": "CONTEXT7_ENABLED",
     "context7_api_key": "CONTEXT7_API_KEY",
+    "music_assistant_url": "MUSIC_ASSISTANT_URL", "music_assistant_token": "MUSIC_ASSISTANT_TOKEN",
     "paperless_url": "PAPERLESS_URL", "paperless_token": "PAPERLESS_TOKEN", "notes_dir": "NOTES_DIR",
     "maps_geocoder_url": "MAPS_GEOCODER_URL", "maps_router_url": "MAPS_ROUTER_URL",
     "smtp_port": "SMTP_PORT", "smtp_user": "SMTP_USER", "smtp_password": "SMTP_PASSWORD",

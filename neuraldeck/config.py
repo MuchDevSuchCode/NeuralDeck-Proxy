@@ -280,6 +280,8 @@ def _compute(src: dict = None, make_dirs: bool = True) -> dict:
     NOTES_DIR = os.path.expanduser(str(get("notes_dir", DATA_DIR / "notes") or ""))
     PAPERLESS_URL = str(get("paperless_url", "") or "").strip()
     PAPERLESS_TOKEN = str(get("paperless_token", "") or "").strip()
+    MUSIC_ASSISTANT_URL = str(get("music_assistant_url", "") or "").strip()
+    MUSIC_ASSISTANT_TOKEN = str(get("music_assistant_token", "") or "").strip()
     MAPS_GEOCODER_URL = str(get("maps_geocoder_url", "") or "").strip()
     MAPS_ROUTER_URL = str(get("maps_router_url", "") or "").strip()
     # MCP servers the deck runs for the chat (mcphost.py)
@@ -525,6 +527,8 @@ def _compute(src: dict = None, make_dirs: bool = True) -> dict:
         'NOTES_DIR': NOTES_DIR,
         'PAPERLESS_URL': PAPERLESS_URL,
         'PAPERLESS_TOKEN': PAPERLESS_TOKEN,
+        'MUSIC_ASSISTANT_URL': MUSIC_ASSISTANT_URL,
+        'MUSIC_ASSISTANT_TOKEN': MUSIC_ASSISTANT_TOKEN,
         'MAPS_GEOCODER_URL': MAPS_GEOCODER_URL,
         'MAPS_ROUTER_URL': MAPS_ROUTER_URL,
         'BROWSER_SESSIONS': BROWSER_SESSIONS,

@@ -707,6 +707,193 @@ def paperless_read(args: dict, user=None) -> dict:
     return out
 
 
+# ── Music Assistant ─────────────────────────────────────────────────────────
+# A Music Assistant server plays the household's streaming services (YouTube
+# Music, Spotify, radio, local files) on its speakers, TVs and casts. The
+# deck talks to its JSON API with one token from Settings; the players are
+# the household's, so these tools are not per account.
+
+_MA_KINDS = {"track": "tracks", "song": "tracks", "album": "albums", "artist": "artists", "playlist": "playlists",
+             "radio": "radio", "station": "radio", "podcast": "podcasts", "audiobook": "audiobooks"}
+_MA_MODES = {"play": "play", "now": "play", "replace": "replace", "next": "next", "add": "add", "queue": "add"}
+
+
+def ma_base() -> str:
+    return (getattr(config, "MUSIC_ASSISTANT_URL", "") or "").strip().rstrip("/")
+
+
+def _ma_token() -> str:
+    return (getattr(config, "MUSIC_ASSISTANT_TOKEN", "") or "").strip()
+
+
+def _ma(c: httpx.Client, command: str, **args):
+    base, tok = ma_base(), _ma_token()
+    if not base or not tok:
+        raise ToolError("Music Assistant is not set up: its address and a token go under Settings → Tool Integrations")
+    try:
+        r = c.post(base + "/api", json={"message_id": "1", "command": command, "args": args},
+                   headers={"Authorization": "Bearer " + tok})
+    except httpx.HTTPError:
+        raise ToolError("Music Assistant is not answering; is it running?")
+    if r.status_code in (401, 403):
+        raise ToolError("Music Assistant refused the deck's token; make a new one in its Settings → Profile")
+    if r.status_code != 200:
+        try:
+            why = r.json().get("details") or r.json().get("error") or r.text
+        except ValueError:
+            why = r.text
+        raise ToolError(f"Music Assistant: {str(why)[:300] or r.status_code}")
+    try:
+        return r.json()
+    except ValueError:
+        return None
+
+
+def _ma_player_view(p: dict) -> dict:
+    cm = p.get("current_media") or {}
+    out = {"name": p.get("name"), "state": p.get("playback_state"), "volume": p.get("volume_level"),
+           "muted": p.get("volume_muted") or None,
+           "playing": " – ".join(x for x in (cm.get("artist"), cm.get("title")) if x) or None,
+           "album": cm.get("album") or None}
+    return {k: v for k, v in out.items() if v is not None}
+
+
+def _ma_players(c: httpx.Client) -> list:
+    return [p for p in _ma(c, "players/all") or [] if p.get("available") and p.get("enabled", True)]
+
+
+def _ma_pick(players: list, wanted) -> dict:
+    """The player a name means; with no name, the only one, or the one playing."""
+    if not players:
+        raise ToolError("Music Assistant has no players available: add one in its Settings → Players")
+    names = ", ".join(p.get("name") or "?" for p in players)
+    exact = [p for p in players if p.get("player_id") == str(wanted or "").strip()]
+    if exact:
+        return exact[0]
+    w = re.sub(r"[^a-z0-9 ]+", " ", str(wanted or "").lower()).strip()
+    if not w:
+        if len(players) == 1:
+            return players[0]
+        busy = [p for p in players if p.get("playback_state") in ("playing", "paused")]
+        if len(busy) == 1:
+            return busy[0]
+        raise ToolError("which player? There are: " + names)
+    norm = lambda p: re.sub(r"[^a-z0-9 ]+", " ", (p.get("name") or "").lower()).strip()
+    hit = [p for p in players if norm(p) == w] or [p for p in players if w in norm(p)] or \
+          [p for p in players if all(x in norm(p) for x in w.split())]
+    if len(hit) != 1:
+        raise ToolError((f"no player like '{wanted}'" if not hit else f"'{wanted}' fits several players") + ". There are: " + names)
+    return hit[0]
+
+
+def _ma_item(it: dict, kind: str) -> dict:
+    artists = ", ".join(a.get("name") or "" for a in it.get("artists") or [] if isinstance(a, dict))
+    album = (it.get("album") or {}).get("name") if isinstance(it.get("album"), dict) else None
+    out = {"type": kind, "name": it.get("name"), "artist": artists or None, "album": album,
+           "year": it.get("year") or None, "from": it.get("provider"), "uri": it.get("uri")}
+    if it.get("duration"):
+        out["length"] = f"{int(it['duration']) // 60}:{int(it['duration']) % 60:02d}"
+    return {k: v for k, v in out.items() if v}
+
+
+def _ma_search(c: httpx.Client, query: str, kind, limit: int) -> list:
+    args = {"search_query": query[:200], "limit": limit}
+    key = None
+    if kind:
+        key = _MA_KINDS.get(str(kind).strip().lower().rstrip("s") if str(kind).lower() != "radios" else "radio")
+        if not key:
+            raise ToolError("type is one of: track, album, artist, playlist, radio, podcast, audiobook")
+        args["media_types"] = [{"tracks": "track", "albums": "album", "artists": "artist", "playlists": "playlist",
+                                "radio": "radio", "podcasts": "podcast", "audiobooks": "audiobook"}[key]]
+    res = _ma(c, "music/search", **args) or {}
+    out = []
+    for group in ([key] if key else ["tracks", "albums", "artists", "playlists", "radio", "podcasts", "audiobooks"]):
+        for it in (res.get(group) or [])[:limit]:
+            if isinstance(it, dict) and it.get("uri"):
+                out.append(_ma_item(it, group.rstrip("s") if group != "radio" else "radio"))
+    return out
+
+
+def music_players(args: dict) -> dict:
+    with _client() as c:
+        players = _ma_players(c)
+    return {"players": [_ma_player_view(p) for p in players],
+            "note": None if players else "no players are available; add one in Music Assistant → Settings → Players"}
+
+
+def music_search(args: dict) -> dict:
+    query = str(args.get("query") or "").strip()
+    if not query:
+        raise ToolError("query is required")
+    limit = int(_num(args.get("limit"), "limit", 1, 15, 5))
+    with _client() as c:
+        found = _ma_search(c, query, args.get("type"), limit)
+    return {"query": query, "results": found,
+            "note": None if found else "nothing found; with no streaming service connected in Music Assistant only "
+                                       "its own library is searched"}
+
+
+def music_play(args: dict) -> dict:
+    uri, query = str(args.get("uri") or "").strip(), str(args.get("query") or "").strip()
+    if not uri and not query:
+        raise ToolError("say what to play: a query (with an optional type), or a uri from music_search")
+    mode = _MA_MODES.get(str(args.get("mode") or "play").strip().lower())
+    if not mode:
+        raise ToolError("mode is play (now, keeping the queue), replace (clear the queue), next, or add (to the end)")
+    with _client() as c:
+        player = _ma_pick(_ma_players(c), args.get("player"))
+        picked = None
+        if not uri:
+            found = _ma_search(c, query, args.get("type"), 5)
+            if not found:
+                raise ToolError(f"nothing found for '{query}'; try other words, or music_search to see what there is")
+            picked = found[0]
+            uri = picked["uri"]
+        extra = {}
+        if args.get("radio"):
+            extra["radio_mode"] = True
+        if isinstance(args.get("shuffle"), bool):
+            extra["shuffle"] = args["shuffle"]
+        _ma(c, "player_queues/play_media", queue_id=player["player_id"], media=uri, option=mode, **extra)
+        if args.get("volume") is not None:
+            _ma(c, "players/cmd/volume_set", player_id=player["player_id"],
+                volume_level=int(_num(args.get("volume"), "volume", 0, 100, 30)))
+    return {"did": {"play": "playing", "replace": "playing", "next": "queued next", "add": "added to the queue"}[mode],
+            "on": player.get("name"), "what": picked or {"uri": uri}, "radio": bool(args.get("radio")) or None}
+
+
+def music_control(args: dict) -> dict:
+    action = str(args.get("action") or "").strip().lower().replace(" ", "_")
+    queue_cmds = {"pause": "pause", "resume": "play", "play": "play", "stop": "stop", "next": "next",
+                  "skip": "next", "previous": "previous", "back": "previous"}
+    with _client() as c:
+        player = _ma_pick(_ma_players(c), args.get("player"))
+        pid = player["player_id"]
+        if action in queue_cmds:
+            _ma(c, "player_queues/" + queue_cmds[action], queue_id=pid)
+        elif action in ("volume", "set_volume"):
+            if args.get("value") is None:
+                raise ToolError("value is required for volume: 0 to 100")
+            _ma(c, "players/cmd/volume_set", player_id=pid, volume_level=int(_num(args.get("value"), "value", 0, 100, 30)))
+        elif action in ("volume_up", "louder"):
+            _ma(c, "players/cmd/volume_up", player_id=pid)
+        elif action in ("volume_down", "quieter"):
+            _ma(c, "players/cmd/volume_down", player_id=pid)
+        elif action in ("mute", "unmute"):
+            _ma(c, "players/cmd/volume_mute", player_id=pid, muted=action == "mute")
+        elif action in ("shuffle", "shuffle_on", "shuffle_off"):
+            on = action != "shuffle_off" and args.get("value") not in (False, 0, "off", "false")
+            _ma(c, "player_queues/shuffle", queue_id=pid, shuffle_enabled=bool(on))
+        elif action in ("clear", "clear_queue"):
+            _ma(c, "player_queues/clear", queue_id=pid)
+        else:
+            raise ToolError("action is one of: pause, resume, stop, next, previous, volume (with value 0-100), "
+                            "volume_up, volume_down, mute, unmute, shuffle_on, shuffle_off, clear_queue")
+        time.sleep(0.6)
+        now = next((p for p in _ma_players(c) if p.get("player_id") == pid), player)
+    return {"did": action, **_ma_player_view(now)}
+
+
 # ── definitions ─────────────────────────────────────────────────────────────
 
 _PLACE = "An address, a place name, 'latitude,longitude', or 'home' for the user's saved home address."
@@ -785,20 +972,56 @@ DEFINITIONS = [
          "max_chars": {"type": "integer", "description": "Characters of text to return (default 12000)."},
          "download": {"type": "boolean", "description": "Also fetch the file itself and return a link to it."}},
         required=["id"]),
+    _fn("music_play",
+        "Play music on one of the home's speakers, TVs or casts through Music Assistant (YouTube Music and the other "
+        "connected services). Give what to play in words and it plays the best match; this is real playback in the "
+        "house, not the deck's own song generator.",
+        {"query": {"type": "string", "description": "What to play: a song, album, artist, playlist or station, e.g. 'Kind of Blue Miles Davis'."},
+         "type": {"type": "string", "enum": ["track", "album", "artist", "playlist", "radio", "podcast", "audiobook"],
+                  "description": "What kind of thing the query names, when it matters."},
+         "player": {"type": "string", "description": "Which player, by name (music_players lists them). Omit when there is only one, or one is already playing."},
+         "mode": {"type": "string", "enum": ["play", "replace", "next", "add"],
+                  "description": "play starts it now (default); replace also clears the queue; next and add queue it."},
+         "radio": {"type": "boolean", "description": "Keep going with similar music afterwards."},
+         "shuffle": {"type": "boolean"}, "volume": {"type": "integer", "description": "Also set the volume, 0–100."},
+         "uri": {"type": "string", "description": "An exact item from music_search, instead of a query."}}),
+    _fn("music_control",
+        "Control what is playing on a Music Assistant player: pause, resume, stop, next, previous, volume, mute, shuffle.",
+        {"action": {"type": "string", "enum": ["pause", "resume", "stop", "next", "previous", "volume", "volume_up",
+                                               "volume_down", "mute", "unmute", "shuffle_on", "shuffle_off", "clear_queue"]},
+         "player": {"type": "string", "description": "Which player, by name. Omit when there is only one, or one is playing."},
+         "value": {"type": "integer", "description": "For volume: 0–100."}},
+        required=["action"]),
+    _fn("music_players",
+        "The home's music players (speakers, TVs, casts) in Music Assistant, with what each is playing and its volume.",
+        {}),
+    _fn("music_search",
+        "Search the connected music services and library in Music Assistant; returns items with the uri music_play takes. "
+        "Use it when the user wants to choose; to just play something, call music_play with a query.",
+        {"query": {"type": "string"},
+         "type": {"type": "string", "enum": ["track", "album", "artist", "playlist", "radio", "podcast", "audiobook"]},
+         "limit": {"type": "integer", "description": "Results per kind, 1–15 (default 5)."}},
+        required=["query"]),
 ]
 
 RUN = {"directions": directions, "find_places": find_places, "notes_search": notes_search,
        "notes_read": notes_read, "notes_list": notes_list, "notes_write": notes_write,
        "remember": remember, "recall": recall, "forget": forget,
-       "paperless_search": paperless_search, "paperless_read": paperless_read}
-PER_USER = set(RUN)
+       "paperless_search": paperless_search, "paperless_read": paperless_read,
+       "music_play": music_play, "music_control": music_control, "music_players": music_players,
+       "music_search": music_search}
+PER_USER = set(RUN) - {"music_play", "music_control", "music_players", "music_search"}
 NEEDS = {
+    **{n: "a Music Assistant server: its address and a token under Settings → Tool Integrations"
+       for n in ("music_play", "music_control", "music_players", "music_search")},
     "paperless_search": "a Paperless-ngx address under Settings → Tool Integrations, and a token (there, or your own under Lumen Settings → Connections)",
     "paperless_read": "a Paperless-ngx address under Settings → Tool Integrations, and a token (there, or your own under Lumen Settings → Connections)",
 }
 
 
 def offered(name: str, user) -> bool:
+    if name.startswith("music_"):
+        return bool(ma_base() and _ma_token())
     if name.startswith("paperless_"):
         return bool(paperless_base() and paperless_token(user))
     return True

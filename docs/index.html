@@ -1213,6 +1213,11 @@ reachable, or beyond the account's access is simply not offered.</p>
 <td data-label="Needs"><span class="cell">a Paperless-ngx URL and a token</span></td>
 </tr>
 <tr>
+<td data-label="Tool"><span class="cell"><code>music_play</code>, <code>music_control</code>, <code>music_players</code>, <code>music_search</code></span></td>
+<td data-label="Does"><span class="cell"><strong>Music Assistant</strong>: play a song, album, artist, playlist or station from YouTube Music and its other services on the home's speakers, TVs and casts; pause, skip, volume; what each player is playing</span></td>
+<td data-label="Needs"><span class="cell">a Music Assistant URL and token</span></td>
+</tr>
+<tr>
 <td data-label="Tool"><span class="cell"><code>browser_navigate</code>, <code>browser_snapshot</code>, <code>browser_click</code>, <code>browser_type</code>, <code>browser_fill_form</code>, … (11)</span></td>
 <td data-label="Does"><span class="cell">Microsoft's <strong>Playwright MCP</strong>: a real browser per account that stays open between calls and keeps its sign-ins</span></td>
 <td data-label="Needs"><span class="cell">Docker, and the Interactive Browser switch</span></td>
@@ -1362,6 +1367,24 @@ of the system message. Memory is per account.</p>
 Integrations. Each account adds its own Paperless token under <strong>Lumen
 Settings → Connections</strong> and sees what that Paperless user may; a shared
 token in Settings serves accounts without one.</p>
+<p><strong>Music Assistant.</strong> The <code>music_*</code> tools drive a
+<a href="https://www.music-assistant.io">Music Assistant</a> server, which streams
+YouTube Music, Spotify, radio and local files to the players it finds on
+the network. Run it with host networking so it can find them:</p>
+<pre><code class="language-bash">docker run -d --name music-assistant --restart unless-stopped --network host \
+    -v ~/.local/share/neuraldeck/music-assistant:/data ghcr.io/music-assistant/server:latest
+# YouTube Music also needs this helper beside it:
+docker run -d --name bgutil-provider --restart unless-stopped --init \
+    -p 127.0.0.1:4416:4416 brainicism/bgutil-ytdlp-pot-provider
+</code></pre>
+<p>Open <code>http://&lt;this machine&gt;:8095</code>, create its admin user, and make a
+long-lived token under Settings → Profile; enter the address and token
+under the deck's Settings → Tool Integrations. Add YouTube Music under
+Music Assistant's Settings → Music Sources: it needs YouTube Music
+Premium and the login cookie its own page explains how to copy. The
+players belong to the household, so these tools are offered to every
+account with Lumen, and &quot;play some jazz in the kitchen&quot; names a player by
+any part of its name.</p>
 <p><strong>MCP servers the deck runs.</strong> Three tool sets come from real MCP
 servers, with the deck as the client (<code>mcphost.py</code>), so they work from
 the dashboard, the phone app and anything else that uses the deck's
@@ -2390,6 +2413,12 @@ restart button.</li>
 <td data-label="Default"><span class="cell">—</span></td>
 <td data-label="Applies"><span class="cell">at once</span></td>
 <td data-label="Meaning"><span class="cell">A Home Assistant instance and a long-lived token; enable <code>home_assistant</code></span></td>
+</tr>
+<tr>
+<td data-label="Key"><span class="cell"><code>music_assistant_url</code>, <code>music_assistant_token</code></span></td>
+<td data-label="Default"><span class="cell">—, —</span></td>
+<td data-label="Applies"><span class="cell">at once</span></td>
+<td data-label="Meaning"><span class="cell">A Music Assistant server and a long-lived token from its Settings → Profile; enable the <code>music_*</code> tools</span></td>
 </tr>
 <tr>
 <td data-label="Key"><span class="cell"><code>paperless_url</code>, <code>paperless_token</code></span></td>

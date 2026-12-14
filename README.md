@@ -762,6 +762,7 @@ reachable, or beyond the account's access is simply not offered.
 | `notes_search`, `notes_read`, `notes_list`, `notes_write` | the account's notes vault, a folder of Markdown files: search, read, list, and add to, create or replace a note (a replaced note's old text is kept in `.history`) | nothing |
 | `remember`, `recall`, `forget` | facts worth keeping between chats, per account; the newest are put in front of the model at the start of each chat | nothing |
 | `paperless_search`, `paperless_read` | a Paperless-ngx archive: full-text search with tag, correspondent, type and date filters; a document's text and details, and the file as a link | a Paperless-ngx URL and a token |
+| `music_play`, `music_control`, `music_players`, `music_search` | **Music Assistant**: play a song, album, artist, playlist or station from YouTube Music and its other services on the home's speakers, TVs and casts; pause, skip, volume; what each player is playing | a Music Assistant URL and token |
 | `browser_navigate`, `browser_snapshot`, `browser_click`, `browser_type`, `browser_fill_form`, … (11) | Microsoft's **Playwright MCP**: a real browser per account that stays open between calls and keeps its sign-ins | Docker, and the Interactive Browser switch |
 | `github_issue_read`, `github_search_code`, `github_pull_request_read`, `github_actions_list`, … (15) | GitHub's official **MCP server**: issues, pull requests, code search, files and Actions, as the account's own GitHub user | the account's own GitHub token |
 | `resolve_library_id`, `query_docs` | **Context7**: current documentation and code examples for a library | the Library Docs switch |
@@ -849,6 +850,28 @@ of the system message. Memory is per account.
 Integrations. Each account adds its own Paperless token under **Lumen
 Settings → Connections** and sees what that Paperless user may; a shared
 token in Settings serves accounts without one.
+
+**Music Assistant.** The `music_*` tools drive a
+[Music Assistant](https://www.music-assistant.io) server, which streams
+YouTube Music, Spotify, radio and local files to the players it finds on
+the network. Run it with host networking so it can find them:
+
+```bash
+docker run -d --name music-assistant --restart unless-stopped --network host \
+    -v ~/.local/share/neuraldeck/music-assistant:/data ghcr.io/music-assistant/server:latest
+# YouTube Music also needs this helper beside it:
+docker run -d --name bgutil-provider --restart unless-stopped --init \
+    -p 127.0.0.1:4416:4416 brainicism/bgutil-ytdlp-pot-provider
+```
+
+Open `http://<this machine>:8095`, create its admin user, and make a
+long-lived token under Settings → Profile; enter the address and token
+under the deck's Settings → Tool Integrations. Add YouTube Music under
+Music Assistant's Settings → Music Sources: it needs YouTube Music
+Premium and the login cookie its own page explains how to copy. The
+players belong to the household, so these tools are offered to every
+account with Lumen, and "play some jazz in the kitchen" names a player by
+any part of its name.
 
 **MCP servers the deck runs.** Three tool sets come from real MCP
 servers, with the deck as the client (`mcphost.py`), so they work from
@@ -1583,6 +1606,7 @@ Launch-time defaults; a request can always override them.
 | Key | Default | Applies | Meaning |
 | --- | --- | --- | --- |
 | `ha_url`, `ha_token` | — | at once | A Home Assistant instance and a long-lived token; enable `home_assistant` |
+| `music_assistant_url`, `music_assistant_token` | —, — | at once | A Music Assistant server and a long-lived token from its Settings → Profile; enable the `music_*` tools |
 | `paperless_url`, `paperless_token` | —, — | at once | A Paperless-ngx archive, and an optional token shared by accounts that have not saved their own |
 | `notes_dir` | `notes/` in the data directory | at once | Where each account's notes vault lives, in a folder named after the account |
 | `maps_geocoder_url`, `maps_router_url` | —, — | at once | Your own Nominatim and OSRM servers for `directions` and `find_places`; empty uses the public OpenStreetMap ones |
