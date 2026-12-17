@@ -1633,6 +1633,13 @@ with decode and prefill each on their own scale. Where the machine
 reports a power mode (see <a href="#fans">Fans</a>), every run records it and
 runs in different modes are kept apart. Filter by backend and
 model, or show standard runs only.</li>
+<li><strong>Baseline.</strong> Press <strong>Set</strong> on one row of a model (a backend,
+speculation setting and power mode) and the model's other rows show
+time to first token, prefill and decode as a percentage faster or
+slower than it, green for better and red for worse. That is how to
+read off what a new build, a draft head or a power mode is worth.
+<strong>★ Baseline</strong> on the marked row clears it. One baseline per model,
+kept in <code>bench_baselines.json</code>.</li>
 <li>The runs table lists every record, newest first. <strong>✕</strong> deletes a run,
 with a few seconds to undo.</li>
 </ul>

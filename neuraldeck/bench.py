@@ -286,3 +286,36 @@ def _flush_pending(now: float) -> None:
             if k in p:
                 rec[k] = p[k]
         append(rec)
+
+
+# ── baselines ────────────────────────────────────────────────────────────
+# One group of runs per model (a backend, speculation setting and power
+# mode) can be marked as the baseline; the Benchmarks tab then shows every
+# other group of that model as a difference from it.
+
+BASELINE_FILE = config.BENCH_FILE.with_name("bench_baselines.json")
+
+
+def baselines() -> dict:
+    try:
+        raw = json.loads(BASELINE_FILE.read_text(encoding="utf-8"))
+        return raw if isinstance(raw, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def set_baseline(model: str, group) -> dict:
+    """Mark {"backend", "spec", "power"} as the model's baseline; None clears it."""
+    if not isinstance(model, str) or not model:
+        raise ValueError("model is required")
+    with _lock:
+        data = baselines()
+        if group is None:
+            data.pop(model, None)
+        else:
+            data[model[:300]] = {k: (str(group.get(k))[:120] if group.get(k) not in (None, "") else None)
+                                 for k in ("backend", "spec", "power")}
+        tmp = BASELINE_FILE.with_suffix(".tmp")
+        tmp.write_text(json.dumps(data, indent=2), encoding="utf-8")
+        tmp.replace(BASELINE_FILE)
+    return data

@@ -1145,6 +1145,13 @@ marked as such. Every Prompt Lab run is added to the benchmarks.
   reports a power mode (see [Fans](#fans)), every run records it and
   runs in different modes are kept apart. Filter by backend and
   model, or show standard runs only.
+* **Baseline.** Press **Set** on one row of a model (a backend,
+  speculation setting and power mode) and the model's other rows show
+  time to first token, prefill and decode as a percentage faster or
+  slower than it, green for better and red for worse. That is how to
+  read off what a new build, a draft head or a power mode is worth.
+  **★ Baseline** on the marked row clears it. One baseline per model,
+  kept in `bench_baselines.json`.
 * The runs table lists every record, newest first. **✕** deletes a run,
   with a few seconds to undo.
 

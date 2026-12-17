@@ -2843,7 +2843,20 @@ async def bench_add(body: dict):
 @app.get("/api/bench")
 async def bench_list(limit: int = 1000):
     limit = min(bench.MAX_RECORDS * 2, max(1, limit))
-    return JSONResponse({"runs": await asyncio.to_thread(bench.read, limit)})
+    return JSONResponse({"runs": await asyncio.to_thread(bench.read, limit),
+                         "baselines": await asyncio.to_thread(bench.baselines)})
+
+
+@app.post("/api/bench/baseline")
+async def bench_baseline(body: dict):
+    """Mark one group of a model's runs as what the others are compared with."""
+    group = None if body.get("clear") else {k: body.get(k) for k in ("backend", "spec", "power")}
+    try:
+        return {"baselines": await asyncio.to_thread(bench.set_baseline, body.get("model"), group)}
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    except OSError as e:
+        raise HTTPException(500, f"could not save the baseline: {e}")
 
 
 @app.post("/api/bench/delete")

@@ -114,6 +114,10 @@
             color:var(--cyan); font-size:12px; }
   .tblwrap { overflow-x:auto; position:relative; }   /* contains .vh headers */
   #bn-runs-wrap { max-height:60vh; overflow-y:auto; }
+  .bn-delta { font-size:11px; color:var(--muted); margin-left:4px; white-space:nowrap; }
+  .bn-delta.up { color:var(--green); } .bn-delta.down { color:var(--critical); }
+  #bn-agg tr.bn-base td:first-child { box-shadow:inset 3px 0 0 var(--cyan); }
+  #bn-agg td button { padding:1px 8px; white-space:nowrap; }
   #bn-runs-wrap thead th { position:sticky; top:0; background:var(--surface); z-index:1; }
   #models { max-height:min(72vh, 600px); overflow-y:auto; }
   .tblwrap td { white-space:nowrap; }   /* scroll sideways rather than wrap names into towers */
@@ -1629,6 +1633,7 @@ input:user-invalid { border-color:var(--critical); }
       <th class="num" title="Prefill speed (median): how fast the prompt is read, in tokens per second. Matters most for long prompts: pasted files, long chats, documents">Prefill Med (tok/s)</th>
       <th class="num" title="Decode speed (median): how fast the answer is written, in tokens per second. A token is about ¾ of a word">Decode Med (tok/s)</th>
       <th class="num" title="Decode speed of the fastest run in the group">Decode Best (tok/s)</th>
+      <th title="Mark one row of a model as its baseline: the model's other rows then show how much faster or slower they are, as a percentage of it">Baseline</th>
     </tr></thead><tbody></tbody></table></div>
     <div class="legend"><span style="color:var(--cyan);letter-spacing:1.5px">RUNS</span>
       <span class="sub" id="bn-count">· newest first</span></div>
@@ -4798,14 +4803,21 @@ $("pl-in").addEventListener("keydown",e=>{
 /* ---------- benchmarks tab ---------- */
 const BENCH_PROMPT="Explain, in about 250 words, how a lithium-ion battery charges "
  +"and discharges, covering the role of the anode, cathode, and electrolyte.";
-let benchData=[], benchLoading=false, benchAggs=[];
+let benchData=[], benchLoading=false, benchAggs=[], benchBase={}, benchShown=[];
+// a model's baseline is one of its groups (backend, spec, power mode); the others are shown against it
+const benchIsBase=a=>{ const b=benchBase[a.model]; return !!b&&b.backend===a.backend&&(b.spec||null)===(a.spec||null)&&(b.power||null)===(a.power||null); };
+function benchDelta(v,base,lowerIsBetter){
+  if(v==null||base==null||!base) return "";
+  const pct=(v-base)/base*100, good=lowerIsBetter?pct<0:pct>0, flat=Math.abs(pct)<0.5;
+  return ` <span class="bn-delta ${flat?"":good?"up":"down"}" title="against the baseline (${lowerIsBetter?(base/1000).toFixed(2)+"s":base.toFixed(1)})">${pct>=0?"+":"−"}${Math.abs(pct).toFixed(pct>-10&&pct<10?1:0)}%</span>`;
+}
 const benchHidden=new Set();   // runs deleted locally, awaiting the undo window
 const median=a=>{const s=[...a].sort((x,y)=>x-y);const m=Math.floor(s.length/2);
   return s.length%2?s[m]:(s[m-1]+s[m])/2;};
 async function benchLoad(){
   if(benchLoading)return; benchLoading=true;
   // polled: a failed fetch keeps what is on screen instead of blanking it
-  try{ benchData=(await api("/api/bench","GET",undefined,{quiet:true})).runs||[]; renderBench(); }
+  try{ const d=await api("/api/bench","GET",undefined,{quiet:true}); benchData=d.runs||[]; benchBase=d.baselines||{}; renderBench(); }
   catch(e){ if(!benchData.length) renderBench(); }
   finally{ benchLoading=false; }
 }
@@ -5014,14 +5026,18 @@ function renderBench(){
   // actually changed, so a hovered/focused ✕ isn't swapped out underneath
   const setBody=(tbl,html)=>{ const tb=$(tbl).querySelector("tbody");
     if(tb.dataset.html!==html){ tb.dataset.html=html; tb.innerHTML=html; } };
-  setBody("bn-agg",aggs.map(a=>
-    `<tr><td title="${escA(a.model)}">${escH(a.model.slice(0,46))}${a.model.length>46?"…":""}</td><td>${escH(a.backend)}</td>
+  benchShown=aggs;
+  const baseOf={}; for(const a of aggs) if(benchIsBase(a)) baseOf[a.model]=a;
+  setBody("bn-agg",aggs.map((a,i)=>{ const b=baseOf[a.model], cmp=b&&b!==a?b:null; return (
+    `<tr${b===a?' class="bn-base"':""}><td title="${escA(a.model)}">${escH(a.model.slice(0,46))}${a.model.length>46?"…":""}</td><td>${escH(a.backend)}</td>
      <td style="color:${a.spec?"var(--green)":"var(--muted)"}">${escH(specLabel(a.spec))}</td>
      <td${a.power?"":' style="color:var(--muted)"'}>${escH(a.power||"—")}</td>
      <td class="num">${a.acc!=null?a.acc.toFixed(0)+"%":"—"}</td><td class="num">${a.n}</td>
-     <td class="num">${a.ttft!=null?(a.ttft/1000).toFixed(2)+"s":"—"}</td>
-     <td class="num">${a.pf!=null?a.pf.toFixed(0):"—"}</td><td class="num">${a.dc!=null?a.dc.toFixed(1):"—"}</td>
-     <td class="num">${a.best!=null?a.best.toFixed(1):"—"}</td></tr>`).join(""));
+     <td class="num">${a.ttft!=null?(a.ttft/1000).toFixed(2)+"s":"—"}${cmp?benchDelta(a.ttft,cmp.ttft,true):""}</td>
+     <td class="num">${a.pf!=null?a.pf.toFixed(0):"—"}${cmp?benchDelta(a.pf,cmp.pf):""}</td><td class="num">${a.dc!=null?a.dc.toFixed(1):"—"}${cmp?benchDelta(a.dc,cmp.dc):""}</td>
+     <td class="num">${a.best!=null?a.best.toFixed(1):"—"}</td>
+     <td>${b===a?`<button data-base="${i}" data-clear="1" title="stop comparing this model's rows">★ Baseline</button>`
+        :`<button data-base="${i}" title="compare this model's other rows with this one">Set</button>`}</td></tr>`); }).join(""));
   setBody("bn-runs",[...runs].reverse().slice(0,150).map(r=>{
     const d=new Date((r.ts||0)*1000);
     const t=`${d.getMonth()+1}/${d.getDate()} ${String(d.getHours()).padStart(2,"0")}:${String(d.getMinutes()).padStart(2,"0")}`;
@@ -5039,6 +5055,12 @@ function renderBench(){
       <td><button class="danger" style="padding:0 7px" data-id="${escA(r.id)}" aria-label="Delete run" title="delete this run">✕</button></td></tr>`;
   }).join(""));
 }
+$("bn-agg").addEventListener("click",async e=>{
+  const btn=e.target.closest("button[data-base]"); if(!btn) return;
+  const a=benchShown[+btn.dataset.base]; if(!a) return;
+  try{ benchBase=(await api("/api/bench/baseline","POST",btn.dataset.clear?{model:a.model,clear:true}
+      :{model:a.model,backend:a.backend,spec:a.spec,power:a.power})).baselines; renderBench(); }catch(err){}
+});
 // one delegated handler: ids never pass through an inline JS string
 $("bn-runs").addEventListener("click",e=>{
   const b=e.target.closest("button[data-id]"); if(b) benchDelete(b.dataset.id); });
