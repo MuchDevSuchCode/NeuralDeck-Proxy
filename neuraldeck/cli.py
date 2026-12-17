@@ -160,6 +160,123 @@ def _run_all(args) -> int:
     return 0
 
 
+LAUNCH_TOKEN = "neuraldeck launch"
+AGENTS = {"claude": "Claude Code", "codex": "Codex CLI", "env": "print the settings for any other tool"}
+
+
+def _launch_token() -> str:
+    """The proxy token the launched tools use: one token of its own, made
+    the first time, so it shows up by name in the token list and the usage
+    tally. Empty while the proxy takes requests without one."""
+    from . import tokens
+    if not tokens.required():
+        return ""
+    for row in tokens.list_tokens():
+        if row["name"] == LAUNCH_TOKEN and not row.get("user"):
+            secret = tokens.secret(row["id"])
+            if secret:
+                return secret
+    return tokens.create(LAUNCH_TOKEN)[1]
+
+
+def _launch_model(base: str, token: str, asked: str):
+    """(model, note). Without --model: the chat model being served, when
+    there is exactly one way to read that."""
+    import httpx
+    try:
+        r = httpx.get(f"{base}/v1/models", timeout=10.0,
+                      headers={"Authorization": f"Bearer {token}"} if token else {})
+        r.raise_for_status()
+        listed = [m.get("id") for m in r.json().get("data", []) if m.get("id")]
+    except (httpx.HTTPError, ValueError) as e:
+        raise SystemExit(f"the proxy at {base} did not answer ({type(e).__name__}): is NeuralDeck running?")
+    if asked:
+        return asked, (None if asked in listed else
+                       f"note: '{asked}' is not being served right now; it will work once it is "
+                       "(or at once, with load on request)")
+    from . import procs
+    local = [i.get("alias") for i in procs.llama_instances()
+             if i.get("alias") and not i.get("embeddings")]
+    chat = [m for m in listed if m in local] or local
+    if not chat:
+        raise SystemExit("no chat model is being served: launch one in the dashboard, or name one with --model "
+                         + (f"(the proxy lists: {', '.join(listed)})" if listed else ""))
+    return chat[0], (f"note: several models are serving; using {chat[0]} (pick another with --model: "
+                     f"{', '.join(chat[1:])})" if len(chat) > 1 else None)
+
+
+def _launch_ctx(base: str, token: str, model: str):
+    """The model's context window in tokens, when the proxy can say."""
+    import httpx
+    try:
+        r = httpx.get(f"{base}/props", params={"model": model}, timeout=10.0,
+                      headers={"Authorization": f"Bearer {token}"} if token else {})
+        n = (r.json().get("default_generation_settings") or {}).get("n_ctx") if r.status_code == 200 else None
+        return n if isinstance(n, int) and n > 0 else None
+    except (httpx.HTTPError, ValueError, AttributeError):
+        return None
+
+
+def _launch(args) -> int:
+    """Start a coding agent against this proxy, with everything it needs set."""
+    from . import config
+    base = f"http://127.0.0.1:{config.PROXY_PORT}"
+    token = _launch_token()
+    model, note = _launch_model(base, token, args.model)
+    small = args.small_model or model
+    if note:
+        print(note, file=sys.stderr)
+    env = dict(os.environ)
+    ctx = _launch_ctx(base, token, model) if args.agent in ("claude", "codex") else None
+    if args.agent == "claude":
+        sets = {"ANTHROPIC_BASE_URL": base, "ANTHROPIC_AUTH_TOKEN": token or "none",
+                "ANTHROPIC_MODEL": model, "ANTHROPIC_DEFAULT_OPUS_MODEL": model,
+                "ANTHROPIC_DEFAULT_SONNET_MODEL": model, "ANTHROPIC_DEFAULT_HAIKU_MODEL": small,
+                # the update check, telemetry and error reports go to Anthropic, not here
+                "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1"}
+        if ctx:
+            # or it assumes a window far larger than a local model's and never compacts in time
+            sets["CLAUDE_CODE_MAX_CONTEXT_TOKENS"] = str(ctx)
+        env.pop("ANTHROPIC_API_KEY", None)       # it would win over the token above
+        argv = ["claude", *args.rest]
+    elif args.agent == "codex":
+        # a profile of its own beside the user's config.toml, which is left alone
+        home = os.environ.get("CODEX_HOME") or os.path.join(os.path.expanduser("~"), ".codex")
+        os.makedirs(home, exist_ok=True)
+        profile = os.path.join(home, "neuraldeck.config.toml")
+        with open(profile, "w", encoding="utf-8") as f:
+            f.write("# Written by `neuraldeck launch codex`; rewritten on every launch.\n"
+                    f"model = {json.dumps(model)}\n"
+                    + (f"model_context_window = {ctx}\n" if ctx else "")
+                    + 'model_provider = "neuraldeck"\n\n'
+                    "[model_providers.neuraldeck]\n"
+                    'name = "NeuralDeck"\n'
+                    f'base_url = "{base}/v1"\n'
+                    'env_key = "NEURALDECK_API_KEY"\n'
+                    'wire_api = "responses"\n')
+        sets = {"NEURALDECK_API_KEY": token or "none"}
+        argv = ["codex", "-p", "neuraldeck", *args.rest]
+    else:
+        sets = {"OPENAI_BASE_URL": f"{base}/v1", "OPENAI_API_KEY": token or "none",
+                "ANTHROPIC_BASE_URL": base, "ANTHROPIC_AUTH_TOKEN": token or "none",
+                "OLLAMA_HOST": base, "NEURALDECK_MODEL": model}
+        argv = None
+    if argv is None or args.print_env:
+        # for `eval "$(neuraldeck launch env)"`: the token is printed, on purpose
+        for k, v in sets.items():
+            print(f"export {k}={json.dumps(v)}")
+        return 0
+    if not shutil.which(argv[0]):
+        raise SystemExit(f"'{argv[0]}' is not installed (or not on PATH)")
+    print(f"{AGENTS[args.agent]} → {base} · model {model}"
+          + (f" · background model {small}" if args.agent == "claude" and small != model else ""),
+          file=sys.stderr)
+    env.update(sets)
+    if os.name == "nt":
+        return subprocess.call(argv, env=env)
+    os.execvpe(argv[0], argv, env)
+
+
 def _ensure_streams() -> None:
     """Give pythonw somewhere to write.
 
@@ -211,9 +328,29 @@ def main(argv=None) -> int:
                         help="open the dashboard in a browser once it is up")
     sub.add_parser("proxy", help="multimodal proxy only")
     sub.add_parser("doctor", help="show what this machine looks like to NeuralDeck")
+    p_launch = sub.add_parser(
+        "launch", help="start a coding agent (claude, codex) against this proxy",
+        description="Start a coding agent with its address, token and model already set to "
+                    "this machine's proxy. Arguments after -- go to the agent itself.")
+    p_launch.add_argument("agent", choices=sorted(AGENTS),
+                          help="; ".join(f"{k}: {v}" for k, v in sorted(AGENTS.items())))
+    p_launch.add_argument("--model", "-m", default="",
+                          help="model, alias or router to use (default: the chat model being served)")
+    p_launch.add_argument("--small-model", default="",
+                          help="claude only: the model for its background requests (default: the same)")
+    p_launch.add_argument("--print-env", action="store_true",
+                          help="print the environment it would set, and do not start anything")
+
     # bare `neuraldeck` means `up`, which reads these without a subparser
     p.set_defaults(no_proxy=False, stop_proxy=False, open=False)
 
+    # `neuraldeck launch claude -- <its own arguments>`: what follows the --
+    # is the agent's, and argparse must not read it as ours
+    argv = list(sys.argv[1:] if argv is None else argv)
+    rest = []
+    if argv[:1] == ["launch"] and "--" in argv:
+        at = argv.index("--")
+        argv, rest = argv[:at], argv[at + 1:]
     args = p.parse_args(argv)
     cmd = args.cmd or "up"
 
@@ -230,4 +367,7 @@ def main(argv=None) -> int:
         return 0
     if cmd == "doctor":
         return _doctor()
+    if cmd == "launch":
+        args.rest = rest
+        return _launch(args)
     return _run_all(args)

@@ -1961,7 +1961,34 @@ reply = client.chat.completions.create(
 )
 print(reply.choices[0].message.content)
 </code></pre>
-<p><strong>Claude Code</strong> (or any Anthropic client)</p>
+<p><strong>Claude Code, Codex and other coding agents</strong></p>
+<pre><code class="language-bash">neuraldeck launch claude                    # Claude Code on the model being served
+neuraldeck launch claude -m coder           # ... on a model, alias or router you name
+neuraldeck launch codex -m Qwen4-35B        # Codex CLI
+neuraldeck launch claude -- -p &quot;explain this repo&quot;   # after --: the agent's own arguments
+eval &quot;$(neuraldeck launch env)&quot;             # just the settings, for any other tool
+</code></pre>
+<p><code>neuraldeck launch</code> starts the agent with the proxy's address, a proxy
+token, the model and the model's context size already set, so there is
+nothing to export by hand. It runs on the machine NeuralDeck runs on.</p>
+<ul>
+<li>The token is one of its own, named <code>neuraldeck launch</code>, made the
+first time: it appears under Settings → Proxy Auth Tokens and in the
+<a href="#usage">Usage</a> tally, and revoking it there cuts the agents off.</li>
+<li><strong>claude</strong> gets <code>ANTHROPIC_BASE_URL</code>, <code>ANTHROPIC_AUTH_TOKEN</code>, the
+model under every name Claude Code asks for (<code>--small-model</code> sets a
+different one for its background requests), the context size, and
+<code>CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1</code> so update checks and
+telemetry do not go out. Your Claude settings files are not changed.</li>
+<li><strong>codex</strong> gets a profile of its own, <code>neuraldeck.config.toml</code> beside
+your Codex <code>config.toml</code> (which is left alone), and is started with
+<code>-p neuraldeck</code>. It talks to <code>/v1/responses</code>.</li>
+<li><strong>env</strong> prints <code>OPENAI_BASE_URL</code>, <code>OPENAI_API_KEY</code>,
+<code>ANTHROPIC_BASE_URL</code>, <code>ANTHROPIC_AUTH_TOKEN</code> and <code>OLLAMA_HOST</code> as
+<code>export</code> lines. <code>--print-env</code> does the same for an agent without
+starting it. Both print the token.</li>
+</ul>
+<p>By hand, for Claude Code or any Anthropic client:</p>
 <pre><code class="language-bash">export ANTHROPIC_BASE_URL=http://localhost:8080
 export ANTHROPIC_AUTH_TOKEN=none        # or a proxy token, once you have made one
 export ANTHROPIC_MODEL=OrcaSAQ-2-27B                  # a served model name
@@ -3104,6 +3131,14 @@ environment:</p>
 <tr>
 <td data-label="Command"><span class="cell"><code>neuraldeck doctor</code></span></td>
 <td data-label="What it does"><span class="cell">resolved config, detected hardware, backends (with their kind and version), models, and what's running</span></td>
+</tr>
+<tr>
+<td data-label="Command"><span class="cell"><code>neuraldeck launch claude|codex [-m MODEL] [-- ARGS]</code></span></td>
+<td data-label="What it does"><span class="cell">starts a coding agent against the proxy with its address, token and model set (see <a href="#examples">Examples</a>)</span></td>
+</tr>
+<tr>
+<td data-label="Command"><span class="cell"><code>neuraldeck launch env</code></span></td>
+<td data-label="What it does"><span class="cell">prints those settings as <code>export</code> lines for any other tool</span></td>
 </tr>
 </tbody>
 </table></div>

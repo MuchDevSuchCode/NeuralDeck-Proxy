@@ -1443,7 +1443,37 @@ reply = client.chat.completions.create(
 print(reply.choices[0].message.content)
 ```
 
-**Claude Code** (or any Anthropic client)
+**Claude Code, Codex and other coding agents**
+
+```bash
+neuraldeck launch claude                    # Claude Code on the model being served
+neuraldeck launch claude -m coder           # ... on a model, alias or router you name
+neuraldeck launch codex -m Qwen4-35B        # Codex CLI
+neuraldeck launch claude -- -p "explain this repo"   # after --: the agent's own arguments
+eval "$(neuraldeck launch env)"             # just the settings, for any other tool
+```
+
+`neuraldeck launch` starts the agent with the proxy's address, a proxy
+token, the model and the model's context size already set, so there is
+nothing to export by hand. It runs on the machine NeuralDeck runs on.
+
+* The token is one of its own, named `neuraldeck launch`, made the
+  first time: it appears under Settings → Proxy Auth Tokens and in the
+  [Usage](#usage) tally, and revoking it there cuts the agents off.
+* **claude** gets `ANTHROPIC_BASE_URL`, `ANTHROPIC_AUTH_TOKEN`, the
+  model under every name Claude Code asks for (`--small-model` sets a
+  different one for its background requests), the context size, and
+  `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1` so update checks and
+  telemetry do not go out. Your Claude settings files are not changed.
+* **codex** gets a profile of its own, `neuraldeck.config.toml` beside
+  your Codex `config.toml` (which is left alone), and is started with
+  `-p neuraldeck`. It talks to `/v1/responses`.
+* **env** prints `OPENAI_BASE_URL`, `OPENAI_API_KEY`,
+  `ANTHROPIC_BASE_URL`, `ANTHROPIC_AUTH_TOKEN` and `OLLAMA_HOST` as
+  `export` lines. `--print-env` does the same for an agent without
+  starting it. Both print the token.
+
+By hand, for Claude Code or any Anthropic client:
 
 ```bash
 export ANTHROPIC_BASE_URL=http://localhost:8080
@@ -2030,6 +2060,8 @@ environment:
 | `neuraldeck deck [--open]` | dashboard only |
 | `neuraldeck proxy` | the proxy only, in the foreground |
 | `neuraldeck doctor` | resolved config, detected hardware, backends (with their kind and version), models, and what's running |
+| `neuraldeck launch claude\|codex [-m MODEL] [-- ARGS]` | starts a coding agent against the proxy with its address, token and model set (see [Examples](#examples)) |
+| `neuraldeck launch env` | prints those settings as `export` lines for any other tool |
 
 Run `neuraldeck doctor` first on a new machine: it tells you what was
 found and what's missing before anything tries to start.
