@@ -276,6 +276,11 @@
   .rt-h { font-size:12px; letter-spacing:1.2px; text-transform:uppercase; color:var(--ink-2); margin:14px 0 6px; }
   .rt-h:first-of-type { margin-top:0; }
   #rt-panel td code { overflow-wrap:anywhere; }
+  .rs-new[hidden] { display:none; }
+  .rt-rule { display:flex; gap:8px; margin-top:8px; align-items:center; flex-wrap:wrap; }
+  .rt-rule select { flex:0 1 250px; min-width:0; } .rt-rule .v { flex:1 1 110px; min-width:0; max-width:240px; } .rt-rule .m { flex:2 1 200px; min-width:0; }
+  .rt-rule .n { color:var(--muted); font-variant-numeric:tabular-nums; width:1.4em; text-align:right; }
+  #rt-ro-rows ol { margin:0; padding-left:18px; }
   .fan-top { display:flex; gap:18px; align-items:center; flex-wrap:wrap; margin-bottom:10px; }
   .fan-top b { font-variant-numeric:tabular-nums; }
   .fan-row { display:grid; grid-template-columns:130px 90px 130px 1fr; gap:10px 14px; align-items:center; padding:10px 0; border-top:1px solid var(--line); }
@@ -1835,6 +1840,39 @@ input:user-invalid { border-color:var(--critical); }
         onkeydown="if(event.key==='Enter')rtAliasSave()">
       <button class="primary" onclick="rtAliasSave()" id="rt-al-save">Add Alias</button>
       <button onclick="rtAliasEdit(null)" id="rt-al-cancel" hidden>Cancel</button>
+    </div>
+    <h3 class="rt-h">Routers</h3>
+    <div class="advisory" style="margin:0 0 10px">
+      A name that picks the model per request, from what the request contains. Rules are read top to bottom and the first one
+      that holds decides; when none does, the default model answers. A rule may send to an alias. Clients use the router's name
+      as the model.
+    </div>
+    <div class="tblwrap" id="rt-ro-wrap" hidden>
+      <table id="rt-ro-table"><thead><tr><th>Router</th><th>Rules</th><th>Otherwise</th><th></th></tr></thead>
+      <tbody id="rt-ro-rows"></tbody></table>
+    </div>
+    <div id="rt-ro-form" hidden>
+      <div class="rs-new">
+        <input id="rt-ro-name" class="pl-input" placeholder="Router name, e.g. auto" aria-label="Router name" maxlength="80" style="max-width:200px" autocapitalize="off" spellcheck="false">
+        <input id="rt-ro-default" class="pl-input" placeholder="Default model (when no rule holds)" aria-label="Default model" list="rt-models" autocapitalize="off" spellcheck="false">
+      </div>
+      <div id="rt-ro-rules"></div>
+      <div class="rs-new">
+        <button onclick="rtRuleAdd()">Add Rule</button>
+        <span style="flex:1"></span>
+        <button class="primary" onclick="rtRouterSave()" id="rt-ro-save">Save Router</button>
+        <button onclick="rtRouterEdit(false)">Cancel</button>
+      </div>
+    </div>
+    <div class="rs-new" id="rt-ro-new"><button onclick="rtRouterEdit(null)">New Router</button></div>
+    <div id="rt-test" hidden>
+      <div class="rs-new">
+        <select id="rt-test-name" aria-label="Router to test"></select>
+        <input id="rt-test-text" class="pl-input" placeholder="A prompt to try" aria-label="Prompt to try" onkeydown="if(event.key==='Enter')rtTest()">
+        <label class="sub" style="cursor:pointer"><input type="checkbox" id="rt-test-image"> with an image</label>
+        <label class="sub" style="cursor:pointer"><input type="checkbox" id="rt-test-tools"> with tools</label>
+        <button onclick="rtTest()">Test</button>
+      </div>
     </div>
     <div class="sub" id="rt-result" role="status" style="margin-top:8px"></div>
   </div>
@@ -5202,11 +5240,21 @@ function rtRender(){
     +`<td class="tok-acts"><button data-act="edit" data-name="${escA(a.name)}">Edit</button>`
     +`<button class="danger" data-act="remove" data-name="${escA(a.name)}">Remove</button></td></tr>`).join("");
   $("rt-al-wrap").hidden=!d.aliases.length;
+  $("rt-ro-rows").innerHTML=d.routers.map(r=>`<tr><td><b>${escH(r.name)}</b></td>`
+    +`<td>${r.rules.length?`<ol>${r.rules.map(x=>`<li>${escH(rtWhenText(x.when))} → <code>${escH(x.model)}</code></li>`).join("")}</ol>`:'<span class="sub">none</span>'}</td>`
+    +`<td><code>${escH(r.default)}</code></td>`
+    +`<td class="tok-acts"><button data-act="edit" data-name="${escA(r.name)}">Edit</button>`
+    +`<button class="danger" data-act="remove" data-name="${escA(r.name)}">Remove</button></td></tr>`).join("");
+  $("rt-ro-wrap").hidden=!d.routers.length;
+  $("rt-test").hidden=!d.routers.length;
+  const keep=$("rt-test-name").value;
+  $("rt-test-name").innerHTML=d.routers.map(r=>`<option${r.name===keep?" selected":""}>${escH(r.name)}</option>`).join("");
   rtState();
 }
 function rtState(){
   const d=rtData, parts=[];
   if(d.aliases.length) parts.push(`${d.aliases.length} alias${d.aliases.length===1?"":"es"}`);
+  if(d.routers.length) parts.push(`${d.routers.length} router${d.routers.length===1?"":"s"}`);
   $("rt-state").textContent=parts.join(" · ")||"none"; $("rt-state").className="meta "+(parts.length?"on":"");
 }
 async function rtSend(url,method,body,done){
@@ -5230,6 +5278,77 @@ $("rt-al-rows").addEventListener("click",async e=>{
   await rtSend("/api/routing/aliases/"+encodeURIComponent(b.dataset.name),"DELETE",undefined,`Alias ${b.dataset.name} removed.`);
   if(rtAliasOld===b.dataset.name) rtAliasEdit(null,true);
 });
+// Routers: [condition key, label, kind of value]
+const RT_CONDS=[["has_images:true","the request has an image",""],["has_images:false","the request has no image",""],
+  ["has_tools:true","the request offers tools",""],["has_tools:false","the request offers no tools",""],
+  ["min_chars","the last message has at least … characters","n"],["max_chars","the last message has at most … characters","n"],
+  ["min_total_chars","everything sent is at least … characters","n"],["max_total_chars","everything sent is at most … characters","n"],
+  ["min_turns","the conversation has at least … turns","n"],["max_turns","the conversation has at most … turns","n"],
+  ["keywords","the last message mentions any of …","w"]];
+function rtWhenText(when){
+  return Object.entries(when).map(([k,v])=>{
+    const c=RT_CONDS.find(x=>x[0]===(typeof v==="boolean"?k+":"+v:k)); if(!c) return k;
+    return c[1].replace("…",Array.isArray(v)?v.join(", "):v); }).join(" and ");
+}
+let rtRouterOld=null;
+function rtRuleRow(rule){
+  const keys=rule?Object.keys(rule.when):[], div=document.createElement("div"); div.className="rt-rule";
+  // a rule with several conditions comes from routing.json: shown, kept, not editable here
+  if(keys.length>1){ div.dataset.when=JSON.stringify(rule.when);
+    div.innerHTML=`<span class="n"></span><span class="sub" style="flex:1 1 300px">${escH(rtWhenText(rule.when))}</span>`; }
+  else{ const k=keys[0], v=k?rule.when[k]:null, sel=k?(typeof v==="boolean"?k+":"+v:k):"has_images:true";
+    div.innerHTML=`<span class="n"></span><select aria-label="Condition" onchange="rtRuleKind(this)">`
+      +RT_CONDS.map(c=>`<option value="${c[0]}"${c[0]===sel?" selected":""}>When ${escH(c[1])}</option>`).join("")+`</select>`
+      +`<input class="pl-input v" aria-label="Value" value="${escA(Array.isArray(v)?v.join(", "):typeof v==="number"?v:"")}">`; }
+  div.insertAdjacentHTML("beforeend",`<span class="sub">send to</span><input class="pl-input m" list="rt-models" placeholder="Model or alias" aria-label="Model" value="${escA(rule?rule.model:"")}" autocapitalize="off" spellcheck="false">`
+    +`<button onclick="rtRuleMove(this,-1)" title="move up" aria-label="Move rule up">↑</button><button onclick="rtRuleMove(this,1)" title="move down" aria-label="Move rule down">↓</button>`
+    +`<button class="danger" onclick="this.parentNode.remove();rtRuleNums()" aria-label="Remove rule">✕</button>`);
+  $("rt-ro-rules").appendChild(div); const s=div.querySelector("select"); if(s) rtRuleKind(s); rtRuleNums();
+}
+function rtRuleKind(sel){ const c=RT_CONDS.find(x=>x[0]===sel.value), v=sel.parentNode.querySelector(".v");
+  v.hidden=!c[2]; v.type=c[2]==="n"?"number":"text"; v.min=0; v.placeholder=c[2]==="n"?"number":c[2]==="w"?"words, separated by commas":""; }
+function rtRuleNums(){ [...$("rt-ro-rules").children].forEach((d,i)=>d.querySelector(".n").textContent=(i+1)+"."); }
+function rtRuleMove(btn,by){ const row=btn.parentNode, box=row.parentNode, other=by<0?row.previousElementSibling:row.nextElementSibling;
+  if(!other) return; box.insertBefore(by<0?row:other,by<0?other:row); rtRuleNums(); }
+function rtRuleAdd(){ rtRuleRow(null); }
+// name: a router's name to edit it, null for a new one, false to close the form
+function rtRouterEdit(name,keepNote){
+  const open=name!==false, r=open&&name?rtData.routers.find(x=>x.name===name):null; rtRouterOld=r?r.name:null;
+  $("rt-ro-form").hidden=!open; $("rt-ro-new").hidden=open; if(!keepNote) rtSay("");
+  $("rt-ro-rules").innerHTML=""; $("rt-ro-name").value=r?r.name:""; $("rt-ro-default").value=r?r.default:"";
+  if(!open) return;
+  (r?r.rules:[null]).forEach(rtRuleRow);
+  $("rt-ro-name").focus();
+}
+async function rtRouterSave(){
+  const rules=[];
+  for(const row of $("rt-ro-rules").children){
+    const model=row.querySelector(".m").value.trim(); let when;
+    if(row.dataset.when) when=JSON.parse(row.dataset.when);
+    else{ const key=row.querySelector("select").value, c=RT_CONDS.find(x=>x[0]===key), raw=row.querySelector(".v").value.trim();
+      if(!c[2]){ const [k,b]=key.split(":"); when={[k]:b==="true"}; }
+      else if(c[2]==="n"){ if(raw===""||isNaN(+raw)) return rtSay("A rule is missing its number.","err"); when={[key]:Math.round(+raw)}; }
+      else when={[key]:raw}; }
+    rules.push({when,model});
+  }
+  const name=$("rt-ro-name").value.trim();
+  if(await rtSend("/api/routing/routers","POST",{name,default:$("rt-ro-default").value.trim(),rules,old:rtRouterOld},`Router ${name} saved.`)) rtRouterEdit(false,true);
+}
+$("rt-ro-rows").addEventListener("click",async e=>{
+  const b=e.target.closest("button[data-act]"); if(!b) return;
+  if(b.dataset.act==="edit") return rtRouterEdit(b.dataset.name);
+  await rtSend("/api/routing/routers/"+encodeURIComponent(b.dataset.name),"DELETE",undefined,`Router ${b.dataset.name} removed.`);
+  if(rtRouterOld===b.dataset.name) rtRouterEdit(false,true);
+});
+async function rtTest(){
+  rtSay("");
+  try{ const r=await api("/api/routing/test","POST",{name:$("rt-test-name").value,text:$("rt-test-text").value,
+      image:$("rt-test-image").checked,tools:$("rt-test-tools").checked},{quiet:true});
+    rtSay(`That request would go to ${r.model}`+(r.alias_of?` (an alias for ${r.alias_of.join(", then ")})`:"")
+      +(r.rule?`, by rule ${r.rule}.`:", the default: no rule held.")); }
+  catch(e){ rtSay(e.message||"the test did not run","err"); }
+}
+
 // Fans: the board's embedded controller through the ec_su_axb35 driver.
 let fanData=null, fanTimer=null, fanBusy=0;
 const FAN_PCT=l=>l*20+"%";

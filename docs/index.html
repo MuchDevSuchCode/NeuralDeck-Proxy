@@ -2656,6 +2656,52 @@ listed in <code>/v1/models</code> with <code>&quot;owned_by&quot;: &quot;neurald
 every endpoint that routes by model, the Anthropic one included, which
 makes them the way to give a client that insists on its own model
 names (<code>claude-haiku-4-5</code>, <code>gpt-4o</code>) a local model.</p>
+<p><strong>Routers.</strong> A name that picks the model per request, from what the
+request contains. Clients send the router's name (say <code>auto</code>) as the
+model. Its rules are read top to bottom and the first one that holds
+decides; when none does, the router's default model answers. A rule or
+the default may name an alias, so a router can have standbys too.</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>A rule can ask whether</th>
+<th>In <code>routing.json</code></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td data-label="A rule can ask whether"><span class="cell">the request has an image (or not)</span></td>
+<td data-label="In routing.json"><span class="cell"><code>&quot;has_images&quot;: true</code></span></td>
+</tr>
+<tr>
+<td data-label="A rule can ask whether"><span class="cell">the request offers tools (or not)</span></td>
+<td data-label="In routing.json"><span class="cell"><code>&quot;has_tools&quot;: true</code></span></td>
+</tr>
+<tr>
+<td data-label="A rule can ask whether"><span class="cell">the last message is at least / at most N characters</span></td>
+<td data-label="In routing.json"><span class="cell"><code>&quot;min_chars&quot;</code>, <code>&quot;max_chars&quot;</code></span></td>
+</tr>
+<tr>
+<td data-label="A rule can ask whether"><span class="cell">everything sent is at least / at most N characters</span></td>
+<td data-label="In routing.json"><span class="cell"><code>&quot;min_total_chars&quot;</code>, <code>&quot;max_total_chars&quot;</code></span></td>
+</tr>
+<tr>
+<td data-label="A rule can ask whether"><span class="cell">the conversation has at least / at most N turns</span></td>
+<td data-label="In routing.json"><span class="cell"><code>&quot;min_turns&quot;</code>, <code>&quot;max_turns&quot;</code></span></td>
+</tr>
+<tr>
+<td data-label="A rule can ask whether"><span class="cell">the last message mentions any of some words</span></td>
+<td data-label="In routing.json"><span class="cell"><code>&quot;keywords&quot;: [&quot;poem&quot;, &quot;story&quot;]</code></span></td>
+</tr>
+</tbody>
+</table></div>
+<p>A turn is a message from the person, not a tool result sent back. The
+page edits one condition per rule; in <code>routing.json</code> a rule's <code>when</code>
+may hold several, and all of them must hold. <strong>Test</strong> under the list
+says which model a prompt would go to, and by which rule, without
+sending it; the proxy log says the same for real requests (<code>[route] router 'auto' -&gt; … (rule 2)</code>). Routers read chat, Messages, Responses
+and completion bodies, so they also work for Claude Code and other
+Anthropic clients.</p>
 <h3 id="fans"><a class="hash" href="#fans" aria-label="Link to this section">#</a>Fans</h3>
 <p>A Settings panel for the machine's own fans and power mode, on the
 mini PCs built around the Sixunited AXB35-02 board (Corsair AI

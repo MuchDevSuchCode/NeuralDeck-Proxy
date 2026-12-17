@@ -2262,6 +2262,34 @@ async def routing_alias_remove(name: str):
     return await _routing_do(routing.remove_alias, name)
 
 
+@app.post("/api/routing/routers")
+async def routing_router_set(body: dict):
+    return await _routing_do(routing.set_router, body.get("name"), body.get("default"),
+                             body.get("rules"), body.get("old"))
+
+
+@app.delete("/api/routing/routers/{name}")
+async def routing_router_remove(name: str):
+    return await _routing_do(routing.remove_router, name)
+
+
+@app.post("/api/routing/test")
+async def routing_test(body: dict):
+    """Which model a router would send a request to, without sending it."""
+    payload = body.get("payload")
+    if not isinstance(payload, dict):
+        text = body.get("text") if isinstance(body.get("text"), str) else ""
+        parts = [{"type": "text", "text": text}] + ([{"type": "image_url"}] if body.get("image") else [])
+        payload = {"messages": [{"role": "user", "content": parts}],
+                   **({"tools": [{"type": "function"}]} if body.get("tools") else {})}
+    routed = routing.route(body.get("name"), payload)
+    if routed is None:
+        raise HTTPException(404, "no such router")
+    f = routing.facts(payload)
+    f.pop("text")
+    return {"model": routed[0], "rule": routed[1], "alias_of": routing.alias_targets(routed[0]), "facts": f}
+
+
 # Fans and power mode: the board's embedded controller, through the
 # ec_su_axb35 driver. Admin only; see fans.py.
 

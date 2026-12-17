@@ -1719,6 +1719,30 @@ every endpoint that routes by model, the Anthropic one included, which
 makes them the way to give a client that insists on its own model
 names (`claude-haiku-4-5`, `gpt-4o`) a local model.
 
+**Routers.** A name that picks the model per request, from what the
+request contains. Clients send the router's name (say `auto`) as the
+model. Its rules are read top to bottom and the first one that holds
+decides; when none does, the router's default model answers. A rule or
+the default may name an alias, so a router can have standbys too.
+
+| A rule can ask whether | In `routing.json` |
+|---|---|
+| the request has an image (or not) | `"has_images": true` |
+| the request offers tools (or not) | `"has_tools": true` |
+| the last message is at least / at most N characters | `"min_chars"`, `"max_chars"` |
+| everything sent is at least / at most N characters | `"min_total_chars"`, `"max_total_chars"` |
+| the conversation has at least / at most N turns | `"min_turns"`, `"max_turns"` |
+| the last message mentions any of some words | `"keywords": ["poem", "story"]` |
+
+A turn is a message from the person, not a tool result sent back. The
+page edits one condition per rule; in `routing.json` a rule's `when`
+may hold several, and all of them must hold. **Test** under the list
+says which model a prompt would go to, and by which rule, without
+sending it; the proxy log says the same for real requests (`[route]
+router 'auto' -> … (rule 2)`). Routers read chat, Messages, Responses
+and completion bodies, so they also work for Claude Code and other
+Anthropic clients.
+
 ### Fans
 
 A Settings panel for the machine's own fans and power mode, on the

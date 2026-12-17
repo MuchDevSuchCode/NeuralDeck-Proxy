@@ -389,13 +389,20 @@ def _fit_payload_effort(payload: dict, target: dict) -> bool:
     return changed
 
 
-async def pick_backend(model: Optional[str], generate: bool = False) -> dict:
+async def pick_backend(model: Optional[str], generate: bool = False,
+                       payload=None) -> dict:
     """The instance for a request, after names that are not models
     themselves (routing.py) have been turned into the model they mean.
 
-    An alias is tried target by target; the first one being served answers,
+    A router reads the request body and names a model, or an alias. An
+    alias is tried target by target; the first one being served answers,
     which is what makes its later targets standbys.
     """
+    routed = routing.route(model, payload)
+    if routed is not None:
+        print(f"[route] router {model!r} -> {routed[0]!r} "
+              f"({'rule ' + str(routed[1]) if routed[1] else 'default'})", flush=True)
+        model = routed[0]
     targets = routing.alias_targets(model)
     if targets is None:
         return await _pick(model, generate)
@@ -973,7 +980,9 @@ async def multimodal(
 
     # Route first, so a bad model name fails in milliseconds rather than
     # after transcription and frame extraction.
-    target = await pick_backend(model, generate=True)
+    target = await pick_backend(model, generate=True, payload={"messages": [{
+        "role": "user", "content": [{"type": "text", "text": text or ""}]
+        + ([{"type": "image_url"}] if images or videos else [])}]})
     endpoint = f"{target['base']}/v1/chat/completions"
 
     tmpdir = await asyncio.to_thread(tempfile.mkdtemp, prefix="multimodal_")
@@ -1241,7 +1250,7 @@ async def models_aggregate():
     for name, kind, detail in routing.virtual_names():
         if name in seen:
             continue
-        up = kind != "alias" or any(
+        up = kind != "alias" or any(      # a router is loaded if anything is
             routing.norm(t) in served or any(x.startswith(routing.norm(t) + "-") for x in served)
             for t in routing.alias_targets(name) or [])
         data.append({"id": name, "object": "model", "owned_by": "neuraldeck",
@@ -1382,7 +1391,7 @@ async def chat_completions(request: Request):
         raise HTTPException(400, "request body must be a JSON object")
     requested = body.get("model")
     target = await pick_backend(requested if isinstance(requested, str) else None,
-                                generate=True)
+                                generate=True, payload=body)
     endpoint = f"{target['base']}/v1/chat/completions"
     # Routing shows up in the proxy log (and so in the dashboard's proxy tab),
     # which makes an unroutable model name diagnosable at a glance.
@@ -1536,7 +1545,7 @@ async def _route_anthropic_inner(request: Request, path: str) -> StreamingRespon
                      + (f" FOLDED {folded} system turn(s)" if folded else ""))
     except (ValueError, UnicodeDecodeError):
         pass
-    target = await pick_backend(model, generate=path == "/v1/messages")
+    target = await pick_backend(model, generate=path == "/v1/messages", payload=payload)
     print(f"[route] anthropic {path} requested={model!r} -> {_where(target)} "
           f"({target.get('alias') or 'static default'}){shape}", flush=True)
     if isinstance(payload, dict) and _fit_payload_effort(payload, target):
@@ -1666,7 +1675,8 @@ async def passthrough(request: Request, path: str):
         # the deck's chat names a model on /tools calls only to route them
         if model and path.strip("/") == "tools":
             content = _drop_model(content)
-    target = await pick_backend(model, generate=path.strip("/") in _GENERATE)
+    target = await pick_backend(model, generate=path.strip("/") in _GENERATE,
+                                payload=_json_object(content) if routing.find_router(model) else None)
     if model:
         print(f"[route] /{path} requested={model!r} -> {_where(target)} "
               f"({target.get('alias') or 'static default'})", flush=True)
@@ -1749,6 +1759,16 @@ def _drop_model(content: bytes) -> bytes:
         payload.pop("model", None)
         return json.dumps(payload).encode()
     return content
+
+
+def _json_object(content) -> Optional[dict]:
+    if not content or content.lstrip()[:1] != b"{":
+        return None
+    try:
+        payload = json.loads(content)
+    except (ValueError, UnicodeDecodeError):
+        return None
+    return payload if isinstance(payload, dict) else None
 
 
 def _body_model(content: bytes) -> Optional[str]:
