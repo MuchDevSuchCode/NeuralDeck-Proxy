@@ -389,14 +389,85 @@ def _fit_payload_effort(payload: dict, target: dict) -> bool:
     return changed
 
 
+_last_used: dict = {}          # served model -> when a request last went to it
+_load_failed: dict = {}        # requested name -> (when, status, why); spares a retry storm
+_LOAD_RETRY = 20.0
+
+
+def _deck_base() -> str:
+    host = config.DECK_HOST
+    return f"http://{'127.0.0.1' if host in ('0.0.0.0', '::', '') else host}:{config.DECK_PORT}"
+
+
+async def _autoload(model: str) -> bool:
+    """Ask the dashboard to launch a model nobody started (Settings →
+    Routing → Load on request). True once it is serving; False when this is
+    not something to load, so the caller answers as it would have. A model
+    that should have loaded and did not is an error of its own."""
+    cfg = routing.autoload()
+    if not cfg["enabled"]:
+        return False
+    failed = _load_failed.get(model)
+    if failed and time.monotonic() - failed[0] < _LOAD_RETRY:
+        if failed[1] == 404:
+            return False
+        raise HTTPException(503 if failed[1] in (409, 507) else failed[1], failed[2])
+    try:
+        resp = await _http().post(
+            f"{_deck_base()}/api/internal/load",
+            json={"model": model, "recent": _last_used},
+            headers={"Authorization": f"Bearer {tokens.internal_key()}"},
+            timeout=httpx.Timeout(cfg["timeout"] + 30, connect=CONNECT_TIMEOUT))
+    except httpx.HTTPError as e:
+        print(f"[route] load on request: the dashboard did not answer ({type(e).__name__})", flush=True)
+        return False
+    if resp.status_code == 200:
+        _load_failed.pop(model, None)
+        print(f"[route] loaded {model!r} for this request", flush=True)
+        return True
+    try:
+        why = resp.json().get("detail") or resp.text
+    except ValueError:
+        why = resp.text
+    status = resp.status_code if resp.status_code in (404, 409, 502, 504, 507) else 502
+    if status == 409 and "is off" in str(why):
+        return False
+    _load_failed[model] = (time.monotonic(), status, str(why))
+    if status == 404:
+        return False
+    if status in (409, 507):
+        status = 503                      # to the client: try again later
+    raise HTTPException(status, str(why))
+
+
+async def _pick_or_load(model: Optional[str], generate: bool, load: bool) -> dict:
+    """_pick, launching the model first when it is on disk but not serving."""
+    if load and model and routing.autoload()["enabled"]:
+        instances = await discover_instances()
+        named = _route_match(model, instances)
+        if not named and "/" in model:          # "server/model" on a remote server
+            server, _, rest = model.partition("/")
+            named = _route_match(rest, [i for i in instances
+                                        if (i.get("remote") or "").lower() == server.strip().lower()])
+        if not named and not _route_match(model, await discover_instances(ttl=0)):
+            await _autoload(model)
+    target = await _pick(model, generate)
+    if target.get("alias") and not target.get("remote"):
+        _last_used[target["alias"]] = time.time()
+    return target
+
+
 async def pick_backend(model: Optional[str], generate: bool = False,
-                       payload=None) -> dict:
+                       payload=None, load: bool = False) -> dict:
     """The instance for a request, after names that are not models
     themselves (routing.py) have been turned into the model they mean.
 
     A router reads the request body and names a model, or an alias. An
     alias is tried target by target; the first one being served answers,
     which is what makes its later targets standbys.
+
+    With load (requests that do work, not status questions) a model that
+    is on disk but not serving is launched first, when that is switched on.
     """
     routed = routing.route(model, payload)
     if routed is not None:
@@ -405,16 +476,28 @@ async def pick_backend(model: Optional[str], generate: bool = False,
         model = routed[0]
     targets = routing.alias_targets(model)
     if targets is None:
-        return await _pick(model, generate)
-    for t in targets:
+        return await _pick_or_load(model, generate, load)
+    for t in targets:                    # whichever is already serving
         try:
-            target = await _pick(t, generate)
+            target = await _pick_or_load(t, generate, False)
         except HTTPException as e:
             if e.status_code != 404:
                 raise
             continue
         print(f"[route] alias {model!r} -> {t!r}", flush=True)
         return target
+    if load and routing.autoload()["enabled"]:
+        failed = None
+        for t in targets:                # none is: load the first that will
+            try:
+                target = await _pick_or_load(t, generate, True)
+            except HTTPException as e:
+                failed = failed or (e if e.status_code != 404 else None)
+                continue
+            print(f"[route] alias {model!r} -> {t!r} (loaded)", flush=True)
+            return target
+        if failed:
+            raise failed
     raise HTTPException(
         404, f"alias '{model}' points at {', '.join(targets)}: "
              f"{'none of them is' if len(targets) > 1 else 'it is not'} being served")
@@ -982,7 +1065,7 @@ async def multimodal(
     # after transcription and frame extraction.
     target = await pick_backend(model, generate=True, payload={"messages": [{
         "role": "user", "content": [{"type": "text", "text": text or ""}]
-        + ([{"type": "image_url"}] if images or videos else [])}]})
+        + ([{"type": "image_url"}] if images or videos else [])}]}, load=True)
     endpoint = f"{target['base']}/v1/chat/completions"
 
     tmpdir = await asyncio.to_thread(tempfile.mkdtemp, prefix="multimodal_")
@@ -1391,7 +1474,7 @@ async def chat_completions(request: Request):
         raise HTTPException(400, "request body must be a JSON object")
     requested = body.get("model")
     target = await pick_backend(requested if isinstance(requested, str) else None,
-                                generate=True, payload=body)
+                                generate=True, payload=body, load=True)
     endpoint = f"{target['base']}/v1/chat/completions"
     # Routing shows up in the proxy log (and so in the dashboard's proxy tab),
     # which makes an unroutable model name diagnosable at a glance.
@@ -1545,7 +1628,8 @@ async def _route_anthropic_inner(request: Request, path: str) -> StreamingRespon
                      + (f" FOLDED {folded} system turn(s)" if folded else ""))
     except (ValueError, UnicodeDecodeError):
         pass
-    target = await pick_backend(model, generate=path == "/v1/messages", payload=payload)
+    target = await pick_backend(model, generate=path == "/v1/messages", payload=payload,
+                                load=True)
     print(f"[route] anthropic {path} requested={model!r} -> {_where(target)} "
           f"({target.get('alias') or 'static default'}){shape}", flush=True)
     if isinstance(payload, dict) and _fit_payload_effort(payload, target):
@@ -1676,7 +1760,8 @@ async def passthrough(request: Request, path: str):
         if model and path.strip("/") == "tools":
             content = _drop_model(content)
     target = await pick_backend(model, generate=path.strip("/") in _GENERATE,
-                                payload=_json_object(content) if routing.find_router(model) else None)
+                                payload=_json_object(content) if routing.find_router(model) else None,
+                                load=path.strip("/") in _LOADS)
     if model:
         print(f"[route] /{path} requested={model!r} -> {_where(target)} "
               f"({target.get('alias') or 'static default'})", flush=True)
@@ -1720,6 +1805,12 @@ async def passthrough(request: Request, path: str):
 # Endpoints that generate text, which an embedding server can't do.
 _GENERATE = {"v1/completions", "completions", "completion", "v1/responses",
              "responses", "infill", "chat/completions"}
+
+
+# Requests worth starting a model for (load on request): ones that do work.
+# A status question (/props, /slots, /tokenize) never launches anything.
+_LOADS = _GENERATE | {"v1/embeddings", "embeddings", "embedding", "v1/rerank",
+                      "rerank", "reranking", "v1/reranking"}
 
 
 # llama-server's own endpoints with no vLLM counterpart: answered here with

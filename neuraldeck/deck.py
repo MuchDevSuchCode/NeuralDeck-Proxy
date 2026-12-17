@@ -31,6 +31,7 @@ every other service in this stack.
 """
 
 import asyncio
+import hmac
 import ipaddress
 import json
 import os
@@ -340,6 +341,14 @@ def _api_error(status: int, detail: str) -> JSONResponse:
 async def require_login(request: Request, call_next):
     request.state.user = None
     path = request.url.path
+    if path.startswith("/api/internal/"):
+        # the proxy's own calls: its key, never a browser session, and held
+        # to it even when sign-in is off
+        a = request.headers.get("authorization", "")
+        if a[:7].lower() != "bearer " or not hmac.compare_digest(
+                a[7:].strip(), await asyncio.to_thread(tokens.internal_key)):
+            return _api_error(401, "the proxy's internal key is required")
+        return await call_next(request)
     if not config.DECK_AUTH or path in _PUBLIC_PATHS or path.startswith("/static/"):
         return await call_next(request)
     if not _deck_path(path):
@@ -2231,6 +2240,7 @@ def _routing_payload() -> dict:
     serving = [routing.norm(i.get("alias")) for i in procs.llama_instances() + remotes.cached()]
     live = lambda t: routing.norm(t) in serving or any(x.startswith(routing.norm(t) + "-") for x in serving)
     data = routing.load()
+    data = {**data, "autoload": {**data["autoload"], "log": list(_autoload_log)}}
     return {**data,
             "aliases": [{**a, "answering": next((t for t in a["targets"] if live(t)), None)}
                         for a in data["aliases"]],
@@ -2271,6 +2281,151 @@ async def routing_router_set(body: dict):
 @app.delete("/api/routing/routers/{name}")
 async def routing_router_remove(name: str):
     return await _routing_do(routing.remove_router, name)
+
+
+@app.post("/api/routing/autoload")
+async def routing_autoload_set(body: dict):
+    return await _routing_do(routing.set_autoload, body.get("enabled"), body.get("evict"),
+                             body.get("timeout"), body.get("pinned"))
+
+
+# Load on request. The proxy calls this when a request names a model that
+# is not being served; one at a time, since the launcher takes one launch
+# and making room for two at once would stop more than either needs.
+_autoload_lock = asyncio.Lock()
+_autoload_log = deque(maxlen=20)          # shown in Settings → Routing
+
+
+def _autoload_note(text: str) -> None:
+    _autoload_log.append({"ts": int(time.time()), "text": text})
+    print(f"[autoload] {text}", flush=True)
+
+
+def _autoload_model(name: str):
+    """The model on disk a requested name means: an exact match, else the
+    only one whose name extends it (as the proxy matches served models)."""
+    want = routing.norm(name)
+    found = models.discover()
+    exact = [m for m in found if routing.norm(m["name"]) == want]
+    if exact:
+        return exact[0]
+    longer = [m for m in found if routing.norm(m["name"]).startswith(want + "-")]
+    return longer[0] if len(longer) == 1 else None
+
+
+async def _instance_busy(inst: dict) -> bool:
+    """Is it answering someone right now? Asked of llama-server's /slots;
+    a server that cannot say is taken to be idle."""
+    try:
+        async with httpx.AsyncClient(timeout=3.0) as c:
+            r = await c.get(f"http://{procs.llama_probe_host()}:{inst['port']}/slots")
+        return r.status_code == 200 and any(
+            isinstance(x, dict) and x.get("is_processing") for x in r.json())
+    except (httpx.HTTPError, ValueError, TypeError):
+        return False
+
+
+async def _autoload_victims(keep: str, recent: dict) -> list:
+    """The models that may be stopped for room, least recently asked for
+    first: not pinned, embedding, started outside the deck's ports, or
+    mid-answer."""
+    def started(inst):
+        try:
+            return psutil.Process(inst["pid"]).create_time()
+        except (psutil.Error, KeyError, TypeError):
+            return 0.0
+    rows = []
+    for inst in await asyncio.to_thread(procs.llama_instances):
+        alias = inst.get("alias")
+        if not alias or alias == keep or inst.get("embeddings") or not inst.get("pid") \
+                or inst.get("port") not in config.LLAMA_PORTS or routing.is_pinned(alias):
+            continue
+        used = recent.get(alias)
+        rows.append((max(used if isinstance(used, (int, float)) else 0.0,
+                         await asyncio.to_thread(started, inst)), inst))
+    return [inst for _, inst in sorted(rows, key=lambda r: r[0])
+            if not await _instance_busy(inst)]
+
+
+def _could_fit(model: dict, victims: list) -> bool:
+    """Would stopping every one of them free enough? Stopping models for
+    one that still cannot fit would cost them for nothing."""
+    g = sysinfo.gpu()
+    total, used = g.get("vram_total_bytes"), g.get("vram_used_bytes")
+    if not total:
+        return True
+    freed = 0
+    for inst in victims:
+        m = models.by_name(inst.get("alias") or "")
+        freed += (m or {}).get("vram_bytes") or 0
+    return (model.get("vram_bytes") or 0) * 1.1 <= total - (used or 0) + freed
+
+
+async def _launcher_idle(deadline: float) -> bool:
+    while _launcher.running or _launcher._claimed:
+        if time.monotonic() > deadline:
+            return False
+        await asyncio.sleep(0.5)
+    return True
+
+
+@app.post("/api/internal/load")
+async def internal_load(body: dict):
+    name = body.get("model") if isinstance(body.get("model"), str) else ""
+    recent = body.get("recent") if isinstance(body.get("recent"), dict) else {}
+    cfg = routing.autoload()
+    if not cfg["enabled"]:
+        raise HTTPException(409, "load on request is off")
+    model = await asyncio.to_thread(_autoload_model, name)
+    if model is None:
+        raise HTTPException(404, f"no model named '{name}' on this machine")
+    deadline = time.monotonic() + cfg["timeout"]
+    async with _autoload_lock:
+        serving = lambda: any(i.get("alias") == model["name"] for i in procs.llama_instances())
+        if not await _launcher_idle(deadline):
+            raise HTTPException(504, "another launch did not finish in time")
+        if await asyncio.to_thread(serving):         # loaded while this one waited
+            return {"model": model["name"], "loaded": False, "stopped": []}
+        eff = await asyncio.to_thread(modelprefs.resolve, model["name"], {}, model)
+        spec = "auto" if eff["spec"] == "mtp" else eff["spec"]
+        stopped = []
+        while True:
+            try:
+                await _launcher.start(
+                    model_name=model["name"], backend=eff["backend"],
+                    ctx=int(eff["ctx"] or config.CTX_DEFAULT), slots=max(1, int(eff["slots"] or 1)),
+                    thinking=eff["thinking"], spec=spec, replace=False, force=False)
+                break
+            except MemoryError as e:
+                victims = await _autoload_victims(model["name"], recent) if cfg["evict"] else []
+                fits = bool(victims) and await asyncio.to_thread(_could_fit, model, victims)
+                victim = victims[0] if fits else None
+                if victim is None:
+                    why = ("making room is switched off" if not cfg["evict"]
+                           else "stopping every model that may be stopped would still not make enough room"
+                           if victims else
+                           "nothing may be stopped to make room: every other model is pinned, "
+                           "an embedding server, or answering someone")
+                    _autoload_note(f"{model['name']} not loaded: it does not fit, and {why}")
+                    raise HTTPException(507, f"'{model['name']}' does not fit beside what is running ({e}); {why}")
+                if not await asyncio.to_thread(procs.stop_pid, victim["pid"]):
+                    raise HTTPException(500, f"could not stop {victim['alias']} to make room")
+                stopped.append(victim["alias"])
+                _autoload_note(f"stopped {victim['alias']} (least recently used) to make room for {model['name']}")
+                await asyncio.sleep(2.0)             # the driver hands the memory back a moment later
+            except (LookupError, FileNotFoundError, ValueError, RuntimeError) as e:
+                _autoload_note(f"{model['name']} not loaded: {e}")
+                raise HTTPException(409, f"could not load '{model['name']}': {e}")
+        _autoload_note(f"loading {model['name']} for a request"
+                       + (f" (after stopping {', '.join(stopped)})" if stopped else ""))
+        if not await _launcher_idle(deadline + 5):
+            raise HTTPException(504, f"'{model['name']}' was not ready within {cfg['timeout']} seconds; it is still loading")
+        if _launcher.returncode != 0:
+            tail = " | ".join(_launcher.status()["lines"][-3:])
+            _autoload_note(f"{model['name']} failed to load")
+            raise HTTPException(502, f"'{model['name']}' failed to load: {tail}")
+        _autoload_note(f"{model['name']} is ready")
+        return {"model": model["name"], "loaded": True, "stopped": stopped}
 
 
 @app.post("/api/routing/test")

@@ -2702,6 +2702,34 @@ says which model a prompt would go to, and by which rule, without
 sending it; the proxy log says the same for real requests (<code>[route] router 'auto' -&gt; … (rule 2)</code>). Routers read chat, Messages, Responses
 and completion bodies, so they also work for Claude Code and other
 Anthropic clients.</p>
+<p><strong>Load on request.</strong> Off until you switch it on. With it on, a request
+naming a model that is on this machine but not running starts that
+model, with the launch settings saved for it (or the recommended ones
+if it was never launched), and is answered once the model is ready
+instead of getting a 404. The first request waits for the load; later
+ones do not.</p>
+<ul>
+<li>It applies to requests that do work: chat, Messages, completions,
+Responses, embeddings and reranking. A status question (<code>/props</code>,
+<code>/slots</code>, <code>/tokenize</code>, <code>/v1/models</code>) never starts anything, and
+neither does a name that matches no model on disk.</li>
+<li>If the model does not fit beside what is running, the model that was
+asked for least recently is stopped first, then the next, until it
+fits. Never stopped: a <strong>pinned</strong> model, an embedding server, a
+server outside the dashboard's port range, and a model in the middle
+of an answer. If stopping all the others still would not make room,
+nothing is stopped and the request gets a 503 saying so.</li>
+<li>One load at a time. A request for a model that is already loading
+waits for it; the wait is capped (600 seconds by default), after
+which the request gets a 504 while the model keeps loading.</li>
+<li>An alias loads too: when none of its models is serving, the first
+one that can be loaded is.</li>
+<li>The panel lists what was loaded and stopped, and the proxy log has a
+<code>[route] loaded …</code> line per load.</li>
+</ul>
+<p>The proxy asks the dashboard to do the launching, over
+<code>/api/internal/load</code> with the key in <code>proxy_internal.key</code>, so both
+must be running.</p>
 <h3 id="fans"><a class="hash" href="#fans" aria-label="Link to this section">#</a>Fans</h3>
 <p>A Settings panel for the machine's own fans and power mode, on the
 mini PCs built around the Sixunited AXB35-02 board (Corsair AI

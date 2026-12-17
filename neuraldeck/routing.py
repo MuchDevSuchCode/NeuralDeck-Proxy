@@ -11,6 +11,10 @@ the conversation has, or words it mentions. Its rules are read top to
 bottom and the first one that holds decides; when none does, the router's
 default model answers. A rule may send to an alias.
 
+**Load on request** starts a model nobody launched when a request names
+it, stopping the least recently used one first if it would not fit. The
+dashboard does the launching (deck.py); this file holds the switch.
+
 The list is routing.json in the data directory. The proxy re-reads it when
 it changes; nothing restarts.
 """
@@ -47,7 +51,8 @@ def norm(s) -> str:
 
 
 def _blank() -> dict:
-    return {"aliases": [], "routers": []}
+    return {"aliases": [], "routers": [],
+            "autoload": {"enabled": False, "evict": True, "timeout": 600, "pinned": []}}
 
 
 def load() -> dict:
@@ -64,7 +69,9 @@ def load() -> dict:
             try:
                 raw = json.loads(FILE.read_text(encoding="utf-8"))
                 if isinstance(raw, dict):
+                    auto = {**data["autoload"], **(raw.get("autoload") if isinstance(raw.get("autoload"), dict) else {})}
                     data.update({k: raw[k] for k in data if isinstance(raw.get(k), type(data[k]))})
+                    data["autoload"] = auto
             except (OSError, ValueError):
                 pass
         _cache.update(mtime=mtime, data=data)
@@ -323,3 +330,36 @@ def route(model, payload):
         if _holds(rule["when"], f):
             return rule["model"], n
     return router["default"], None
+
+
+# ── load on request ──────────────────────────────────────────────────────
+
+def set_autoload(enabled=None, evict=None, timeout=None, pinned=None) -> dict:
+    data = json.loads(json.dumps(load()))
+    auto = data["autoload"]
+    for key, val in (("enabled", enabled), ("evict", evict)):
+        if val is not None:
+            if not isinstance(val, bool):
+                raise RoutingError(f"{key} must be true or false")
+            auto[key] = val
+    if timeout is not None:
+        if isinstance(timeout, bool) or not isinstance(timeout, int) or not 30 <= timeout <= 3600:
+            raise RoutingError("the wait must be between 30 and 3600 seconds")
+        auto["timeout"] = timeout
+    if pinned is not None:
+        if isinstance(pinned, str):
+            pinned = re.split(r"[,\n]", pinned)
+        if not isinstance(pinned, list) or len(pinned) > 64:
+            raise RoutingError("pinned must be a list of model names")
+        auto["pinned"] = [_model(m, "each pinned model") for m in pinned if isinstance(m, str) and m.strip()]
+    _save(data)
+    return auto
+
+
+def autoload() -> dict:
+    return load()["autoload"]
+
+
+def is_pinned(alias) -> bool:
+    want = norm(alias)
+    return any(norm(p) == want or want.startswith(norm(p) + "-") for p in autoload()["pinned"])

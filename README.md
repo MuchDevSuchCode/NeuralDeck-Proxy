@@ -1743,6 +1743,35 @@ router 'auto' -> … (rule 2)`). Routers read chat, Messages, Responses
 and completion bodies, so they also work for Claude Code and other
 Anthropic clients.
 
+**Load on request.** Off until you switch it on. With it on, a request
+naming a model that is on this machine but not running starts that
+model, with the launch settings saved for it (or the recommended ones
+if it was never launched), and is answered once the model is ready
+instead of getting a 404. The first request waits for the load; later
+ones do not.
+
+* It applies to requests that do work: chat, Messages, completions,
+  Responses, embeddings and reranking. A status question (`/props`,
+  `/slots`, `/tokenize`, `/v1/models`) never starts anything, and
+  neither does a name that matches no model on disk.
+* If the model does not fit beside what is running, the model that was
+  asked for least recently is stopped first, then the next, until it
+  fits. Never stopped: a **pinned** model, an embedding server, a
+  server outside the dashboard's port range, and a model in the middle
+  of an answer. If stopping all the others still would not make room,
+  nothing is stopped and the request gets a 503 saying so.
+* One load at a time. A request for a model that is already loading
+  waits for it; the wait is capped (600 seconds by default), after
+  which the request gets a 504 while the model keeps loading.
+* An alias loads too: when none of its models is serving, the first
+  one that can be loaded is.
+* The panel lists what was loaded and stopped, and the proxy log has a
+  `[route] loaded …` line per load.
+
+The proxy asks the dashboard to do the launching, over
+`/api/internal/load` with the key in `proxy_internal.key`, so both
+must be running.
+
 ### Fans
 
 A Settings panel for the machine's own fans and power mode, on the

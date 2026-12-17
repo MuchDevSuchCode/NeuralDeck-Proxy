@@ -1874,6 +1874,24 @@ input:user-invalid { border-color:var(--critical); }
         <button onclick="rtTest()">Test</button>
       </div>
     </div>
+    <h3 class="rt-h">Load on Request</h3>
+    <div class="advisory" style="margin:0 0 10px">
+      When a request names a model that is on this machine but not running, start it with its saved launch settings and
+      answer once it is ready, instead of refusing. The first request waits for the load. If the model does not fit beside
+      what is running, the model that was asked for least recently is stopped first; pinned models, embedding servers and a
+      model in the middle of an answer are never stopped.
+    </div>
+    <div class="rs-new">
+      <label style="cursor:pointer"><input type="checkbox" id="rt-au-on" onchange="rtAutoSave()"> Load models on request</label>
+      <label style="cursor:pointer"><input type="checkbox" id="rt-au-evict" onchange="rtAutoSave()"> Stop the least recently used model to make room</label>
+      <label>Wait up to <input id="rt-au-timeout" class="pl-input" type="number" min="30" max="3600" step="30" style="width:84px" aria-label="Seconds to wait for a load" onchange="rtAutoSave()"> seconds</label>
+    </div>
+    <div class="rs-new">
+      <input id="rt-au-pinned" class="pl-input" placeholder="Pinned models (never stopped), separated by commas" aria-label="Pinned models" list="rt-models" autocapitalize="off" spellcheck="false"
+        onkeydown="if(event.key==='Enter')rtAutoSave(true)">
+      <button onclick="rtAutoSave(true)">Save Pinned</button>
+    </div>
+    <div class="sub" id="rt-au-log" style="margin-top:8px; white-space:pre-line"></div>
     <div class="sub" id="rt-result" role="status" style="margin-top:8px"></div>
   </div>
   <div class="panel" id="fan-panel" style="margin-bottom:12px">
@@ -5246,6 +5264,12 @@ function rtRender(){
     +`<td class="tok-acts"><button data-act="edit" data-name="${escA(r.name)}">Edit</button>`
     +`<button class="danger" data-act="remove" data-name="${escA(r.name)}">Remove</button></td></tr>`).join("");
   $("rt-ro-wrap").hidden=!d.routers.length;
+  const au=d.autoload;
+  $("rt-au-on").checked=au.enabled; $("rt-au-evict").checked=au.evict; $("rt-au-evict").disabled=!au.enabled;
+  if(document.activeElement!==$("rt-au-timeout")) $("rt-au-timeout").value=au.timeout;
+  if(document.activeElement!==$("rt-au-pinned")) $("rt-au-pinned").value=au.pinned.join(", ");
+  $("rt-au-log").textContent=au.log.slice(-6).reverse().map(l=>{ const t=new Date(l.ts*1000);
+    return `${String(t.getHours()).padStart(2,"0")}:${String(t.getMinutes()).padStart(2,"0")}  ${l.text}`; }).join("\n");
   $("rt-test").hidden=!d.routers.length;
   const keep=$("rt-test-name").value;
   $("rt-test-name").innerHTML=d.routers.map(r=>`<option${r.name===keep?" selected":""}>${escH(r.name)}</option>`).join("");
@@ -5255,6 +5279,7 @@ function rtState(){
   const d=rtData, parts=[];
   if(d.aliases.length) parts.push(`${d.aliases.length} alias${d.aliases.length===1?"":"es"}`);
   if(d.routers.length) parts.push(`${d.routers.length} router${d.routers.length===1?"":"s"}`);
+  if(d.autoload.enabled) parts.push("loads on request");
   $("rt-state").textContent=parts.join(" · ")||"none"; $("rt-state").className="meta "+(parts.length?"on":"");
 }
 async function rtSend(url,method,body,done){
@@ -5340,6 +5365,11 @@ $("rt-ro-rows").addEventListener("click",async e=>{
   await rtSend("/api/routing/routers/"+encodeURIComponent(b.dataset.name),"DELETE",undefined,`Router ${b.dataset.name} removed.`);
   if(rtRouterOld===b.dataset.name) rtRouterEdit(false,true);
 });
+async function rtAutoSave(pinned){
+  const body={enabled:$("rt-au-on").checked, evict:$("rt-au-evict").checked, timeout:Math.round(+$("rt-au-timeout").value)};
+  if(pinned) body.pinned=$("rt-au-pinned").value;
+  if(!await rtSend("/api/routing/autoload","POST",body,pinned?"Pinned models saved.":body.enabled?"Models load on request.":"Load on request is off.")) rtLoad();
+}
 async function rtTest(){
   rtSay("");
   try{ const r=await api("/api/routing/test","POST",{name:$("rt-test-name").value,text:$("rt-test-text").value,
