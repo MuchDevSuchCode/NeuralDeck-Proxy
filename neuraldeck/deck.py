@@ -55,7 +55,7 @@ from starlette.background import BackgroundTask
 
 from . import __version__
 from . import (bench, chats, config, connections, fans, gguf, integrations, mcphost, launcher, llama_log, modelprefs, models, musicref, procs, profiles, remotes, routing, scheduler,
-               tools, services, settings, sysinfo, tokens, users)
+               tools, services, settings, sysinfo, tokens, usage, users)
 
 STATIC_DIR = Path(__file__).resolve().parent / "static"
 
@@ -305,7 +305,7 @@ _VIEW_OF_PATH = [
     (re.compile(r"^/api/(settings|browse|restart)"), "settings"),
     (re.compile(r"^/api/music/"), "music"),
 ]
-_ADMIN_RE = re.compile(r"^/api/(users|tokens|remotes|fans|routing)")
+_ADMIN_RE = re.compile(r"^/api/(users|tokens|remotes|fans|routing|usage)")
 _VIEW_NAMES = {"dash": "Dashboard", "chat": "Lumen", "prompt": "Prompt Lab",
                "bench": "Benchmarks", "settings": "Settings", "music": "Music"}
 
@@ -2147,7 +2147,11 @@ def _auth_header(request: Request) -> dict:
     if a:
         return {"Authorization": a}
     if tokens.required():
-        return {"Authorization": f"Bearer {tokens.internal_key()}"}
+        # the account is named so the usage tally can count it; the proxy
+        # believes this header only beside the dashboard's own key
+        who = _user(request).get("name") or ""
+        return {"Authorization": f"Bearer {tokens.internal_key()}",
+                **({"X-NeuralDeck-User": who} if who else {})}
     return {}
 
 
@@ -2443,6 +2447,12 @@ async def routing_test(body: dict):
     f = routing.facts(payload)
     f.pop("text")
     return {"model": routed[0], "rule": routed[1], "alias_of": routing.alias_targets(routed[0]), "facts": f}
+
+
+@app.get("/api/usage")
+async def usage_get(days: int = 30):
+    """Tokens read and written through the proxy, per caller and model."""
+    return await asyncio.to_thread(usage.summary, min(400, max(1, days)))
 
 
 # Fans and power mode: the board's embedded controller, through the

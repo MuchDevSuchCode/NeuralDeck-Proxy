@@ -277,6 +277,8 @@
   .rt-h:first-of-type { margin-top:0; }
   #rt-panel td code { overflow-wrap:anywhere; }
   .rs-new[hidden] { display:none; }
+  .us-grid { display:grid; grid-template-columns:repeat(auto-fit, minmax(min(100%, 420px), 1fr)); gap:12px; margin-top:10px; }
+  .us-grid td:first-child { overflow-wrap:anywhere; }
   .rt-rule { display:flex; gap:8px; margin-top:8px; align-items:center; flex-wrap:wrap; }
   .rt-rule select { flex:0 1 250px; min-width:0; } .rt-rule .v { flex:1 1 110px; min-width:0; max-width:240px; } .rt-rule .m { flex:2 1 200px; min-width:0; }
   .rt-rule .n { color:var(--muted); font-variant-numeric:tabular-nums; width:1.4em; text-align:right; }
@@ -332,7 +334,7 @@
   .ubadge { display:inline-block; font-size:9.5px; padding:0 5px; margin-left:6px; border:1px solid var(--yellow);
     color:var(--yellow); border-radius:3px; letter-spacing:.5px; vertical-align:1px; }
   /* a non-admin account: accounts and proxy tokens are admin-only */
-  body.role-user :is(#tok-panel, #users-panel, #fan-panel, #rt-panel) { display:none !important; }
+  body.role-user :is(#tok-panel, #users-panel, #fan-panel, #rt-panel, #us-panel) { display:none !important; }
   .acc { display:inline-flex; gap:10px; flex-wrap:wrap; }
   .acc label { display:inline-flex; align-items:center; gap:4px; font-size:11.5px; color:var(--ink-2); cursor:pointer; white-space:nowrap; }
   .acc label.adm { color:var(--pink); font-weight:600; }
@@ -1793,6 +1795,23 @@ input:user-invalid { border-color:var(--critical); }
       <input id="tok-name" class="pl-input" placeholder="Name, e.g. laptop or Claude Code" aria-label="Token name" maxlength="64"
         onkeydown="if(event.key==='Enter')tokCreate()">
       <button class="primary" onclick="tokCreate()">Generate Token</button>
+    </div>
+  </div>
+  <div class="panel" id="us-panel" style="margin-bottom:12px">
+    <h2>Usage <span class="meta" id="us-state"></span></h2>
+    <div class="advisory" style="margin:0 0 10px">
+      Tokens read (prompts) and written (answers) through the proxy, counted per caller and per model. A caller is a proxy
+      token, or an account using the dashboard. Only counts are kept, never prompts or answers.
+    </div>
+    <div class="rs-new" style="margin-top:0">
+      <select id="us-days" onchange="usLoad()" aria-label="Period">
+        <option value="1">Today</option><option value="7">Last 7 days</option><option value="30" selected>Last 30 days</option><option value="365">Last 12 months</option>
+      </select>
+      <span class="sub" id="us-total"></span>
+    </div>
+    <div class="us-grid" id="us-grid" hidden>
+      <div class="tblwrap"><table><thead><tr><th>Caller</th><th class="num">Requests</th><th class="num">Prompt Tokens</th><th class="num">Generated Tokens</th></tr></thead><tbody id="us-callers"></tbody></table></div>
+      <div class="tblwrap"><table><thead><tr><th>Model</th><th class="num">Requests</th><th class="num">Prompt Tokens</th><th class="num">Generated Tokens</th></tr></thead><tbody id="us-models"></tbody></table></div>
     </div>
   </div>
   <div class="panel" id="rs-panel" style="margin-bottom:12px">
@@ -3624,7 +3643,7 @@ function setView(v){
   // unsaved edits survive a trip to another tab: only (re)load settings
   // when there is nothing pending
   if(v==="settings"&&(was!=="settings")&&(!stSchema||!Object.keys(stDirty).length))stLoad();
-  if(v==="settings"&&was!=="settings"){ tokLoad(); rsLoad(); rtLoad(); fanLoad(); }
+  if(v==="settings"&&was!=="settings"){ tokLoad(); usLoad(); rsLoad(); rtLoad(); fanLoad(); }
   if(v==="dash")refreshLog();
   if(v==="chat")chatShow();
   if(v==="music")muShow(); else muHide();
@@ -5241,6 +5260,19 @@ async function userDelete(name){
 
 /* ---------- remote servers ---------- */
 let rsData=null, rsEditing=null;
+// Usage: tokens through the proxy per caller and model.
+async function usLoad(){
+  let d; try{ d=await api("/api/usage?days="+$("us-days").value,"GET",undefined,{quiet:true}); }
+  catch(e){ $("us-panel").hidden=true; return; }
+  $("us-panel").hidden=false;
+  const n=v=>v.toLocaleString(), t=d.total;
+  $("us-state").textContent=t.requests?n(t.requests)+" request"+(t.requests===1?"":"s"):"none yet"; $("us-state").className="meta "+(t.requests?"on":"");
+  $("us-total").textContent=t.requests?`${n(t.prompt)} prompt tokens read · ${n(t.completion)} tokens generated`:"Nothing has been counted in this period.";
+  const rows=list=>list.map(r=>`<tr><td>${escH(r.name)}</td><td class="num">${n(r.requests)}</td><td class="num">${n(r.prompt)}</td><td class="num">${n(r.completion)}</td></tr>`).join("");
+  $("us-callers").innerHTML=rows(d.by_caller); $("us-models").innerHTML=rows(d.by_model);
+  $("us-grid").hidden=!t.requests;
+}
+
 // Routing: aliases (and more) the proxy resolves to a model.
 let rtData=null, rtAliasOld=null;
 function rtSay(text,kind){ const el=$("rt-result"); el.textContent=text||""; el.style.color=kind==="err"?"var(--critical)":""; }

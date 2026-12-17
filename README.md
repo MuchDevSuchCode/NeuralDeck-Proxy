@@ -1701,6 +1701,35 @@ is fine) and, when it wants one, an API key.
   export. The proxy re-reads it when it changes, so nothing restarts.
   Only an administrator sees or changes it.
 
+### Usage
+
+A Settings panel with how many tokens went through the proxy: prompt
+tokens read and tokens generated, per caller and per model, for today,
+the last 7 or 30 days, or the last 12 months. Only an administrator
+sees it.
+
+* A **caller** is a proxy token (by its name), an account's own token,
+  or an account using the dashboard (Lumen, Prompt Lab), shown as
+  `name (dashboard)`. The dashboard's own work (chat titles, scheduled
+  tasks) is `dashboard`; while the proxy takes requests without a
+  token, everything is `no token`.
+* The figures are the ones the model server reports with each answer:
+  the `usage` block, or llama-server's `timings` at the end of a
+  stream. Cached prompt tokens count as read. A request that failed
+  before any answer is not counted. A model on a remote server is
+  listed as `server-name/model`.
+* Chat, Messages, completions, Responses, embeddings and reranking are
+  counted; speech, transcription and images are not.
+* Only counts are kept, never a prompt or an answer: `usage.json` in
+  the data directory holds one total per day, caller and model, for
+  the last 400 days.
+* `GET /neuraldeck/metrics` on the proxy gives the same counters since
+  the proxy started in Prometheus format (`neuraldeck_requests_total`,
+  `neuraldeck_prompt_tokens_total`,
+  `neuraldeck_completion_tokens_total`, labelled `caller` and
+  `model`). It needs a proxy token like everything else; `/metrics`
+  is still the model server's own.
+
 ### Routing
 
 A Settings panel for names the proxy answers to that are not models
@@ -1999,6 +2028,7 @@ neuraldeck/
 ├── proxy_tokens.json      ← proxy auth tokens (hash and secret); mode 0600
 ├── proxy_internal.key     ← the dashboard's own key for the proxy; mode 0600
 ├── remote_servers.json    ← other OpenAI-compatible servers the proxy routes to, with their keys; mode 0600
+├── usage.json             ← tokens through the proxy per day, caller and model (counts only)
 ├── routing.json           ← aliases and other routing set in Settings → Routing
 ├── fans.json              ← fan modes, curves and power mode, applied again at start (AXB35-02 boards)
 ├── chats/<account>/       ← each account's saved chats, one JSON file per chat; mode 0600

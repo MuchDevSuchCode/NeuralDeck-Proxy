@@ -46,7 +46,7 @@ from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import JSONResponse, Response, StreamingResponse
 from starlette.background import BackgroundTask
 
-from . import config, remotes, routing, tokens
+from . import config, remotes, routing, tokens, usage
 from .speech_text import speakable
 
 LLAMA_ENDPOINT = config.LLAMA_ENDPOINT
@@ -123,7 +123,7 @@ def _discovery_lock() -> asyncio.Lock:
 _HOP_HEADERS = {"connection", "keep-alive", "transfer-encoding", "upgrade",
                 "host", "content-length", "proxy-authenticate",
                 "proxy-authorization", "te", "trailer", "date", "server",
-                "expect"}
+                "expect", "x-neuraldeck-user"}
 # Also dropped when the proxy re-serializes the body itself: the type is
 # httpx's to set, and a client's accept-encoding could ask for a compression
 # httpx cannot decode.
@@ -714,6 +714,7 @@ async def lifespan(app: FastAPI):
     try:
         yield
     finally:
+        usage.flush()
         if _shared["client"] is not None:
             await _shared["client"].aclose()
 
@@ -819,6 +820,10 @@ async def require_token(request: Request, call_next):
     if row is None:
         return _unauthorized(path)
     tokens.touch(row["id"])
+    # who the usage tally counts this for; the dashboard, which calls with
+    # its own key, says which account it is acting for
+    usage.caller.set(usage.caller_label(
+        row, request.headers.get("x-neuraldeck-user", "")[:64] if row.get("internal") else ""))
     return await call_next(request)
 
 
@@ -1124,16 +1129,29 @@ async def multimodal(
 
         headers = _target_headers(request, target, _REBODY_HEADERS)
         if stream:
-            return await stream_llama(payload, endpoint, headers)
-        return await forward_llama(payload, endpoint, headers)
+            return await stream_llama(payload, endpoint, headers, _meter(target))
+        return await forward_llama(payload, endpoint, headers, _meter(target))
     finally:
         # Frames and transcripts are in memory by now, so the uploads go
         # whatever happens next — stream, plain answer or error.
         await asyncio.to_thread(shutil.rmtree, tmpdir, True)
 
 
+def _meter(target: dict):
+    """A tally for one request to this instance (usage.py)."""
+    name = target.get("alias") or "unknown"
+    return usage.Meter(f"{target['remote']}/{name}" if target.get("remote") else name)
+
+
+@app.get("/neuraldeck/metrics")
+async def own_metrics():
+    """The proxy's own counters since it started, for Prometheus: requests
+    and tokens per caller and model. (/metrics is the model server's.)"""
+    return Response(usage.prometheus(), media_type="text/plain; version=0.0.4")
+
+
 async def forward_llama(payload: dict, endpoint: str = None,
-                        headers: Optional[dict] = None) -> JSONResponse:
+                        headers: Optional[dict] = None, meter=None) -> JSONResponse:
     endpoint = endpoint or LLAMA_ENDPOINT
     try:
         resp = await _http().post(endpoint, json=payload, headers=headers,
@@ -1143,13 +1161,17 @@ async def forward_llama(payload: dict, endpoint: str = None,
     if resp.status_code != 200:
         return _upstream_error(resp.status_code, resp.content, "LLM")
     try:
-        return JSONResponse(content=resp.json())
+        body = resp.json()
     except ValueError:
         raise HTTPException(502, f"LLM backend at {endpoint} returned a non-JSON body")
+    if meter is not None:
+        meter.feed(resp.content)
+        meter.done()
+    return JSONResponse(content=body)
 
 
 async def stream_llama(payload: dict, endpoint: str = None,
-                       headers: Optional[dict] = None) -> Response:
+                       headers: Optional[dict] = None, meter=None) -> Response:
     """Open the upstream stream before answering, so a backend error (bad
     request, context overflow, model still loading) reaches the client with
     its real status instead of inside an HTTP 200 event stream."""
@@ -1173,6 +1195,8 @@ async def stream_llama(payload: dict, endpoint: str = None,
     async def relay():
         try:
             async for chunk in resp.aiter_bytes():
+                if meter is not None:
+                    meter.feed(chunk)
                 yield chunk
         except httpx.HTTPError as e:
             # Headers are long gone, so the failure travels in-band, in the
@@ -1185,6 +1209,8 @@ async def stream_llama(payload: dict, endpoint: str = None,
                 "type": "timeout" if timeout else "backend_error",
                 "code": 504 if timeout else 502}}) + "\n\n"
         finally:
+            if meter is not None:
+                meter.done()           # a stream cut short still cost what it read
             await resp.aclose()
 
     # The background close covers a client that disconnects before the
@@ -1499,14 +1525,14 @@ async def chat_completions(request: Request):
 
     headers = _target_headers(request, target, _REBODY_HEADERS)
     if body.get("stream"):
-        return await stream_llama(body, endpoint, headers)
-    return await forward_llama(body, endpoint, headers)
+        return await stream_llama(body, endpoint, headers, _meter(target))
+    return await forward_llama(body, endpoint, headers, _meter(target))
 
 
 async def _relay_to(base: str, request: Request, path: str, backend_name: str,
                     content: Optional[bytes] = None,
                     timeout: httpx.Timeout = _LLAMA_T,
-                    target: Optional[dict] = None) -> StreamingResponse:
+                    target: Optional[dict] = None, meter=None) -> StreamingResponse:
     client = _http()
     remote = bool(target and target.get("remote"))
     upstream = client.build_request(
@@ -1521,6 +1547,8 @@ async def _relay_to(base: str, request: Request, path: str, backend_name: str,
     async def body():
         try:
             async for chunk in resp.aiter_raw():
+                if counting:
+                    meter.feed(chunk)
                 yield chunk
         except httpx.HTTPError as e:
             # Status and headers are already sent; all that's left is to end
@@ -1528,8 +1556,14 @@ async def _relay_to(base: str, request: Request, path: str, backend_name: str,
             print(f"[relay] {backend_name} {path}: backend failed mid-response "
                   f"({type(e).__name__}: {e})", flush=True)
         finally:
+            if counting:
+                meter.done()
             await resp.aclose()
 
+    # the tally reads the body as text, so only an answer sent uncompressed
+    # (which is what a model server sends) is counted
+    counting = (meter is not None and resp.status_code == 200
+                and not resp.headers.get("content-encoding"))
     return StreamingResponse(
         body(), status_code=resp.status_code,
         headers={k: v for k, v in resp.headers.items()
@@ -1642,7 +1676,8 @@ async def _route_anthropic_inner(request: Request, path: str) -> StreamingRespon
             and _crucible_messages(payload):
         content = json.dumps(payload).encode()
     return await _relay_to(target["base"], request, path, "LLM", content=content,
-                           target=target)
+                           target=target,
+                           meter=_meter(target) if path == "/v1/messages" else None)
 
 
 @app.post("/v1/messages")
@@ -1799,7 +1834,8 @@ async def passthrough(request: Request, path: str):
             except (ValueError, UnicodeDecodeError):
                 pass
     return await _relay_to(target["base"], request, f"/{path}", "LLM",
-                           content=content, target=target)
+                           content=content, target=target,
+                           meter=_meter(target) if model and path.strip("/") in _LOADS else None)
 
 
 # Endpoints that generate text, which an embedding server can't do.
