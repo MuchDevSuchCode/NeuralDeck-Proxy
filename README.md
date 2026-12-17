@@ -1,8 +1,11 @@
 # NeuralDeck-Proxy
 
-A local LLM control room for [llama.cpp](https://github.com/ggml-org/llama.cpp)
-and [vLLM](https://github.com/vllm-project/vllm), in one Python package that
-runs on **Linux and Windows** (macOS for everything but GPU telemetry).
+A local LLM control room for [llama.cpp](https://github.com/ggml-org/llama.cpp),
+[vLLM](https://github.com/vllm-project/vllm) and
+[Crucible](https://github.com/jaedync/crucible-strix-halo), in one Python
+package that runs on **Linux and Windows** (macOS for everything but GPU
+telemetry). Ubuntu has [an installer of its own](#ubuntu) that sets it up
+as a service.
 
 * **Dashboard**: live CPU/GPU/VRAM/thermal telemetry, every running
   model server with the flags it was launched with, KV-cache occupancy, a
@@ -36,14 +39,33 @@ runs on **Linux and Windows** (macOS for everything but GPU telemetry).
   measured per run.
 * **Benchmarks**: every request through the stack is recorded, from the
   Prompt Lab, from a standard prompt, or from any other client on your
-  network. Compare models, backends and speculation settings on medians.
+  network. Compare models, backends, speculation settings and power modes
+  on medians, or against a baseline row you choose.
+* **Images and music**: an image tab over stable-diffusion.cpp, and a
+  Music tab that writes and renders songs, matches a reference song and
+  scores the likeness.
 * **Settings**: point NeuralDeck at your model folders and server builds
   from the page itself, with a file picker, validation, and an honest
   account of which changes apply at once and which need a restart.
 * **Multimodal proxy**: one OpenAI- and Anthropic-compatible endpoint in
   front of every model you have running. It routes by model name,
   transcribes audio through whisper.cpp, turns video into frames for vision
-  models, and relays speech synthesis.
+  models, and relays speech synthesis. It also:
+  * speaks **Ollama's API** and is an **MCP server**, for clients and
+    agents that want those instead;
+  * gives models stable names (**aliases** with standby models),
+    picks a model from the request (**routers**), and can **load a model
+    when a request names it**, stopping the least recently used one to
+    make room;
+  * routes to **other OpenAI-compatible servers** on your network as if
+    their models were local;
+  * counts **tokens per caller and model**, on a Settings panel and as
+    Prometheus metrics.
+* **`neuraldeck launch`**: starts Claude Code or Codex against the proxy
+  with the address, token and model already set.
+* **Model upkeep**: download from Hugging Face in the dashboard, and
+  check what you downloaded for newer files there.
+* **Fans and power mode**, on mini PCs with the Sixunited AXB35-02 board.
 
 > **Sign-in is on by default.** The first start creates an `admin` account
 > and prints its password to the log (and to a file in the data directory);
@@ -63,6 +85,7 @@ runs on **Linux and Windows** (macOS for everything but GPU telemetry).
 * [The dashboard](#the-dashboard)
 * [Getting models](#getting-models)
 * [Choosing a quantisation](#choosing-a-quantisation)
+* [Image generation](#image-generation)
 * [Prompt Lab](#prompt-lab)
 * [Benchmarks](#benchmarks)
 * [Music](#music)
@@ -103,6 +126,10 @@ what it found on your machine and opens the dashboard at
 
 Afterwards, start it again any time with `neuraldeck up --open`.
 
+On **Ubuntu**, `./install-ubuntu.sh` does the same and also installs the
+system packages and sets NeuralDeck up as a service that starts at boot
+(see [Ubuntu](#ubuntu)).
+
 ## How it fits together
 
 ```
@@ -125,6 +152,9 @@ Afterwards, start it again any time with `neuraldeck up --open`.
   restarts.
 * The **dashboard** is a separate port that observes the whole stack,
   launches and stops models, and records benchmarks.
+* **Remote servers** you add (another NeuralDeck, or anything
+  OpenAI-compatible) are routed to by the same proxy; their models show
+  up beside the local ones.
 
 ## Requirements
 
@@ -191,6 +221,70 @@ Nothing is installed system-wide: everything lives in the virtual
 environment, plus a config file, logs and benchmark history in your user
 data directory.
 
+### Ubuntu
+
+`install-ubuntu.sh` is the whole setup for Ubuntu 22.04 and newer (Debian
+works the same). From a checkout:
+
+```bash
+git clone https://github.com/MuchDevSuchCode/NeuralDeck-Proxy.git
+cd NeuralDeck-Proxy
+./install-ubuntu.sh
+```
+
+Or on a machine with nothing on it yet, which fetches the code into
+`~/NeuralDeck-Proxy` first:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/MuchDevSuchCode/NeuralDeck-Proxy/main/install-ubuntu.sh | bash
+```
+
+Run it as yourself, not with `sudo`. It:
+
+1. installs the system packages that are missing (`python3-venv`,
+   `python3-pip`, `git`, `curl`, `ffmpeg`), showing you the `sudo apt-get`
+   command and asking first. This is the only step that needs root;
+2. builds the virtual environment in the checkout and installs NeuralDeck
+   into it, with the Hugging Face extras;
+3. adds the `neuraldeck` command to `~/.local/bin`;
+4. sets up two services of your own user, `neuraldeck` (the dashboard) and
+   `neuraldeck-proxy`, starts them, and turns on lingering so they start
+   at boot before you sign in. Model servers the dashboard launched keep
+   running when it restarts;
+5. runs `neuraldeck doctor`, and prints the dashboard's address and where
+   the first admin password is.
+
+| Option | Effect |
+| --- | --- |
+| `--no-apt` | install no system packages; say which are missing and stop |
+| `--no-service` | no services; start it yourself with `neuraldeck up` |
+| `--no-boot` | services that start when you sign in, not at boot |
+| `--no-link` | do not add `~/.local/bin/neuraldeck` |
+| `--dir <path>` | where to fetch the code to (default `~/NeuralDeck-Proxy`) |
+| `--update` | fetch the newest code, reinstall, restart both services |
+| `--print-units` | print the two service files and change nothing |
+| `--uninstall` | remove the services, the command and the virtual environment; keeps your settings, chats and models |
+| `--uninstall --purge` | also delete the data directory, after asking |
+| `-y`, `--yes` | do not ask before `sudo` or before deleting |
+
+Running it again is safe. Day to day:
+
+```bash
+systemctl --user restart neuraldeck neuraldeck-proxy   # after changing code
+journalctl --user -u neuraldeck -f                     # the dashboard's log
+systemctl --user stop neuraldeck neuraldeck-proxy      # stop both
+```
+
+Settings given as `NEURALDECK_…` environment variables when the installer
+runs are written into the services, so `NEURALDECK_DECK_PORT=9000
+./install-ubuntu.sh` keeps that port. Where there is no systemd session
+for your user (a container), it installs everything else and tells you to
+start it with `neuraldeck up`.
+
+GPU drivers, llama.cpp and Docker are not installed for you: build or
+install `llama-server` as its project describes, then add its path under
+**Settings → llama-server builds**.
+
 ### Manually, or into an existing environment
 
 ```bash
@@ -214,7 +308,10 @@ cd NeuralDeck-Proxy
 git pull
 ```
 
-Then restart: press **Ctrl+C** in the terminal running NeuralDeck and start
+On Ubuntu with the services, `./install-ubuntu.sh --update` does all of
+it: fetches the code, reinstalls and restarts both services.
+
+Otherwise restart by hand: press **Ctrl+C** in the terminal running NeuralDeck and start
 it again, and restart the proxy from the **Servers** panel (**Stop**, then
 **Start**). The proxy runs as its own process and survives dashboard
 restarts, so it keeps the old code until you restart it. Model servers
@@ -1925,6 +2022,12 @@ The proxy asks the dashboard to do the launching, over
 `/api/internal/load` with the key in `proxy_internal.key`, so both
 must be running.
 
+**Let MCP clients load and stop models.** Off until you tick it. The
+proxy's [MCP server](#mcp-server) always offers listing, asking and
+usage; with this on it also offers `load_model` and `unload_model`,
+with the same protections as above. It is separate from load on
+request: either can be on without the other.
+
 ### Fans
 
 A Settings panel for the machine's own fans and power mode, on the
@@ -2163,6 +2266,7 @@ neuraldeck/
 ├── workspace/<account>/   ← code projects (one folder each), .pkgs/ (pip installs), .sql/ (scratch databases)
 ├── tasks/<account>.json   ← scheduled prompts
 ├── bench.jsonl            ← benchmark history (newest 5,000 runs)
+├── bench_baselines.json   ← which row of each model the Benchmarks tab compares the others with
 ├── last-model.txt         ← the last model launched
 ├── logs/
 │   ├── <model>.log        ← one per model; the previous run is kept as <model>.log.1
@@ -2218,9 +2322,16 @@ a view the account lacks answers 403.
 | `GET /api/tools`, `POST /api/tools/run` | the deck's built-in chat tools for this account and whether tool calls are on; run one (`{"name", "args"}`) |
 | `GET /api/generated/{file}` | an image or clip a tool made for this account |
 | `POST /api/chat` | same-origin relay to the proxy (used by the Chat tab and Prompt Lab); signs with the dashboard's internal key once tokens are required |
-| `GET /api/bench`, `POST /api/bench`, `POST /api/bench/delete`, `POST /api/bench/clear` | benchmark history |
+| `GET /api/bench`, `POST /api/bench`, `POST /api/bench/delete`, `POST /api/bench/clear` | benchmark history (the `GET` also carries `baselines`) |
+| `POST /api/bench/baseline` | mark a model's baseline row: `{"model", "backend", "spec", "power"}`, or `{"model", "clear": true}` |
 | `GET /api/hf/search`, `/api/hf/files`, `/api/hf/card` | Hugging Face search, file lists and model-card descriptions (`format=gguf\|hf`) |
-| `POST /api/hf/download`, `GET /api/hf/status`, `POST /api/hf/cancel` | the download queue |
+| `POST /api/hf/download`, `GET /api/hf/status`, `POST /api/hf/cancel` | the download queue (`"into": <folder>` on a download puts the files back into a model's own folder) |
+| `POST /api/hf/updates` | compare every downloaded model with its repository: `{"models": [{"name", "repo", "state": "current"\|"update"\|"unknown", "changed", "note"}]}` |
+| `GET /api/remotes`, `POST /api/remotes`, `PUT /api/remotes/{id}`, `DELETE /api/remotes/{id}`, `POST /api/remotes/test`, `POST /api/remotes/{id}/check` | remote servers (admin): list, add (`{"name", "url", "api_key", "enabled"}`), change, remove, try an address before saving, ask one again for its models |
+| `GET /api/routing`, `POST /api/routing/aliases`, `DELETE /api/routing/aliases/{name}`, `POST /api/routing/routers`, `DELETE /api/routing/routers/{name}`, `POST /api/routing/autoload`, `POST /api/routing/test` | routing (admin): everything at once; save or remove an alias or a router; load on request and the MCP switch (`{"enabled", "evict", "timeout", "pinned", "mcp_manage"}`); which model a request would go to |
+| `GET /api/usage?days=N` | the token tally (admin): totals, per day, per caller and per model |
+| `GET /api/fans`, `POST /api/fans/{fan}`, `POST /api/fans/power`, `POST /api/fans/reset` | fans (admin, AXB35-02 boards): state; one fan's mode, level or curves; the power mode; everything back to automatic |
+| `POST /api/internal/load`, `POST /api/internal/unload`, `GET /api/internal/models` | for the proxy only, with the key in `proxy_internal.key`: load on request and the MCP tools |
 
 ## Troubleshooting
 
@@ -2454,9 +2565,18 @@ own tokens and the relay adds none, so generate a proxy token first: the
 proxy is open until one exists. The llama.cpp web UI at the proxy's own
 root is not reachable this way; the Chat tab covers it.
 
+A folder the downloader filled also holds `.neuraldeck-source.json`,
+naming the Hugging Face repository it came from, for the
+[update check](#checking-downloaded-models-for-updates).
+
 ## Uninstall
 
-Stop NeuralDeck, then delete:
+If you installed with `install-ubuntu.sh`, `./install-ubuntu.sh
+--uninstall` stops and removes the two services, the `neuraldeck` command
+and the virtual environment, and keeps your data; add `--purge` to delete
+the data directory too. The checkout folder is yours to delete after.
+
+Otherwise, stop NeuralDeck, then delete:
 
 * the checkout folder, which holds the default `venv`;
 * the virtual environment you chose with `--dir` / `-Dir`, if you did;

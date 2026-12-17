@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>NeuralDeck-Proxy · documentation</title>
-<meta name="description" content="A local LLM control room for llama.cpp and vLLM, in one Python package that runs on Linux and Windows (macOS for everything but GPU telemetry).">
+<meta name="description" content="A local LLM control room for llama.cpp, vLLM and Crucible, in one Python package that runs on Linux and Windows (macOS for everything but GPU telemetry). Ubuntu has an installer of its own that sets it up as a service.">
 <meta name="color-scheme" content="light dark">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%230d1420'/%3E%3Cpath d='M7 22V10l9 7 9-7v12' fill='none' stroke='%2300d4c4' stroke-width='3' stroke-linejoin='round'/%3E%3C/svg%3E">
 <script>
@@ -197,7 +197,7 @@
 <section class="hero" id="top">
   <div class="hero-inner">
     <h1>Neural<span>Deck</span>-Proxy</h1>
-    <p class="lead">A local LLM control room for <a href="https://github.com/ggml-org/llama.cpp">llama.cpp</a> and <a href="https://github.com/vllm-project/vllm">vLLM</a>, in one Python package that runs on <strong>Linux and Windows</strong> (macOS for everything but GPU telemetry).</p>
+    <p class="lead">A local LLM control room for <a href="https://github.com/ggml-org/llama.cpp">llama.cpp</a>, <a href="https://github.com/vllm-project/vllm">vLLM</a> and <a href="https://github.com/jaedync/crucible-strix-halo">Crucible</a>, in one Python package that runs on <strong>Linux and Windows</strong> (macOS for everything but GPU telemetry). Ubuntu has <a href="#ubuntu">an installer of its own</a> that sets it up as a service.</p>
     <div class="cta">
       <a class="btn primary" href="#quick-start">Quick start</a>
       <a class="btn" href="#install">Install</a>
@@ -208,9 +208,12 @@
 <div class="card"><h3>Dashboard</h3><p>live CPU/GPU/VRAM/thermal telemetry, every running model server with the flags it was launched with, KV-cache occupancy, a roofline estimate, per-service start/stop, logs, and model management: launch, relaunch, delete, and download from Hugging Face.</p></div>
 <div class="card"><h3>Lumen</h3><p>the chat tab, the llama.cpp web UI&#x27;s feature set in the look of the Lumen Android app (see below): Gemini-style tonal greys with blue as the one accent, the spark gradient, a drawer with a search pill, date-grouped chats (pin, rename, export/import) and a collapsible rail, the user&#x27;s words in a bubble and every reply under the spark, a gradient greeting with suggestion pills, a rounded composer card with Tools and Image chips, and a lightbox for pictures. Underneath: a model picker with capability icons (vision, audio, video, reasoning, tools, speculative decoding), streaming markdown with code, tables and math, reasoning effort, edit/regenerate/continue/stop, image, PDF, text, audio, video and voice attachments, all sampling and penalty parameters, and tool calling with permission prompts: the deck&#x27;s own weather, web search, page-fetch and clock tools, llama-server built-ins, a sandboxed JavaScript tool and MCP servers (relayed through the deck to avoid CORS), with a platform-wide switch and a per-chat switch. **About me** (Lumen Settings → About me), as on the phone: a preferred name, pronouns, birthday, occupation, home address (filled from the browser&#x27;s location on request) and anything else, all optional; whatever is filled in joins the system message so the model can use it, and the name is the greeting on a new chat. It is kept on the deck with the account, as are all Lumen settings, so no account sees another&#x27;s and nothing personal stays in the browser; a new account starts with its sign-in name as the preferred name and nothing else.</p></div>
 <div class="card"><h3>Prompt Lab</h3><p>send a prompt to any loaded model and watch it stream, with time-to-first-token, prefill/decode throughput and draft acceptance measured per run.</p></div>
-<div class="card"><h3>Benchmarks</h3><p>every request through the stack is recorded, from the Prompt Lab, from a standard prompt, or from any other client on your network. Compare models, backends and speculation settings on medians.</p></div>
+<div class="card"><h3>Benchmarks</h3><p>every request through the stack is recorded, from the Prompt Lab, from a standard prompt, or from any other client on your network. Compare models, backends, speculation settings and power modes on medians, or against a baseline row you choose.</p></div>
+<div class="card"><h3>Images and music</h3><p>an image tab over stable-diffusion.cpp, and a Music tab that writes and renders songs, matches a reference song and scores the likeness.</p></div>
 <div class="card"><h3>Settings</h3><p>point NeuralDeck at your model folders and server builds from the page itself, with a file picker, validation, and an honest account of which changes apply at once and which need a restart.</p></div>
-<div class="card"><h3>Multimodal proxy</h3><p>one OpenAI- and Anthropic-compatible endpoint in front of every model you have running. It routes by model name, transcribes audio through whisper.cpp, turns video into frames for vision models, and relays speech synthesis.</p></div>
+<div class="card"><h3>Multimodal proxy</h3><p>one OpenAI- and Anthropic-compatible endpoint in front of every model you have running. It routes by model name, transcribes audio through whisper.cpp, turns video into frames for vision models, and relays speech synthesis. It also: * speaks **Ollama&#x27;s API** and is an **MCP server**, for clients and agents that want those instead; * gives models stable names (**aliases** with standby models), picks a model from the request (**routers**), and can **load a model when a request names it**, stopping the least recently used one to make room; * routes to **other OpenAI-compatible servers** on your network as if their models were local; * counts **tokens per caller and model**, on a Settings panel and as Prometheus metrics.</p></div>
+<div class="card"><h3>`neuraldeck launch`</h3><p>starts Claude Code or Codex against the proxy with the address, token and model already set.</p></div>
+<div class="card"><h3>Model upkeep</h3><p>download from Hugging Face in the dashboard, and check what you downloaded for newer files there.</p></div>
     </div>
     <p class="notice"><strong>Sign-in is on by default.</strong> The first start creates an <code>admin</code> account and prints its password to the log (and to a file in the data directory); you choose your own at first sign-in. The proxy is open until you generate a token for it under <strong>Settings → Proxy Auth Tokens</strong> (see <a href="#security">Security</a>).</p>
   </div>
@@ -218,7 +221,7 @@
 
 <div class="layout">
   <nav class="sidebar" id="sidebar" aria-label="Documentation sections">
-<ul class="toc"><li><a href="#quick-start">Quick start</a></li><li><a href="#how-it-fits-together">How it fits together</a></li><li><a href="#requirements">Requirements</a></li><li><a href="#install">Install</a><ul><li><a href="#with-the-installer-recommended">With the installer (recommended)</a></li><li><a href="#manually-or-into-an-existing-environment">Manually, or into an existing environment</a></li><li><a href="#updating">Updating</a></li></ul></li><li><a href="#backends-llamacpp-vllm-and-crucible">Backends: llama.cpp, vLLM and Crucible</a><ul><li><a href="#llamacpp-builds">llama.cpp builds</a></li><li><a href="#vllm">vLLM</a></li><li><a href="#crucible">Crucible</a></li></ul></li><li><a href="#the-dashboard">The dashboard</a><ul><li><a href="#signing-in-and-accounts">Signing in and accounts</a></li><li><a href="#dashboard-panels">Dashboard panels</a></li><li><a href="#launching-a-model">Launching a model</a></li><li><a href="#servers-and-logs">Servers and logs</a></li></ul></li><li><a href="#getting-models">Getting models</a><ul><li><a href="#the-hugging-face-downloader">The Hugging Face downloader</a></li><li><a href="#checking-downloaded-models-for-updates">Checking downloaded models for updates</a></li><li><a href="#adding-models-by-hand">Adding models by hand</a></li><li><a href="#mmproj-files-which-and-when">mmproj files: which and when</a></li></ul></li><li><a href="#choosing-a-quantisation">Choosing a quantisation</a><ul><li><a href="#chat-tools">Chat tools</a></li></ul></li><li><a href="#image-generation">Image generation</a></li><li><a href="#prompt-lab">Prompt Lab</a></li><li><a href="#benchmarks">Benchmarks</a><ul><li><a href="#code-benchmark">Code benchmark</a></li></ul></li><li><a href="#music">Music</a><ul><li><a href="#matching-a-song-and-song-analysis">Matching a song, and song analysis</a></li><li><a href="#setting-it-up">Setting it up</a></li></ul></li><li><a href="#android-app">Android app</a></li><li><a href="#using-the-proxy">Using the proxy</a><ul><li><a href="#endpoints">Endpoints</a></li><li><a href="#ollama-clients">Ollama clients</a></li><li><a href="#mcp-server">MCP server</a></li><li><a href="#how-model-is-matched">How model is matched</a></li><li><a href="#examples">Examples</a></li></ul></li><li><a href="#how-to-recipes">How-to recipes</a></li><li><a href="#settings-reference">Settings reference</a><ul><li><a href="#models">Models</a></li><li><a href="#backends">Backends</a></li><li><a href="#launch-defaults">Launch defaults</a></li><li><a href="#vllm-1">vLLM</a></li><li><a href="#sampling">Sampling</a></li><li><a href="#chat-tools-1">Chat tools</a></li><li><a href="#image-generation-1">Image generation</a></li><li><a href="#music-1">Music</a></li><li><a href="#tool-integrations">Tool integrations</a></li><li><a href="#ports">Ports</a></li><li><a href="#speech--video">Speech &amp; video</a></li><li><a href="#proxy">Proxy</a></li><li><a href="#importing-and-exporting-settings">Importing and exporting settings</a></li><li><a href="#remote-servers">Remote servers</a></li><li><a href="#usage">Usage</a></li><li><a href="#routing">Routing</a></li><li><a href="#fans">Fans</a></li><li><a href="#proxy-auth-tokens">Proxy auth tokens</a></li><li><a href="#dashboard">Dashboard</a></li><li><a href="#optional-services">Optional services</a></li><li><a href="#validation-and-safety">Validation and safety</a></li></ul></li><li><a href="#configuring-without-the-page">Configuring without the page</a><ul><li><a href="#settings-not-on-the-page">Settings not on the page</a></li></ul></li><li><a href="#command-line">Command line</a></li><li><a href="#where-things-are-stored">Where things are stored</a></li><li><a href="#dashboard-api">Dashboard API</a></li><li><a href="#troubleshooting">Troubleshooting</a><ul><li><a href="#starting-and-installing">Starting and installing</a></li><li><a href="#launching-models">Launching models</a></li><li><a href="#clients-and-the-proxy">Clients and the proxy</a></li><li><a href="#models-and-downloads">Models and downloads</a></li><li><a href="#vllm-2">vLLM</a></li><li><a href="#telemetry">Telemetry</a></li></ul></li><li><a href="#security">Security</a><ul><li><a href="#exposing-both-over-one-ngrok-url">Exposing both over one ngrok URL</a></li></ul></li><li><a href="#uninstall">Uninstall</a></li><li><a href="#notes-on-portability">Notes on portability</a></li><li><a href="#documentation-site">Documentation site</a></li><li><a href="#credit">Credit</a></li><li><a href="#license">License</a></li></ul>
+<ul class="toc"><li><a href="#quick-start">Quick start</a></li><li><a href="#how-it-fits-together">How it fits together</a></li><li><a href="#requirements">Requirements</a></li><li><a href="#install">Install</a><ul><li><a href="#with-the-installer-recommended">With the installer (recommended)</a></li><li><a href="#ubuntu">Ubuntu</a></li><li><a href="#manually-or-into-an-existing-environment">Manually, or into an existing environment</a></li><li><a href="#updating">Updating</a></li></ul></li><li><a href="#backends-llamacpp-vllm-and-crucible">Backends: llama.cpp, vLLM and Crucible</a><ul><li><a href="#llamacpp-builds">llama.cpp builds</a></li><li><a href="#vllm">vLLM</a></li><li><a href="#crucible">Crucible</a></li></ul></li><li><a href="#the-dashboard">The dashboard</a><ul><li><a href="#signing-in-and-accounts">Signing in and accounts</a></li><li><a href="#dashboard-panels">Dashboard panels</a></li><li><a href="#launching-a-model">Launching a model</a></li><li><a href="#servers-and-logs">Servers and logs</a></li></ul></li><li><a href="#getting-models">Getting models</a><ul><li><a href="#the-hugging-face-downloader">The Hugging Face downloader</a></li><li><a href="#checking-downloaded-models-for-updates">Checking downloaded models for updates</a></li><li><a href="#adding-models-by-hand">Adding models by hand</a></li><li><a href="#mmproj-files-which-and-when">mmproj files: which and when</a></li></ul></li><li><a href="#choosing-a-quantisation">Choosing a quantisation</a><ul><li><a href="#chat-tools">Chat tools</a></li></ul></li><li><a href="#image-generation">Image generation</a></li><li><a href="#prompt-lab">Prompt Lab</a></li><li><a href="#benchmarks">Benchmarks</a><ul><li><a href="#code-benchmark">Code benchmark</a></li></ul></li><li><a href="#music">Music</a><ul><li><a href="#matching-a-song-and-song-analysis">Matching a song, and song analysis</a></li><li><a href="#setting-it-up">Setting it up</a></li></ul></li><li><a href="#android-app">Android app</a></li><li><a href="#using-the-proxy">Using the proxy</a><ul><li><a href="#endpoints">Endpoints</a></li><li><a href="#ollama-clients">Ollama clients</a></li><li><a href="#mcp-server">MCP server</a></li><li><a href="#how-model-is-matched">How model is matched</a></li><li><a href="#examples">Examples</a></li></ul></li><li><a href="#how-to-recipes">How-to recipes</a></li><li><a href="#settings-reference">Settings reference</a><ul><li><a href="#models">Models</a></li><li><a href="#backends">Backends</a></li><li><a href="#launch-defaults">Launch defaults</a></li><li><a href="#vllm-1">vLLM</a></li><li><a href="#sampling">Sampling</a></li><li><a href="#chat-tools-1">Chat tools</a></li><li><a href="#image-generation-1">Image generation</a></li><li><a href="#music-1">Music</a></li><li><a href="#tool-integrations">Tool integrations</a></li><li><a href="#ports">Ports</a></li><li><a href="#speech--video">Speech &amp; video</a></li><li><a href="#proxy">Proxy</a></li><li><a href="#importing-and-exporting-settings">Importing and exporting settings</a></li><li><a href="#remote-servers">Remote servers</a></li><li><a href="#usage">Usage</a></li><li><a href="#routing">Routing</a></li><li><a href="#fans">Fans</a></li><li><a href="#proxy-auth-tokens">Proxy auth tokens</a></li><li><a href="#dashboard">Dashboard</a></li><li><a href="#optional-services">Optional services</a></li><li><a href="#validation-and-safety">Validation and safety</a></li></ul></li><li><a href="#configuring-without-the-page">Configuring without the page</a><ul><li><a href="#settings-not-on-the-page">Settings not on the page</a></li></ul></li><li><a href="#command-line">Command line</a></li><li><a href="#where-things-are-stored">Where things are stored</a></li><li><a href="#dashboard-api">Dashboard API</a></li><li><a href="#troubleshooting">Troubleshooting</a><ul><li><a href="#starting-and-installing">Starting and installing</a></li><li><a href="#launching-models">Launching models</a></li><li><a href="#clients-and-the-proxy">Clients and the proxy</a></li><li><a href="#models-and-downloads">Models and downloads</a></li><li><a href="#vllm-2">vLLM</a></li><li><a href="#telemetry">Telemetry</a></li></ul></li><li><a href="#security">Security</a><ul><li><a href="#exposing-both-over-one-ngrok-url">Exposing both over one ngrok URL</a></li></ul></li><li><a href="#uninstall">Uninstall</a></li><li><a href="#notes-on-portability">Notes on portability</a></li><li><a href="#documentation-site">Documentation site</a></li><li><a href="#credit">Credit</a></li><li><a href="#license">License</a></li></ul>
   </nav>
   <div class="scrim" id="scrim"></div>
   <main id="content">
@@ -239,6 +242,9 @@ binary if it wasn't found automatically.</li>
 with <code>model</code> set to the name shown in the Models panel.</li>
 </ol>
 <p>Afterwards, start it again any time with <code>neuraldeck up --open</code>.</p>
+<p>On <strong>Ubuntu</strong>, <code>./install-ubuntu.sh</code> does the same and also installs the
+system packages and sets NeuralDeck up as a service that starts at boot
+(see <a href="#ubuntu">Ubuntu</a>).</p>
 <h2 id="how-it-fits-together"><a class="hash" href="#how-it-fits-together" aria-label="Link to this section">#</a>How it fits together</h2>
 <pre><code>     your apps / Claude Code / the dashboard's Prompt Lab
                           │
@@ -259,6 +265,9 @@ dashboard into that port range. They keep running if the dashboard
 restarts.</li>
 <li>The <strong>dashboard</strong> is a separate port that observes the whole stack,
 launches and stops models, and records benchmarks.</li>
+<li><strong>Remote servers</strong> you add (another NeuralDeck, or anything
+OpenAI-compatible) are routed to by the same proxy; their models show
+up beside the local ones.</li>
 </ul>
 <h2 id="requirements"><a class="hash" href="#requirements" aria-label="Link to this section">#</a>Requirements</h2>
 <ul>
@@ -337,6 +346,94 @@ interrupted run is detected and rebuilt.</p>
 <p>Nothing is installed system-wide: everything lives in the virtual
 environment, plus a config file, logs and benchmark history in your user
 data directory.</p>
+<h3 id="ubuntu"><a class="hash" href="#ubuntu" aria-label="Link to this section">#</a>Ubuntu</h3>
+<p><code>install-ubuntu.sh</code> is the whole setup for Ubuntu 22.04 and newer (Debian
+works the same). From a checkout:</p>
+<pre><code class="language-bash">git clone https://github.com/MuchDevSuchCode/NeuralDeck-Proxy.git
+cd NeuralDeck-Proxy
+./install-ubuntu.sh
+</code></pre>
+<p>Or on a machine with nothing on it yet, which fetches the code into
+<code>~/NeuralDeck-Proxy</code> first:</p>
+<pre><code class="language-bash">curl -fsSL https://raw.githubusercontent.com/MuchDevSuchCode/NeuralDeck-Proxy/main/install-ubuntu.sh | bash
+</code></pre>
+<p>Run it as yourself, not with <code>sudo</code>. It:</p>
+<ol>
+<li>installs the system packages that are missing (<code>python3-venv</code>,
+<code>python3-pip</code>, <code>git</code>, <code>curl</code>, <code>ffmpeg</code>), showing you the <code>sudo apt-get</code>
+command and asking first. This is the only step that needs root;</li>
+<li>builds the virtual environment in the checkout and installs NeuralDeck
+into it, with the Hugging Face extras;</li>
+<li>adds the <code>neuraldeck</code> command to <code>~/.local/bin</code>;</li>
+<li>sets up two services of your own user, <code>neuraldeck</code> (the dashboard) and
+<code>neuraldeck-proxy</code>, starts them, and turns on lingering so they start
+at boot before you sign in. Model servers the dashboard launched keep
+running when it restarts;</li>
+<li>runs <code>neuraldeck doctor</code>, and prints the dashboard's address and where
+the first admin password is.</li>
+</ol>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>Option</th>
+<th>Effect</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td data-label="Option"><span class="cell"><code>--no-apt</code></span></td>
+<td data-label="Effect"><span class="cell">install no system packages; say which are missing and stop</span></td>
+</tr>
+<tr>
+<td data-label="Option"><span class="cell"><code>--no-service</code></span></td>
+<td data-label="Effect"><span class="cell">no services; start it yourself with <code>neuraldeck up</code></span></td>
+</tr>
+<tr>
+<td data-label="Option"><span class="cell"><code>--no-boot</code></span></td>
+<td data-label="Effect"><span class="cell">services that start when you sign in, not at boot</span></td>
+</tr>
+<tr>
+<td data-label="Option"><span class="cell"><code>--no-link</code></span></td>
+<td data-label="Effect"><span class="cell">do not add <code>~/.local/bin/neuraldeck</code></span></td>
+</tr>
+<tr>
+<td data-label="Option"><span class="cell"><code>--dir &lt;path&gt;</code></span></td>
+<td data-label="Effect"><span class="cell">where to fetch the code to (default <code>~/NeuralDeck-Proxy</code>)</span></td>
+</tr>
+<tr>
+<td data-label="Option"><span class="cell"><code>--update</code></span></td>
+<td data-label="Effect"><span class="cell">fetch the newest code, reinstall, restart both services</span></td>
+</tr>
+<tr>
+<td data-label="Option"><span class="cell"><code>--print-units</code></span></td>
+<td data-label="Effect"><span class="cell">print the two service files and change nothing</span></td>
+</tr>
+<tr>
+<td data-label="Option"><span class="cell"><code>--uninstall</code></span></td>
+<td data-label="Effect"><span class="cell">remove the services, the command and the virtual environment; keeps your settings, chats and models</span></td>
+</tr>
+<tr>
+<td data-label="Option"><span class="cell"><code>--uninstall --purge</code></span></td>
+<td data-label="Effect"><span class="cell">also delete the data directory, after asking</span></td>
+</tr>
+<tr>
+<td data-label="Option"><span class="cell"><code>-y</code>, <code>--yes</code></span></td>
+<td data-label="Effect"><span class="cell">do not ask before <code>sudo</code> or before deleting</span></td>
+</tr>
+</tbody>
+</table></div>
+<p>Running it again is safe. Day to day:</p>
+<pre><code class="language-bash">systemctl --user restart neuraldeck neuraldeck-proxy   # after changing code
+journalctl --user -u neuraldeck -f                     # the dashboard's log
+systemctl --user stop neuraldeck neuraldeck-proxy      # stop both
+</code></pre>
+<p>Settings given as <code>NEURALDECK_…</code> environment variables when the installer
+runs are written into the services, so <code>NEURALDECK_DECK_PORT=9000 ./install-ubuntu.sh</code> keeps that port. Where there is no systemd session
+for your user (a container), it installs everything else and tells you to
+start it with <code>neuraldeck up</code>.</p>
+<p>GPU drivers, llama.cpp and Docker are not installed for you: build or
+install <code>llama-server</code> as its project describes, then add its path under
+<strong>Settings → llama-server builds</strong>.</p>
 <h3 id="manually-or-into-an-existing-environment"><a class="hash" href="#manually-or-into-an-existing-environment" aria-label="Link to this section">#</a>Manually, or into an existing environment</h3>
 <pre><code class="language-bash">pip install -e &quot;.[hub]&quot;     # or: pip install -r requirements.txt
 neuraldeck doctor           # what this machine looks like to NeuralDeck
@@ -351,7 +448,9 @@ virtual environment on first run:</p>
 <pre><code class="language-bash">cd NeuralDeck-Proxy
 git pull
 </code></pre>
-<p>Then restart: press <strong>Ctrl+C</strong> in the terminal running NeuralDeck and start
+<p>On Ubuntu with the services, <code>./install-ubuntu.sh --update</code> does all of
+it: fetches the code, reinstalls and restarts both services.</p>
+<p>Otherwise restart by hand: press <strong>Ctrl+C</strong> in the terminal running NeuralDeck and start
 it again, and restart the proxy from the <strong>Servers</strong> panel (<strong>Stop</strong>, then
 <strong>Start</strong>). The proxy runs as its own process and survives dashboard
 restarts, so it keeps the old code until you restart it. Model servers
@@ -2902,6 +3001,11 @@ one that can be loaded is.</li>
 <p>The proxy asks the dashboard to do the launching, over
 <code>/api/internal/load</code> with the key in <code>proxy_internal.key</code>, so both
 must be running.</p>
+<p><strong>Let MCP clients load and stop models.</strong> Off until you tick it. The
+proxy's <a href="#mcp-server">MCP server</a> always offers listing, asking and
+usage; with this on it also offers <code>load_model</code> and <code>unload_model</code>,
+with the same protections as above. It is separate from load on
+request: either can be on without the other.</p>
 <h3 id="fans"><a class="hash" href="#fans" aria-label="Link to this section">#</a>Fans</h3>
 <p>A Settings panel for the machine's own fans and power mode, on the
 mini PCs built around the Sixunited AXB35-02 board (Corsair AI
@@ -3255,6 +3359,7 @@ Windows, or wherever <code>NEURALDECK_HOME</code> points. The Settings tab and
 ├── workspace/&lt;account&gt;/   ← code projects (one folder each), .pkgs/ (pip installs), .sql/ (scratch databases)
 ├── tasks/&lt;account&gt;.json   ← scheduled prompts
 ├── bench.jsonl            ← benchmark history (newest 5,000 runs)
+├── bench_baselines.json   ← which row of each model the Benchmarks tab compares the others with
 ├── last-model.txt         ← the last model launched
 ├── logs/
 │   ├── &lt;model&gt;.log        ← one per model; the previous run is kept as &lt;model&gt;.log.1
@@ -3423,7 +3528,11 @@ a view the account lacks answers 403.</p>
 </tr>
 <tr>
 <td data-label="Method and path"><span class="cell"><code>GET /api/bench</code>, <code>POST /api/bench</code>, <code>POST /api/bench/delete</code>, <code>POST /api/bench/clear</code></span></td>
-<td data-label="Purpose"><span class="cell">benchmark history</span></td>
+<td data-label="Purpose"><span class="cell">benchmark history (the <code>GET</code> also carries <code>baselines</code>)</span></td>
+</tr>
+<tr>
+<td data-label="Method and path"><span class="cell"><code>POST /api/bench/baseline</code></span></td>
+<td data-label="Purpose"><span class="cell">mark a model's baseline row: <code>{&quot;model&quot;, &quot;backend&quot;, &quot;spec&quot;, &quot;power&quot;}</code>, or <code>{&quot;model&quot;, &quot;clear&quot;: true}</code></span></td>
 </tr>
 <tr>
 <td data-label="Method and path"><span class="cell"><code>GET /api/hf/search</code>, <code>/api/hf/files</code>, <code>/api/hf/card</code></span></td>
@@ -3431,7 +3540,31 @@ a view the account lacks answers 403.</p>
 </tr>
 <tr>
 <td data-label="Method and path"><span class="cell"><code>POST /api/hf/download</code>, <code>GET /api/hf/status</code>, <code>POST /api/hf/cancel</code></span></td>
-<td data-label="Purpose"><span class="cell">the download queue</span></td>
+<td data-label="Purpose"><span class="cell">the download queue (<code>&quot;into&quot;: &lt;folder&gt;</code> on a download puts the files back into a model's own folder)</span></td>
+</tr>
+<tr>
+<td data-label="Method and path"><span class="cell"><code>POST /api/hf/updates</code></span></td>
+<td data-label="Purpose"><span class="cell">compare every downloaded model with its repository: <code>{&quot;models&quot;: [{&quot;name&quot;, &quot;repo&quot;, &quot;state&quot;: &quot;current&quot;|&quot;update&quot;|&quot;unknown&quot;, &quot;changed&quot;, &quot;note&quot;}]}</code></span></td>
+</tr>
+<tr>
+<td data-label="Method and path"><span class="cell"><code>GET /api/remotes</code>, <code>POST /api/remotes</code>, <code>PUT /api/remotes/{id}</code>, <code>DELETE /api/remotes/{id}</code>, <code>POST /api/remotes/test</code>, <code>POST /api/remotes/{id}/check</code></span></td>
+<td data-label="Purpose"><span class="cell">remote servers (admin): list, add (<code>{&quot;name&quot;, &quot;url&quot;, &quot;api_key&quot;, &quot;enabled&quot;}</code>), change, remove, try an address before saving, ask one again for its models</span></td>
+</tr>
+<tr>
+<td data-label="Method and path"><span class="cell"><code>GET /api/routing</code>, <code>POST /api/routing/aliases</code>, <code>DELETE /api/routing/aliases/{name}</code>, <code>POST /api/routing/routers</code>, <code>DELETE /api/routing/routers/{name}</code>, <code>POST /api/routing/autoload</code>, <code>POST /api/routing/test</code></span></td>
+<td data-label="Purpose"><span class="cell">routing (admin): everything at once; save or remove an alias or a router; load on request and the MCP switch (<code>{&quot;enabled&quot;, &quot;evict&quot;, &quot;timeout&quot;, &quot;pinned&quot;, &quot;mcp_manage&quot;}</code>); which model a request would go to</span></td>
+</tr>
+<tr>
+<td data-label="Method and path"><span class="cell"><code>GET /api/usage?days=N</code></span></td>
+<td data-label="Purpose"><span class="cell">the token tally (admin): totals, per day, per caller and per model</span></td>
+</tr>
+<tr>
+<td data-label="Method and path"><span class="cell"><code>GET /api/fans</code>, <code>POST /api/fans/{fan}</code>, <code>POST /api/fans/power</code>, <code>POST /api/fans/reset</code></span></td>
+<td data-label="Purpose"><span class="cell">fans (admin, AXB35-02 boards): state; one fan's mode, level or curves; the power mode; everything back to automatic</span></td>
+</tr>
+<tr>
+<td data-label="Method and path"><span class="cell"><code>POST /api/internal/load</code>, <code>POST /api/internal/unload</code>, <code>GET /api/internal/models</code></span></td>
+<td data-label="Purpose"><span class="cell">for the proxy only, with the key in <code>proxy_internal.key</code>: load on request and the MCP tools</span></td>
 </tr>
 </tbody>
 </table></div>
@@ -3619,8 +3752,14 @@ API key, and people sign in to the page at the root. The proxy checks its
 own tokens and the relay adds none, so generate a proxy token first: the
 proxy is open until one exists. The llama.cpp web UI at the proxy's own
 root is not reachable this way; the Chat tab covers it.</p>
+<p>A folder the downloader filled also holds <code>.neuraldeck-source.json</code>,
+naming the Hugging Face repository it came from, for the
+<a href="#checking-downloaded-models-for-updates">update check</a>.</p>
 <h2 id="uninstall"><a class="hash" href="#uninstall" aria-label="Link to this section">#</a>Uninstall</h2>
-<p>Stop NeuralDeck, then delete:</p>
+<p>If you installed with <code>install-ubuntu.sh</code>, <code>./install-ubuntu.sh --uninstall</code> stops and removes the two services, the <code>neuraldeck</code> command
+and the virtual environment, and keeps your data; add <code>--purge</code> to delete
+the data directory too. The checkout folder is yours to delete after.</p>
+<p>Otherwise, stop NeuralDeck, then delete:</p>
 <ul>
 <li>the checkout folder, which holds the default <code>venv</code>;</li>
 <li>the virtual environment you chose with <code>--dir</code> / <code>-Dir</code>, if you did;</li>

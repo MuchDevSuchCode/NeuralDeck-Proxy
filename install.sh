@@ -6,6 +6,9 @@
 #   ./install.sh --dir ~/apps/nd install somewhere else
 #   ./install.sh --no-link       skip the ~/.local/bin/neuraldeck launcher
 #
+# On Ubuntu, ./install-ubuntu.sh also installs the system packages and sets
+# NeuralDeck up as a service.
+#
 # Everything lands in a virtual environment; nothing is installed system-wide.
 set -euo pipefail
 
