@@ -1400,6 +1400,7 @@ request must carry one, as `Authorization: Bearer <token>` or `x-api-key`.
 | `GET /v1/models` | every model being served, across all instances |
 | `POST /api/chat`, `/api/generate`, `/api/embed`, `/api/embeddings`, `/api/show`; `GET /api/tags`, `/api/ps`, `/api/version` | Ollama's API, for clients that speak nothing else (see [Ollama clients](#ollama-clients)) |
 | `GET /neuraldeck/metrics` | the proxy's own request and token counters in Prometheus format (see [Usage](#usage)) |
+| `POST /mcp` | the proxy as an MCP server: tools to list the models, ask one a question, read usage and, if allowed, load and stop models (see [MCP server](#mcp-server)) |
 | `GET /props`, `GET /health` | the default instance's properties; the proxy's health |
 | anything else | relayed to the default llama-server untouched |
 
@@ -1427,6 +1428,43 @@ request, remote servers and the usage tally all apply.
   headers (`ollama.Client(host=..., headers={...})`); an app with no
   place for a key cannot connect until it has one. `/api/version` is
   answered without a token so a client can see the server is there.
+
+### MCP server
+
+The proxy is also a Model Context Protocol server, at `/mcp`
+(Streamable HTTP, a proxy token as the bearer key). An agent
+connected to it can see what this machine serves and hand work to it.
+
+| Tool | What it does |
+|---|---|
+| `list_models` | every model on disk with its size and whether it is serving, models on remote servers, aliases and routers, and the GPU memory in use and free |
+| `ask_model` | sends one prompt (and an optional system prompt) to a served model, alias or router and returns the answer |
+| `usage` | the token tally of the last N days, per caller and per model |
+| `load_model` | starts a model that is on disk, with its saved launch settings, and waits until it is ready. With `make_room` it may first stop the least recently used models |
+| `unload_model` | stops a model this dashboard is serving. Refused while it is in the middle of an answer, unless `force` |
+
+`load_model` and `unload_model` are offered only after **Let MCP
+clients load and stop models** is ticked under Settings → Routing,
+because any proxy token can call the endpoint. They never stop a
+pinned model or an embedding server to make room, and never touch a
+model that something other than this dashboard started. What they do
+is written to the load-on-request log on the same page, and each tool
+call is logged by the proxy with the token's name. `ask_model` is
+counted under [Usage](#usage) like any other request.
+
+```bash
+# Claude Code
+claude mcp add --transport http neuraldeck http://localhost:8080/mcp \
+  --header "Authorization: Bearer nd_your_token"
+
+# Codex (it reads the token from the environment variable you name)
+codex mcp add neuraldeck --url http://localhost:8080/mcp \
+  --bearer-token-env-var NEURALDECK_API_KEY
+```
+
+The endpoint keeps no session and opens no event stream: each call is
+one request and one JSON answer. The dashboard does the starting and
+stopping, so it must be running for those two tools.
 
 ### How `model` is matched
 

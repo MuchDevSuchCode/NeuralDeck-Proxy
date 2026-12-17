@@ -46,7 +46,7 @@ from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import JSONResponse, Response, StreamingResponse
 from starlette.background import BackgroundTask
 
-from . import config, ollama_api, remotes, routing, tokens, usage
+from . import config, mcp_server, ollama_api, remotes, routing, tokens, usage
 from .speech_text import speakable
 
 LLAMA_ENDPOINT = config.LLAMA_ENDPOINT
@@ -1692,6 +1692,7 @@ async def anthropic_count_tokens(request: Request):
 
 # Ollama's API (ollama_api.py), ahead of the catch-all like everything else.
 ollama_api.register(app, sys.modules[__name__])
+mcp_server.register(app, sys.modules[__name__])
 
 
 # Registered before the catch-all so speech synthesis reaches the TTS

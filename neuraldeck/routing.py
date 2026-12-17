@@ -52,7 +52,9 @@ def norm(s) -> str:
 
 def _blank() -> dict:
     return {"aliases": [], "routers": [],
-            "autoload": {"enabled": False, "evict": True, "timeout": 600, "pinned": []}}
+            "autoload": {"enabled": False, "evict": True, "timeout": 600, "pinned": [],
+                         # may an MCP client (mcp_server.py) load and stop models?
+                         "mcp_manage": False}}
 
 
 def load() -> dict:
@@ -334,10 +336,10 @@ def route(model, payload):
 
 # ── load on request ──────────────────────────────────────────────────────
 
-def set_autoload(enabled=None, evict=None, timeout=None, pinned=None) -> dict:
+def set_autoload(enabled=None, evict=None, timeout=None, pinned=None, mcp_manage=None) -> dict:
     data = json.loads(json.dumps(load()))
     auto = data["autoload"]
-    for key, val in (("enabled", enabled), ("evict", evict)):
+    for key, val in (("enabled", enabled), ("evict", evict), ("mcp_manage", mcp_manage)):
         if val is not None:
             if not isinstance(val, bool):
                 raise RoutingError(f"{key} must be true or false")

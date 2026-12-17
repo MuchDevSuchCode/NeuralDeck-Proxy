@@ -1915,6 +1915,10 @@ input:user-invalid { border-color:var(--critical); }
         onkeydown="if(event.key==='Enter')rtAutoSave(true)">
       <button onclick="rtAutoSave(true)">Save Pinned</button>
     </div>
+    <div class="rs-new">
+      <label style="cursor:pointer" title="The proxy is an MCP server at /mcp. Listing models, asking one a question and reading usage are always there; with this on, its tools can also start and stop models"><input type="checkbox" id="rt-au-mcp" onchange="rtAutoSave()"> Let MCP clients load and stop models</label>
+      <span class="sub">The proxy is an MCP server at <code>/mcp</code>; any proxy token can use it.</span>
+    </div>
     <div class="sub" id="rt-au-log" style="margin-top:8px; white-space:pre-line"></div>
     <div class="sub" id="rt-result" role="status" style="margin-top:8px"></div>
   </div>
@@ -5347,6 +5351,7 @@ function rtRender(){
   $("rt-ro-wrap").hidden=!d.routers.length;
   const au=d.autoload;
   $("rt-au-on").checked=au.enabled; $("rt-au-evict").checked=au.evict; $("rt-au-evict").disabled=!au.enabled;
+  $("rt-au-mcp").checked=!!au.mcp_manage;
   if(document.activeElement!==$("rt-au-timeout")) $("rt-au-timeout").value=au.timeout;
   if(document.activeElement!==$("rt-au-pinned")) $("rt-au-pinned").value=au.pinned.join(", ");
   $("rt-au-log").textContent=au.log.slice(-6).reverse().map(l=>{ const t=new Date(l.ts*1000);
@@ -5361,6 +5366,7 @@ function rtState(){
   if(d.aliases.length) parts.push(`${d.aliases.length} alias${d.aliases.length===1?"":"es"}`);
   if(d.routers.length) parts.push(`${d.routers.length} router${d.routers.length===1?"":"s"}`);
   if(d.autoload.enabled) parts.push("loads on request");
+  if(d.autoload.mcp_manage) parts.push("MCP may load and stop");
   $("rt-state").textContent=parts.join(" · ")||"none"; $("rt-state").className="meta "+(parts.length?"on":"");
 }
 async function rtSend(url,method,body,done){
@@ -5447,9 +5453,10 @@ $("rt-ro-rows").addEventListener("click",async e=>{
   if(rtRouterOld===b.dataset.name) rtRouterEdit(false,true);
 });
 async function rtAutoSave(pinned){
-  const body={enabled:$("rt-au-on").checked, evict:$("rt-au-evict").checked, timeout:Math.round(+$("rt-au-timeout").value)};
+  const body={enabled:$("rt-au-on").checked, evict:$("rt-au-evict").checked, timeout:Math.round(+$("rt-au-timeout").value),
+    mcp_manage:$("rt-au-mcp").checked};
   if(pinned) body.pinned=$("rt-au-pinned").value;
-  if(!await rtSend("/api/routing/autoload","POST",body,pinned?"Pinned models saved.":body.enabled?"Models load on request.":"Load on request is off.")) rtLoad();
+  if(!await rtSend("/api/routing/autoload","POST",body,pinned?"Pinned models saved.":"Saved.")) rtLoad();
 }
 async function rtTest(){
   rtSay("");

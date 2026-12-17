@@ -2290,7 +2290,7 @@ async def routing_router_remove(name: str):
 @app.post("/api/routing/autoload")
 async def routing_autoload_set(body: dict):
     return await _routing_do(routing.set_autoload, body.get("enabled"), body.get("evict"),
-                             body.get("timeout"), body.get("pinned"))
+                             body.get("timeout"), body.get("pinned"), body.get("mcp_manage"))
 
 
 # Load on request. The proxy calls this when a request names a model that
@@ -2378,7 +2378,15 @@ async def internal_load(body: dict):
     name = body.get("model") if isinstance(body.get("model"), str) else ""
     recent = body.get("recent") if isinstance(body.get("recent"), dict) else {}
     cfg = routing.autoload()
-    if not cfg["enabled"]:
+    # manual: someone asked for this model by name (the MCP tools), where
+    # otherwise a request merely mentioned it; that needs its own switch,
+    # and stops other models only when told it may
+    manual = bool(body.get("manual"))
+    if manual:
+        if not cfg["mcp_manage"]:
+            raise HTTPException(403, "loading models over MCP is switched off (Settings → Routing)")
+        cfg = {**cfg, "evict": bool(body.get("evict"))}
+    elif not cfg["enabled"]:
         raise HTTPException(409, "load on request is off")
     model = await asyncio.to_thread(_autoload_model, name)
     if model is None:
@@ -2405,7 +2413,8 @@ async def internal_load(body: dict):
                 fits = bool(victims) and await asyncio.to_thread(_could_fit, model, victims)
                 victim = victims[0] if fits else None
                 if victim is None:
-                    why = ("making room is switched off" if not cfg["evict"]
+                    why = ("make_room was not asked for" if manual and not cfg["evict"]
+                           else "making room is switched off" if not cfg["evict"]
                            else "stopping every model that may be stopped would still not make enough room"
                            if victims else
                            "nothing may be stopped to make room: every other model is pinned, "
@@ -2420,7 +2429,7 @@ async def internal_load(body: dict):
             except (LookupError, FileNotFoundError, ValueError, RuntimeError) as e:
                 _autoload_note(f"{model['name']} not loaded: {e}")
                 raise HTTPException(409, f"could not load '{model['name']}': {e}")
-        _autoload_note(f"loading {model['name']} for a request"
+        _autoload_note(f"loading {model['name']} " + ("(asked for over MCP)" if manual else "for a request")
                        + (f" (after stopping {', '.join(stopped)})" if stopped else ""))
         if not await _launcher_idle(deadline + 5):
             raise HTTPException(504, f"'{model['name']}' was not ready within {cfg['timeout']} seconds; it is still loading")
@@ -2430,6 +2439,50 @@ async def internal_load(body: dict):
             raise HTTPException(502, f"'{model['name']}' failed to load: {tail}")
         _autoload_note(f"{model['name']} is ready")
         return {"model": model["name"], "loaded": True, "stopped": stopped}
+
+
+@app.get("/api/internal/models")
+async def internal_models():
+    """What the MCP tools list: every model on disk, what is serving, and
+    how much room is left."""
+    def build():
+        serving = {i.get("alias"): i for i in procs.llama_instances() if i.get("alias")}
+        g = sysinfo.gpu()
+        rows = [{"name": m["name"], "size_gb": round((m.get("vram_bytes") or 0) / 1024**3, 1),
+                 "format": m.get("format"), "vision": bool(m.get("vision")),
+                 "embedding": bool(m.get("embed")), "serving": m["name"] in serving,
+                 "port": (serving.get(m["name"]) or {}).get("port"),
+                 "backend": (serving.get(m["name"]) or {}).get("backend"),
+                 "pinned": routing.is_pinned(m["name"])} for m in models.discover()]
+        total, used = g.get("vram_total_bytes"), g.get("vram_used_bytes")
+        return {"models": rows,
+                "gpu_memory_gb": {"total": round(total / 1024**3, 1), "used": round((used or 0) / 1024**3, 1),
+                                  "free": round((total - (used or 0)) / 1024**3, 1)} if total else None,
+                "launching": _launcher.running,
+                "launch_log": _launcher.status()["lines"][-3:] if _launcher.running else [],
+                "manage": routing.autoload()["mcp_manage"]}
+    return await asyncio.to_thread(build)
+
+
+@app.post("/api/internal/unload")
+async def internal_unload(body: dict):
+    if not routing.autoload()["mcp_manage"]:
+        raise HTTPException(403, "stopping models over MCP is switched off (Settings → Routing)")
+    want = routing.norm(body.get("model") if isinstance(body.get("model"), str) else "")
+    mine = [i for i in await asyncio.to_thread(procs.llama_instances)
+            if i.get("alias") and i.get("pid") and i.get("port") in config.LLAMA_PORTS]
+    hit = [i for i in mine if routing.norm(i["alias"]) == want] \
+        or [i for i in mine if routing.norm(i["alias"]).startswith(want + "-")]
+    if not want or len(hit) != 1:
+        raise HTTPException(404, f"'{body.get('model')}' is not a model this dashboard is serving"
+                                 + (f" (it could mean {', '.join(i['alias'] for i in hit)})" if hit else ""))
+    inst = hit[0]
+    if not body.get("force") and await _instance_busy(inst):
+        raise HTTPException(409, f"{inst['alias']} is in the middle of an answer; pass force to stop it anyway")
+    if not await asyncio.to_thread(procs.stop_pid, inst["pid"]):
+        raise HTTPException(500, f"{inst['alias']} did not stop")
+    _autoload_note(f"stopped {inst['alias']} (asked for over MCP)")
+    return {"stopped": inst["alias"]}
 
 
 @app.post("/api/routing/test")
