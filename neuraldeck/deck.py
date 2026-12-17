@@ -53,7 +53,7 @@ from fastapi.responses import (FileResponse, HTMLResponse, JSONResponse, Redirec
 from starlette.background import BackgroundTask
 
 from . import __version__
-from . import (bench, chats, config, connections, gguf, integrations, mcphost, launcher, llama_log, modelprefs, models, musicref, procs, profiles, remotes, scheduler,
+from . import (bench, chats, config, connections, fans, gguf, integrations, mcphost, launcher, llama_log, modelprefs, models, musicref, procs, profiles, remotes, scheduler,
                tools, services, settings, sysinfo, tokens, users)
 
 STATIC_DIR = Path(__file__).resolve().parent / "static"
@@ -269,6 +269,9 @@ async def lifespan(app: FastAPI):
     runner = asyncio.create_task(scheduler.loop())
     print(f"NeuralDeck on http://{config.DECK_HOST}:{config.DECK_PORT}", flush=True)
     _bootstrap_admin()
+    note = await asyncio.to_thread(fans.restore)     # the fan driver forgets its setup on reboot
+    if note:
+        print(note, flush=True)
     yield
     task.cancel()
     runner.cancel()
@@ -301,7 +304,7 @@ _VIEW_OF_PATH = [
     (re.compile(r"^/api/(settings|browse|restart)"), "settings"),
     (re.compile(r"^/api/music/"), "music"),
 ]
-_ADMIN_RE = re.compile(r"^/api/(users|tokens|remotes)")
+_ADMIN_RE = re.compile(r"^/api/(users|tokens|remotes|fans)")
 _VIEW_NAMES = {"dash": "Dashboard", "chat": "Lumen", "prompt": "Prompt Lab",
                "bench": "Benchmarks", "settings": "Settings", "music": "Music"}
 
@@ -2207,6 +2210,38 @@ async def remotes_check(sid: str):
 async def remotes_delete(sid: str):
     await _remotes_do(remotes.remove, sid)
     return _remotes_payload()
+
+
+# Fans and power mode: the board's embedded controller, through the
+# ec_su_axb35 driver. Admin only; see fans.py.
+
+async def _fans_do(fn, *args, **kw):
+    try:
+        await asyncio.to_thread(fn, *args, **kw)
+    except fans.FanError as e:
+        raise HTTPException(e.status, str(e))
+    return await asyncio.to_thread(fans.status)
+
+
+@app.get("/api/fans")
+async def fans_status():
+    return await asyncio.to_thread(fans.status)
+
+
+@app.post("/api/fans/power")
+async def fans_power(body: dict):
+    return await _fans_do(fans.set_power, body.get("mode"))
+
+
+@app.post("/api/fans/reset")
+async def fans_reset():
+    return await _fans_do(fans.reset)
+
+
+@app.post("/api/fans/{fid}")
+async def fans_set(fid: str, body: dict):
+    return await _fans_do(fans.set_fan, fid, body.get("mode"), body.get("level"),
+                          body.get("rampup"), body.get("rampdown"))
 
 
 @app.get("/api/tokens")

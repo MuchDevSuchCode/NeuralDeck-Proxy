@@ -1699,6 +1699,47 @@ is fine) and, when it wants one, an API key.
   export. The proxy re-reads it when it changes, so nothing restarts.
   Only an administrator sees or changes it.
 
+### Fans
+
+A Settings panel for the machine's own fans and power mode, on the
+mini PCs built around the Sixunited AXB35-02 board (Corsair AI
+Workstation 300, GMKtec EVO-X2, Bosgame M5, FEVM FA-EX9, Peladn YO1,
+NIMO AI MiniPC). On any other machine the panel does not appear.
+
+These boards run their fans from an embedded controller that Linux
+cannot reach by itself. The community driver
+[ec-su_axb35-linux](https://github.com/cmetz/ec-su_axb35-linux) opens
+it, and one script installs that driver and lets your user set the
+fans:
+
+```bash
+sudo scripts/install-fan-driver.sh            # install or update
+sudo scripts/install-fan-driver.sh --remove   # take it out again
+```
+
+It builds the module through DKMS (so it survives kernel updates),
+loads it at boot, and adds a udev rule giving your group write access
+to the control files. It is a third-party kernel module, pinned to one
+commit; read the script before running it. With Secure Boot on, the
+module has to be signed and the script stops and says so.
+
+Each of the three fans (two on the processor, one for the case) is on
+one of:
+
+* **Automatic**: the board decides, as it does without the driver.
+* **Fixed**: one speed, in steps of 20%. A processor fan cannot be
+  held at 0%.
+* **Curve**: five temperatures at which the fan steps up to 20, 40,
+  60, 80 and 100%, and five at which it steps back down. No step may
+  wait past 97 °C, the stock curve's last one.
+
+The power mode (Quiet, Balanced, Performance) is how much power the
+processor may draw, which decides how much heat there is to move.
+The driver forgets curves on reboot, so the setup is kept in
+`fans.json` and applied again when the dashboard starts. **Reset All
+to Automatic** hands every fan back to the board and deletes that
+file. Only an administrator sees the panel.
+
 ### Proxy auth tokens
 
 Not a config.json setting but a panel of its own at the top of the
@@ -1885,6 +1926,7 @@ neuraldeck/
 ├── proxy_tokens.json      ← proxy auth tokens (hash and secret); mode 0600
 ├── proxy_internal.key     ← the dashboard's own key for the proxy; mode 0600
 ├── remote_servers.json    ← other OpenAI-compatible servers the proxy routes to, with their keys; mode 0600
+├── fans.json              ← fan modes, curves and power mode, applied again at start (AXB35-02 boards)
 ├── chats/<account>/       ← each account's saved chats, one JSON file per chat; mode 0600
 ├── documents/<account>/   ← files the chat's document tools can read (and documents/_shared/)
 ├── generated/<account>/   ← images, clips and files the chat's tools made

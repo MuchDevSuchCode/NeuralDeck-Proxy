@@ -273,6 +273,18 @@
   #rs-table .rs-models { color:var(--muted); font-size:11.5px; margin-top:3px; max-width:520px; overflow-wrap:anywhere; }
   .rs-dot { display:inline-block; width:8px; height:8px; border-radius:50%; margin-right:6px; background:var(--muted); }
   .rs-dot.ok { background:var(--good,#3fb950); } .rs-dot.bad { background:var(--critical); }
+  .fan-top { display:flex; gap:18px; align-items:center; flex-wrap:wrap; margin-bottom:10px; }
+  .fan-top b { font-variant-numeric:tabular-nums; }
+  .fan-row { display:grid; grid-template-columns:130px 90px 130px 1fr; gap:10px 14px; align-items:center; padding:10px 0; border-top:1px solid var(--line); }
+  .fan-row .rpm { font-variant-numeric:tabular-nums; color:var(--ink-2); }
+  .fan-lvl { display:flex; gap:10px; align-items:center; min-width:0; }
+  .fan-lvl input[type=range] { flex:1 1 120px; min-width:0; }
+  .fan-curve { grid-column:1 / -1; display:grid; grid-template-columns:130px repeat(5, minmax(52px, 80px)); gap:6px 8px; align-items:center; font-size:12px; }
+  .fan-curve input { width:100%; min-width:0; padding-left:4px; padding-right:4px; text-align:center; appearance:textfield; -moz-appearance:textfield; }
+  .fan-curve input::-webkit-outer-spin-button, .fan-curve input::-webkit-inner-spin-button { -webkit-appearance:none; margin:0; }
+  .fan-curve .hd { color:var(--muted); text-align:center; }
+  @media (max-width:640px){ .fan-row { grid-template-columns:1fr 1fr; } .fan-row .fan-lvl { grid-column:1 / -1; }
+    .fan-curve { grid-template-columns:70px repeat(5, 1fr); } }
   .tok-new .pl-input { flex:1; max-width:360px; }
   #hdr-user { font-size:11px; padding:1px 8px; }
   .ibtn { display:inline-flex; align-items:center; justify-content:center; width:26px; height:22px; padding:0; }
@@ -312,7 +324,7 @@
   .ubadge { display:inline-block; font-size:9.5px; padding:0 5px; margin-left:6px; border:1px solid var(--yellow);
     color:var(--yellow); border-radius:3px; letter-spacing:.5px; vertical-align:1px; }
   /* a non-admin account: accounts and proxy tokens are admin-only */
-  body.role-user :is(#tok-panel, #users-panel) { display:none !important; }
+  body.role-user :is(#tok-panel, #users-panel, #fan-panel) { display:none !important; }
   .acc { display:inline-flex; gap:10px; flex-wrap:wrap; }
   .acc label { display:inline-flex; align-items:center; gap:4px; font-size:11.5px; color:var(--ink-2); cursor:pointer; white-space:nowrap; }
   .acc label.adm { color:var(--pink); font-weight:600; }
@@ -1798,6 +1810,20 @@ input:user-invalid { border-color:var(--critical); }
       <button onclick="rsEdit(null)" id="rs-cancel-btn" hidden>Cancel</button>
     </div>
     <div class="sub" id="rs-result" role="status" style="margin-top:8px"></div>
+  </div>
+  <div class="panel" id="fan-panel" style="margin-bottom:12px">
+    <h2>Fans <span class="meta" id="fan-state"></span></h2>
+    <div class="advisory" id="fan-note" style="margin:0 0 10px"></div>
+    <div id="fan-body" hidden>
+      <div class="fan-top">
+        <span>Temperature <b id="fan-temp">–</b> <span class="sub" id="fan-range"></span></span>
+        <label>Power mode
+          <select id="fan-power" onchange="fanPower(this.value)" aria-label="Power mode"></select></label>
+        <button onclick="fanReset()" title="every fan back to the board's own automatic control">Reset All to Automatic</button>
+      </div>
+      <div id="fan-rows"></div>
+    </div>
+    <div class="sub" id="fan-result" role="status" style="margin-top:8px"></div>
   </div>
   <div class="panel" id="st-panel">
     <h2>Settings <span class="meta" id="st-where"></span></h2>
@@ -3515,7 +3541,7 @@ function setView(v){
   // unsaved edits survive a trip to another tab: only (re)load settings
   // when there is nothing pending
   if(v==="settings"&&(was!=="settings")&&(!stSchema||!Object.keys(stDirty).length))stLoad();
-  if(v==="settings"&&was!=="settings"){ tokLoad(); rsLoad(); }
+  if(v==="settings"&&was!=="settings"){ tokLoad(); rsLoad(); fanLoad(); }
   if(v==="dash")refreshLog();
   if(v==="chat")chatShow();
   if(v==="music")muShow(); else muHide();
@@ -5129,6 +5155,83 @@ async function userDelete(name){
 
 /* ---------- remote servers ---------- */
 let rsData=null, rsEditing=null;
+// Fans: the board's embedded controller through the ec_su_axb35 driver.
+let fanData=null, fanTimer=null, fanBusy=0;
+const FAN_PCT=l=>l*20+"%";
+function fanSay(text,kind){ const el=$("fan-result"); el.textContent=text||""; el.style.color=kind==="err"?"var(--critical)":""; }
+async function fanLoad(){
+  try{ fanData=await api("/api/fans","GET",undefined,{quiet:true}); }
+  catch(e){ $("fan-panel").hidden=true; return; }
+  // a machine with another board has no use for the panel
+  $("fan-panel").hidden=!fanData.available&&!fanData.supported; if($("fan-panel").hidden) return;
+  fanRender();
+  clearInterval(fanTimer);
+  if(fanData.available) fanTimer=setInterval(async()=>{
+    if($("view-settings").style.display==="none"||document.hidden) return;
+    if(fanBusy||$("fan-panel").contains(document.activeElement)&&document.activeElement.matches("input")) return fanPoll();
+    try{ fanData=await api("/api/fans","GET",undefined,{quiet:true}); fanRender(); }catch(e){}
+  },3000);
+}
+// while a control is being used only the live numbers move, so a slider is not pulled from under the finger
+async function fanPoll(){
+  try{ const d=await api("/api/fans","GET",undefined,{quiet:true}); if(!d.available) return;
+    $("fan-temp").textContent=d.temp.now==null?"–":d.temp.now+" °C";
+    for(const f of d.fans){ const el=document.querySelector(`#fan-rows [data-fan="${f.id}"] .rpm`); if(el) el.textContent=fanRpm(f); } }catch(e){}
+}
+function fanRpm(f){ return f.rpm==null?"–":f.rpm+" rpm"; }
+function fanRender(){
+  const d=fanData, st=$("fan-state"), note=$("fan-note");
+  $("fan-body").hidden=!d.available;
+  if(!d.available){
+    st.textContent="NO DRIVER"; st.className="meta";
+    note.innerHTML="This machine's fans answer to its embedded controller, which Linux reaches through the <code>ec_su_axb35</code> driver "
+      +"(Sixunited AXB35-02 boards: Corsair AI Workstation 300, GMKtec EVO-X2, Bosgame M5 and others). It is not loaded. "
+      +`To install it, run once in a terminal: <code>sudo ${escH(d.installer)}</code>`;
+    return; }
+  st.textContent=d.writable?"READY":"READ ONLY"; st.className="meta "+(d.writable?"on":"");
+  note.innerHTML=d.writable
+    ?"Automatic leaves a fan to the board. Fixed holds one speed. Curve steps the speed up and down at temperatures you choose. "
+      +"Quiet, Balanced and Performance set how much power the processor may draw. What you set is applied again after a restart."
+    :`The driver is loaded but the dashboard may not write to it. Run once in a terminal: <code>sudo ${escH(d.installer)}</code>`;
+  $("fan-temp").textContent=d.temp.now==null?"–":d.temp.now+" °C";
+  $("fan-range").textContent=d.temp.min==null?"":`(${d.temp.min}–${d.temp.max} °C since start)`;
+  const ro=d.writable?"":" disabled";
+  $("fan-power").innerHTML=d.power_modes.map(m=>`<option value="${m}"${m===d.power_mode?" selected":""}>${m[0].toUpperCase()+m.slice(1)}</option>`).join("");
+  $("fan-power").disabled=!d.writable;
+  $("fan-rows").innerHTML=d.fans.map(f=>{
+    const lvl=Math.max(f.level??0,f.min_level), steps=[1,2,3,4,5];
+    const cells=(k,vals)=>steps.map((n,i)=>`<input type="number" class="pl-input" min="0" max="${d.max_temp}" value="${vals?vals[i]:""}" data-k="${k}" aria-label="${k==="rampup"?"speed up":"slow down"} step ${n}"${ro}>`).join("");
+    return `<div class="fan-row" data-fan="${f.id}"><b>${escH(f.label)}</b><span class="rpm">${fanRpm(f)}</span>`
+      +`<select onchange="fanMode('${f.id}',this.value)" aria-label="${escA(f.label)} mode"${ro}>`
+      +[["auto","Automatic"],["fixed","Fixed"],["curve","Curve"]].map(([v,t])=>`<option value="${v}"${v===f.mode?" selected":""}>${t}</option>`).join("")+`</select>`
+      +(f.mode==="fixed"?`<span class="fan-lvl"><input type="range" min="${f.min_level}" max="${d.levels}" step="1" value="${lvl}" aria-label="${escA(f.label)} speed"${ro}`
+          +` oninput="this.nextElementSibling.textContent=FAN_PCT(+this.value)" onchange="fanLevel('${f.id}',+this.value)"><span class="sub">${FAN_PCT(lvl)}</span></span>`
+        :f.mode==="auto"?`<span class="sub">the board decides${f.level!=null?", now at "+FAN_PCT(f.level):""}</span>`
+        :`<span class="sub">now at ${FAN_PCT(f.level??0)}</span>`)
+      +(f.mode==="curve"?`<div class="fan-curve"><span></span>${steps.map(n=>`<span class="hd">${FAN_PCT(n)}</span>`).join("")}`
+          +`<span>Speed up at °C</span>${cells("rampup",f.rampup)}<span>Slow down at °C</span>${cells("rampdown",f.rampdown)}`
+          +`<span></span><button onclick="fanCurve('${f.id}')" style="grid-column:2 / span 2"${ro}>Save Curve</button></div>`:"")
+      +`</div>`; }).join("");
+}
+async function fanSend(url,body,done){
+  fanBusy++; fanSay("");
+  try{ fanData=await api(url,"POST",body,{quiet:true}); fanSay(done||""); }
+  catch(e){ fanSay(e.message||"the fan controller did not take that","err");
+    try{ fanData=await api("/api/fans","GET",undefined,{quiet:true}); }catch(_){} }
+  fanBusy--; fanRender();
+}
+function fanPower(mode){ fanSend("/api/fans/power",{mode},"Power mode set to "+mode+"."); }
+function fanMode(id,mode){
+  const f=fanData.fans.find(x=>x.id===id);
+  fanSend("/api/fans/"+id, mode==="fixed"?{mode,level:Math.max(f.level??3,f.min_level,2)}:{mode}); }
+function fanLevel(id,level){ fanSend("/api/fans/"+id,{mode:"fixed",level}); }
+function fanCurve(id){
+  const row=document.querySelector(`#fan-rows [data-fan="${id}"]`), get=k=>[...row.querySelectorAll(`input[data-k="${k}"]`)].map(i=>i.value===""?NaN:Math.round(+i.value));
+  const rampup=get("rampup"), rampdown=get("rampdown");
+  if([...rampup,...rampdown].some(isNaN)) return fanSay("Fill in every temperature.","err");
+  fanSend("/api/fans/"+id,{mode:"curve",rampup,rampdown},"Curve saved.");
+}
+async function fanReset(){ fanSend("/api/fans/reset",{},"Every fan is back on automatic."); }
 async function rsLoad(){
   try{ rsData=await api("/api/remotes","GET",undefined,{quiet:true}); }
   catch(e){ $("rs-state").textContent="UNAVAILABLE"; $("rs-state").className="meta"; return; }
