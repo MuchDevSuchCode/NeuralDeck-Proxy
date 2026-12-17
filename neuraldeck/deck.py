@@ -54,7 +54,7 @@ from fastapi.responses import (FileResponse, HTMLResponse, JSONResponse, Redirec
 from starlette.background import BackgroundTask
 
 from . import __version__
-from . import (bench, chats, config, connections, fans, gguf, integrations, mcphost, launcher, llama_log, modelprefs, models, musicref, procs, profiles, remotes, routing, scheduler,
+from . import (bench, chats, config, connections, fans, gguf, hfupdates, integrations, mcphost, launcher, llama_log, modelprefs, models, musicref, procs, profiles, remotes, routing, scheduler,
                tools, services, settings, sysinfo, tokens, usage, users)
 
 STATIC_DIR = Path(__file__).resolve().parent / "static"
@@ -3201,6 +3201,7 @@ def _download_job(job: dict) -> int:
             hf_hub_download(repo_id=job["repo"], filename=name,
                             local_dir=job["target"])
             download_state["buffer"].append(f"done {name}")
+        hfupdates.note_source(job["target"], job["repo"])
         return 0
     placed = set()
     for name in job["files"]:
@@ -3215,6 +3216,8 @@ def _download_job(job: dict) -> int:
             f"done {name}" + (f" -> {os.path.basename(final)}"
                               if os.path.basename(final) != os.path.basename(name)
                               else ""))
+    if not job.get("shared"):
+        hfupdates.note_source(job["target"], job["repo"])
     return 0
 
 
@@ -3295,15 +3298,46 @@ async def hf_download(body: dict):
         total = int(body.get("total_bytes") or 0)
     except (TypeError, ValueError):
         total = 0
+    target, shared = os.path.join(config.MODELS_DOWNLOAD_DIR, folder), False
+    if body.get("into"):
+        # an update: back into the folder the model is in, which must be one
+        # a model on this machine really lives in
+        into = os.path.realpath(str(body["into"]))
+        found = await asyncio.to_thread(models.discover)
+        homes = {os.path.realpath(m["path"] if os.path.isdir(m["path"]) else os.path.dirname(m["path"]))
+                 for m in found}
+        if into not in homes:
+            raise HTTPException(400, "that is not a folder a model here is in")
+        target, shared = into, into in {os.path.realpath(m["root"]) for m in found}
     job = {"id": f"{int(time.time() * 1000)}-{os.urandom(3).hex()}",
            "repo": repo, "files": files, "snapshot": snapshot,
-           "total_bytes": total,
-           "target": os.path.join(config.MODELS_DOWNLOAD_DIR, folder)}
+           "total_bytes": total, "target": target, "shared": shared}
     download_queue.append(job)
     if _dl_task is None or _dl_task.done():
         _dl_task = asyncio.create_task(_dl_run_queue())
     return JSONResponse({"queued": job["id"], "repo": repo,
                          "target": job["target"], "position": len(download_queue)})
+
+
+@app.post("/api/hf/updates")
+async def hf_updates(request: Request):
+    """Compare every downloaded model with its repository on Hugging Face.
+    Asked for, never automatic: it sends the names of the models here."""
+    _require_hf()
+    hf = await asyncio.to_thread(users.hf_token, _user(request).get("name") or "")
+
+    def run():
+        found = models.discover()
+        rows = hfupdates.check(found, {m["root"] for m in found}, hf["token"] if hf else None)
+        kinds = {(m["path"] if os.path.isdir(m["path"]) else os.path.dirname(m["path"])): m.get("format")
+                 for m in found}
+        return [{**r, "format": kinds.get(r["folder"], "gguf")} for r in rows]
+    try:
+        rows = await asyncio.to_thread(run)
+    except Exception as e:
+        raise HTTPException(502, f"the check did not finish: {type(e).__name__}: {e}")
+    order = {"update": 0, "current": 1, "unknown": 2}
+    return {"models": sorted(rows, key=lambda r: (order[r["state"]], r["name"].lower()))}
 
 
 def _dir_bytes(path) -> int:

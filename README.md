@@ -640,6 +640,28 @@ Everything you tick lands in one folder named after the main weights, so
 discovery pairs the model with its mmproj and head automatically. Files
 from repo subfolders are moved up into that folder.
 
+### Checking downloaded models for updates
+
+**⟳ Check My Models for Updates** in the downloader compares every
+model on this machine with its repository on Hugging Face and lists
+which have newer files there. **Update** downloads just the changed
+files again, over the old ones, into the folder the model is in. Stop
+the model first if it is running.
+
+* A file counts as changed when the repository now holds different
+  content under the same name. Model cards, licences and pictures are
+  not counted.
+* The downloader notes which repository each folder came from
+  (`.neuraldeck-source.json` in the folder). For folders older than
+  that, the repository is searched for by name and accepted only on
+  proof: one of its files is byte-for-byte the one here, or the
+  downloaded version is in its history. Without proof the model is
+  listed as unknown, as is one that was copied in by hand.
+* The check runs only when you press the button, never by itself,
+  because it sends the names of your models to huggingface.co. Your
+  Hugging Face token is used if you saved one, so gated and private
+  repositories are checked too.
+
 ### Adding models by hand
 
 A model is a folder under a model directory:
