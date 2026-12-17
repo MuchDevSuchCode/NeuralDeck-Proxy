@@ -2652,11 +2652,11 @@ function svcAct(key,verb,url,wasUp){
   api(url,"POST").then(()=>toast(`${key}: ${verb==="stopping"?"stop":"start"} requested`,"ok",{ms:3000}))
     .catch(()=>{ delete svcPending[key]; renderServers(lastSnap); });
 }
-function serverRow(host,{key,port,upState,label,detail,stop,start}){
+function serverRow(host,{key,port,upState,label,detail,stop,start,state}){
   const d=document.createElement("div"); d.className="srow";
   const top=document.createElement("div"); top.className="srow-top";
   top.innerHTML=`<span class="port">:${escH(port)}</span>
-    <span class="${upState?"state-up":"state-down"}">${upState?"RUNNING":"STOPPED"}</span>
+    <span class="${upState?"state-up":"state-down"}">${state||(upState?"RUNNING":"STOPPED")}</span>
     <span class="meta" style="overflow-wrap:anywhere;min-width:0">${escH(label)}</span>
     <span class="spacer"></span>`;
   const pend=svcPending[key];
@@ -2748,17 +2748,25 @@ function renderServers(s){
       `/api/service/${encodeURIComponent(name)}/start`,false):null});
   const upSvc=others.filter(([,v])=>v.up), down=others.filter(([,v])=>!v.up);
   upSvc.forEach(e=>rows.push(svcRow(e)));
+  // other machines the proxy routes to (Settings → Remote Servers)
+  const far=s.remote_servers||[];
+  const farRow=r=>({key:"remote:"+r.id,port:r.port,upState:r.up,state:r.up?"REMOTE":"NOT ANSWERING",
+    label:`${r.name} · ${r.host}`,
+    detail:r.up?(r.models.length?r.models.map(m=>escH(m.alias)+(m.ctx?` <span style="color:var(--muted)">ctx ${ktok(m.ctx)}</span>`:"")).join(" · ")
+        :"answering, no model loaded"):escH(r.error||"not checked yet")});
+  far.filter(r=>r.up).forEach(r=>rows.push(farRow(r)));
   const sepAt=rows.length;
   if(!inst.length) rows.push({key:"llama:none",port:(CFG.llama_ports||[8081])[0],
     upState:false,label:"llama-server",detail:""});
   down.forEach(e=>rows.push(svcRow(e)));
+  far.filter(r=>!r.up).forEach(r=>rows.push(farRow(r)));
   const sig=JSON.stringify(rows.map(r=>[r.key,r.port,r.upState,r.label,!!r.stop,!!r.start,
     svcPending[r.key]&&svcPending[r.key].verb]))+sepAt;
   const host=$("servers");
   if(sig!==srvSig){
     srvSig=sig; host.innerHTML="";
     rows.forEach((r,n)=>{
-      if(n===sepAt&&(down.length||!inst.length)){ const d=document.createElement("div");
+      if(n===sepAt&&(down.length||!inst.length||far.some(r=>!r.up))){ const d=document.createElement("div");
         d.className="grpsep"; d.textContent="NOT RUNNING"; host.appendChild(d); }
       serverRow(host,r);
     });
@@ -2767,7 +2775,8 @@ function renderServers(s){
     rows.forEach((r,n)=>{ const el=subs[n]; if(!el||el.dataset.v===r.detail)return;
       el.dataset.v=r.detail; el.innerHTML=r.detail; el.style.display=r.detail?"":"none"; });
   }
-  $("srv-count").textContent=(inst.length+upSvc.length)+" running";
+  const farUp=far.filter(r=>r.up).length;
+  $("srv-count").textContent=(inst.length+upSvc.length)+" running"+(farUp?` · ${farUp} remote`:"");
 }
 
 /* ---------- model manager ---------- */

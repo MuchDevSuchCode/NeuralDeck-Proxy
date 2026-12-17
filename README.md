@@ -1680,6 +1680,9 @@ is fine) and, when it wants one, an API key.
   them) and in Prompt Lab. A request goes to whichever server has the
   model it names, on every route: `/v1/chat/completions`,
   `/v1/messages`, `/v1/embeddings`, `/v1/completions`, `/v1/responses`.
+* The dashboard's Servers panel lists each remote server after the
+  local ones, marked REMOTE with the models it serves, or NOT ANSWERING
+  with the reason.
 * When this machine serves a model of the same name, this machine
   answers. `server-name/model` (say `halo2/qwen4-32b`) asks the remote
   one. A request that names no model stays here while anything is

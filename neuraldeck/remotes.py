@@ -339,6 +339,27 @@ def cached() -> list:
             for i in instances(wait=False)]
 
 
+def servers() -> list:
+    """The enabled servers and whether each answers, for the dashboard's
+    Servers panel: no keys, no waiting."""
+    insts = instances(wait=False)
+    out = []
+    for r in load():
+        if not r.get("enabled", True):
+            continue
+        st = _state.get(r["id"]) or {}
+        known = st.get("sig") == _sig(r)
+        parts = urlsplit(r["url"])
+        out.append({"id": r["id"], "name": r.get("name"), "host": parts.hostname,
+                    "port": parts.port or (443 if parts.scheme == "https" else 80),
+                    "up": bool(known and st.get("ok")),
+                    "error": st.get("error") if known else None,
+                    "models": [{"alias": i["alias"], "ctx": i.get("max_model_len"),
+                                "kind": i["kind"]}
+                               for i in insts if i["remote_id"] == r["id"]]})
+    return out
+
+
 def check(sid: str) -> dict:
     """Ask one server now, whatever its last answer; the public row."""
     row = next((r for r in load() if r["id"] == sid), None)

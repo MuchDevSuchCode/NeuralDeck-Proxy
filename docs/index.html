@@ -2620,6 +2620,9 @@ but stops routing to it.</li>
 them) and in Prompt Lab. A request goes to whichever server has the
 model it names, on every route: <code>/v1/chat/completions</code>,
 <code>/v1/messages</code>, <code>/v1/embeddings</code>, <code>/v1/completions</code>, <code>/v1/responses</code>.</li>
+<li>The dashboard's Servers panel lists each remote server after the
+local ones, marked REMOTE with the models it serves, or NOT ANSWERING
+with the reason.</li>
 <li>When this machine serves a model of the same name, this machine
 answers. <code>server-name/model</code> (say <code>halo2/qwen4-32b</code>) asks the remote
 one. A request that names no model stays here while anything is

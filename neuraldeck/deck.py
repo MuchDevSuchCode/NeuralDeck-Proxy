@@ -217,6 +217,7 @@ def collect_snapshot() -> dict:
         "llama_instances": instances,
         # models on other machines the proxy routes to (Settings → Remote Servers)
         "remote_instances": remotes.cached(),
+        "remote_servers": remotes.servers(),
         "whisper_stats": whisper_stats(),
         "proxy_stats": proxy_stats(),
         "services": svcs,
