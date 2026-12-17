@@ -1369,8 +1369,35 @@ request must carry one, as `Authorization: Bearer <token>` or `x-api-key`.
 | `POST /v1/audio/transcriptions` | OpenAI's speech-to-text API (multipart `file`, plus `language`, `prompt`, `response_format`), relayed to whisper-server |
 | `POST /v1/images/generations`, `POST /v1/images/edits` | OpenAI's image API, relayed to sd-server (see [Image generation](#image-generation)) |
 | `GET /v1/models` | every model being served, across all instances |
+| `POST /api/chat`, `/api/generate`, `/api/embed`, `/api/embeddings`, `/api/show`; `GET /api/tags`, `/api/ps`, `/api/version` | Ollama's API, for clients that speak nothing else (see [Ollama clients](#ollama-clients)) |
+| `GET /neuraldeck/metrics` | the proxy's own request and token counters in Prometheus format (see [Usage](#usage)) |
 | `GET /props`, `GET /health` | the default instance's properties; the proxy's health |
 | anything else | relayed to the default llama-server untouched |
+
+### Ollama clients
+
+An app that only knows how to talk to Ollama can use the proxy as its
+Ollama server: give it the proxy's address (`http://<host>:8080`) where
+it asks for the Ollama host. Requests are translated to the OpenAI calls
+the proxy already routes, so model matching, aliases, routers, load on
+request, remote servers and the usage tally all apply.
+
+* **Works:** chat and generate (streamed or not), images, tools and
+  tool results, `format` (`"json"` or a JSON schema), `think`, the
+  common `options` (`temperature`, `top_p`, `top_k`, `min_p`, `seed`,
+  `stop`, `num_predict`, the penalties), embeddings (`/api/embed` and
+  the older `/api/embeddings`), and listing (`/api/tags`, `/api/ps`,
+  `/api/show`). Aliases and routers are listed as models.
+* **Not through this API:** `pull`, `delete`, `create`, `copy` and
+  `push` answer 501, since models are downloaded, launched and removed
+  in the dashboard. `num_ctx` is ignored (the context size is set at
+  launch), `keep_alive` never stops a model, and sizes and digests in
+  listings are empty.
+* **Tokens:** once the proxy requires a token, the client must send it
+  as `Authorization: Bearer <token>`. The official clients take extra
+  headers (`ollama.Client(host=..., headers={...})`); an app with no
+  place for a key cannot connect until it has one. `/api/version` is
+  answered without a token so a client can see the server is there.
 
 ### How `model` is matched
 

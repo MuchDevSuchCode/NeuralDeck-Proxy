@@ -46,7 +46,7 @@ from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import JSONResponse, Response, StreamingResponse
 from starlette.background import BackgroundTask
 
-from . import config, remotes, routing, tokens, usage
+from . import config, ollama_api, remotes, routing, tokens, usage
 from .speech_text import speakable
 
 LLAMA_ENDPOINT = config.LLAMA_ENDPOINT
@@ -786,7 +786,7 @@ app.add_middleware(BodyLimit)
 
 # Answered without a token: the health probe, and the web UI's own page
 # (it sends the token itself, from its API Key setting, once loaded).
-_AUTH_FREE_GET = {"", "index.html", "favicon.ico"}
+_AUTH_FREE_GET = {"", "index.html", "favicon.ico", "api/version"}
 
 
 def _bearer(request: Request):
@@ -1688,6 +1688,10 @@ async def anthropic_messages(request: Request):
 @app.post("/v1/messages/count_tokens")
 async def anthropic_count_tokens(request: Request):
     return await _route_anthropic(request, "/v1/messages/count_tokens")
+
+
+# Ollama's API (ollama_api.py), ahead of the catch-all like everything else.
+ollama_api.register(app, sys.modules[__name__])
 
 
 # Registered before the catch-all so speech synthesis reaches the TTS
