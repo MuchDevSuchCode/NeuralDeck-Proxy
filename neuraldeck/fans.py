@@ -84,6 +84,11 @@ def supported() -> bool:
     return (_read(Path("/sys/class/dmi/id/bios_version")) or "").startswith("AXB35")
 
 
+def power_mode() -> str | None:
+    mode = _read(ROOT / "apu" / "power_mode")
+    return mode if mode in POWER_MODES else None
+
+
 def status() -> dict:
     if not available():
         return {"available": False, "writable": False, "supported": supported(), "path": str(ROOT),

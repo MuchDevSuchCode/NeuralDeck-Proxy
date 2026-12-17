@@ -1119,7 +1119,9 @@ marked as such. Every Prompt Lab run is added to the benchmarks.
   collector that reads each llama-server's log, so requests from **any
   client** are measured too.
 * The chart shows **medians per model × backend × speculation setting**,
-  with decode and prefill each on their own scale. Filter by backend and
+  with decode and prefill each on their own scale. Where the machine
+  reports a power mode (see [Fans](#fans)), every run records it and
+  runs in different modes are kept apart. Filter by backend and
   model, or show standard runs only.
 * The runs table lists every record, newest first. **✕** deletes a run,
   with a few seconds to undo.

@@ -1604,7 +1604,7 @@ input:user-invalid { border-color:var(--critical); }
     </div>
     <div id="bn-models"></div>
     <div class="legend" style="margin-bottom:4px">
-      <span class="sub">medians per model · backend · spec — each column has its own
+      <span class="sub">medians per model · backend · spec · power mode — each column has its own
         scale, so compare down a column, not across</span>
     </div>
     <div id="bn-chart" style="margin-bottom:12px"></div>
@@ -1612,6 +1612,7 @@ input:user-invalid { border-color:var(--critical); }
       <th title="The model that answered">Model</th>
       <th title="The server build that ran it (atomic, mainline, upstream, vLLM …)">Backend</th>
       <th title="Speculative decoding: a draft (MTP head, DFlash, n-gram …) guesses several tokens ahead and the model checks them all at once. — means none">Spec</th>
+      <th title="Power mode the machine was in (quiet, balanced, performance): how much power the processor may draw. — means it was not recorded">Power</th>
       <th class="num" title="Draft acceptance (median): the share of drafted tokens the model kept. Higher means more free tokens per step, so faster decoding">Accept</th>
       <th class="num" title="How many runs this row is the median of">Runs</th>
       <th class="num" title="Time to first token (median): from sending the request to the first word of the answer. Mostly time spent reading the prompt">TTFT Med</th>
@@ -1627,6 +1628,7 @@ input:user-invalid { border-color:var(--critical); }
       <th title="The model that answered">Model</th>
       <th title="The server build that ran it (atomic, mainline, upstream, vLLM …)">Backend</th>
       <th title="Speculative decoding: a draft guesses several tokens ahead and the model checks them at once. The % is how many drafted tokens were kept. — means none">Spec</th>
+      <th title="Power mode the machine was in (quiet, balanced, performance): how much power the processor may draw. — means it was not recorded">Power</th>
       <th class="num" title="Prompt tokens: how much text the model had to read (system prompt, chat history, files), counted in tokens, about ¾ of a word each">Prompt Tokens</th>
       <th class="num" title="Generated tokens: how long the answer was, in tokens">Gen Tokens</th>
       <th class="num" title="Prefill speed: how fast the prompt was read, in tokens per second">Prefill (tok/s)</th>
@@ -4769,9 +4771,10 @@ function benchChart(aggs){
     const y=HEAD+i*rowH, mid=narrow?y+rowH-9:y+rowH/2, ly=narrow?y+12:mid+3.5;
     if(i%2) s+=`<rect x="0" y="${y}" width="${W}" height="${rowH}" fill="var(--stripe)"/>`;
     const spec=a.spec?`${specLabel(a.spec)}${a.acc!=null?" "+a.acc.toFixed(0)+"%":""}`:"";
-    const tagTxt=` · ${a.backend}`+(spec?` · ${spec}`:"");
+    const tagTxt=` · ${a.backend}`+(spec?` · ${spec}`:"")+(a.power?` · ${a.power}`:"");
     const tags=`<tspan style="fill:var(--yellow)"> · ${escH(a.backend)}</tspan>`
-      +(spec?`<tspan style="fill:var(--green)"> · ${escH(spec)}</tspan>`:"");
+      +(spec?`<tspan style="fill:var(--green)"> · ${escH(spec)}</tspan>`:"")
+      +(a.power?`<tspan style="fill:var(--muted)"> · ${escH(a.power)}</tspan>`:"");
     // the backend/spec tags get their characters first; whatever is left of
     // the label box is what the name may use, so the tags never spill out
     const budget=Math.max(10,Math.floor((LABW-NW-4)/CH)-tagTxt.length);
@@ -4855,14 +4858,14 @@ function renderBench(){
     && (!q||String(r.model||"").toLowerCase().includes(q)));
   const byKey={};
   for(const r of runs){
-    const k=r.model+" "+(r.backend||"?")+" "+(r.spec||"");
+    const k=r.model+" "+(r.backend||"?")+" "+(r.spec||"")+" "+(r.power_mode||"");
     (byKey[k]=byKey[k]||[]).push(r);
   }
   const aggs=Object.values(byKey).map(rs=>{
     const nums=k=>rs.map(r=>r[k]).filter(v=>typeof v==="number");
     const accs=rs.filter(r=>r.draft_n&&r.draft_acc!=null)
                  .map(r=>r.draft_acc/r.draft_n*100);
-    return {model:String(rs[0].model||""),backend:rs[0].backend||"—",
+    return {model:String(rs[0].model||""),backend:rs[0].backend||"—",power:rs[0].power_mode||null,
       spec:rs[0].spec||(accs.length?"?":null), acc:accs.length?median(accs):null, n:rs.length,
       // null = no run in the group measured it (e.g. a client-side run
       // without usage counts): shown as "—", never as a fake 0
@@ -4887,6 +4890,7 @@ function renderBench(){
   setBody("bn-agg",aggs.map(a=>
     `<tr><td title="${escA(a.model)}">${escH(a.model.slice(0,46))}${a.model.length>46?"…":""}</td><td>${escH(a.backend)}</td>
      <td style="color:${a.spec?"var(--green)":"var(--muted)"}">${escH(specLabel(a.spec))}</td>
+     <td${a.power?"":' style="color:var(--muted)"'}>${escH(a.power||"—")}</td>
      <td class="num">${a.acc!=null?a.acc.toFixed(0)+"%":"—"}</td><td class="num">${a.n}</td>
      <td class="num">${a.ttft!=null?(a.ttft/1000).toFixed(2)+"s":"—"}</td>
      <td class="num">${a.pf!=null?a.pf.toFixed(0):"—"}</td><td class="num">${a.dc!=null?a.dc.toFixed(1):"—"}</td>
@@ -4898,6 +4902,7 @@ function renderBench(){
     return `<tr><td>${t}</td><td>${escH(r.kind)}</td><td title="${escA(m)}">${escH(m.slice(0,44))}${m.length>44?"…":""}</td>
       <td>${escH(r.backend||"—")}</td>
       <td style="color:${r.spec||r.draft_n?"var(--green)":"var(--muted)"}">${escH(specLabel(r.spec||(r.draft_n?"?":null)))}${r.draft_n&&r.draft_acc!=null?" "+Math.round(r.draft_acc/r.draft_n*100)+"%":""}</td>
+      <td${r.power_mode?"":' style="color:var(--muted)"'}>${escH(r.power_mode||"—")}</td>
       <td class="num">${escH(r.prompt_n??"—")}</td>
       <td class="num">${escH(r.predicted_n??"—")}</td>
       <td class="num">${r.prompt_tps!=null?r.prompt_tps.toFixed(0):"—"}</td>

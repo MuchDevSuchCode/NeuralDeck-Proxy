@@ -27,7 +27,7 @@ import time
 from collections import deque
 from pathlib import Path
 
-from . import config, procs
+from . import config, fans, procs
 
 # The task id is on the print_timing header line; on newer builds it is
 # repeated on every value line, on older ones the values follow bare. Track
@@ -105,6 +105,13 @@ def _rewrite(recs: list) -> None:
 
 
 def append(rec: dict) -> None:
+    # The board's power mode (quiet / balanced / performance) caps what the
+    # processor may draw, so it belongs with the speed it produced. Absent
+    # where the fan driver is not loaded.
+    if "power_mode" not in rec:
+        mode = fans.power_mode()
+        if mode:
+            rec["power_mode"] = mode
     with _lock:
         try:
             config.BENCH_FILE.parent.mkdir(parents=True, exist_ok=True)

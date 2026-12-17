@@ -1608,7 +1608,9 @@ one model running, it's selected automatically.</li>
 collector that reads each llama-server's log, so requests from <strong>any
 client</strong> are measured too.</li>
 <li>The chart shows <strong>medians per model × backend × speculation setting</strong>,
-with decode and prefill each on their own scale. Filter by backend and
+with decode and prefill each on their own scale. Where the machine
+reports a power mode (see <a href="#fans">Fans</a>), every run records it and
+runs in different modes are kept apart. Filter by backend and
 model, or show standard runs only.</li>
 <li>The runs table lists every record, newest first. <strong>✕</strong> deletes a run,
 with a few seconds to undo.</li>
