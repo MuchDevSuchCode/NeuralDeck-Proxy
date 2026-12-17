@@ -96,7 +96,7 @@ def base_url(url) -> str:
         url = "http://" + url
     parts = urlsplit(url)
     if parts.scheme not in ("http", "https") or not parts.hostname:
-        raise RemoteError("the address is a URL like http://halo2.lan:8080")
+        raise RemoteError("the address is a URL like http://gpu-box.lan:8080")
     if parts.username or parts.password:
         raise RemoteError("put the key in the API key box, not in the address")
     path = re.sub(r"/v1(/.*)?$", "", parts.path.rstrip("/"))

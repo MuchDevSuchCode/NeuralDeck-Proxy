@@ -1794,7 +1794,7 @@ untouched.
 Also a panel of its own on the Settings page: other OpenAI-compatible
 servers the proxy sends requests to. A second inference box, another
 NeuralDeck, llama-server, vLLM, Ollama, LM Studio or a hosted API is
-listed by a name, its address (`http://halo2.lan:8080`; a trailing `/v1`
+listed by a name, its address (`http://gpu-box.lan:8080`; a trailing `/v1`
 is fine) and, when it wants one, an API key.
 
 * **Test** asks the address what it serves before anything is saved;
@@ -1810,7 +1810,7 @@ is fine) and, when it wants one, an API key.
   local ones, marked REMOTE with the models it serves, or NOT ANSWERING
   with the reason.
 * When this machine serves a model of the same name, this machine
-  answers. `server-name/model` (say `halo2/qwen4-32b`) asks the remote
+  answers. `server-name/model` (say `gpu-box/qwen4-32b`) asks the remote
   one. A request that names no model stays here while anything is
   running here.
 * The caller's own credentials never leave: the proxy token, cookies and

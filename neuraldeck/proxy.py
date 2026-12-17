@@ -162,7 +162,7 @@ def _target_headers(request: Request, target: dict, drop=_HOP_HEADERS) -> dict:
 
 
 def _where(target: dict) -> str:
-    """Where a request went, for the log: ':8080' or 'halo2'."""
+    """Where a request went, for the log: ':8080' or 'gpu-box'."""
     return target["remote"] if target.get("remote") else f":{target.get('port')}"
 
 
@@ -522,7 +522,7 @@ async def _pick(model: Optional[str], generate: bool = False) -> dict:
     if (model and not candidates) or not instances:
         instances = await discover_instances(ttl=0)
         candidates = _route_match(model, instances) if model else []
-    # "halo2/qwen4" names the model on the remote server called halo2, for
+    # "gpu-box/qwen4" names the model on the remote server called gpu-box, for
     # when this machine serves one of the same name.
     if model and "/" in model:
         server, _, rest = model.partition("/")

@@ -8,3 +8,5 @@ venv/
 *.log
 *.pid
 bench.jsonl
+# stray recordings whisper-server writes into the working directory
+whisper-server-*.wav
