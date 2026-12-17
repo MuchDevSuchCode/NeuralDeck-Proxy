@@ -1,0 +1,120 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 700 540" fill="none">
+  <title>NeuralDeck server stack</title>
+  <defs>
+    <linearGradient id="lid" x2=".82" y2="1">
+      <stop stop-color="#41535a"/><stop offset=".28" stop-color="#2a383f"/><stop offset=".65" stop-color="#18232c"/><stop offset="1" stop-color="#0b131a"/>
+    </linearGradient>
+    <linearGradient id="bevel">
+      <stop stop-color="#6e9b9d"/><stop offset=".21" stop-color="#3a4b58"/><stop offset=".47" stop-color="#739792"/><stop offset=".55" stop-color="#455b63"/><stop offset="1" stop-color="#243e45"/>
+    </linearGradient>
+    <linearGradient id="body">
+      <stop stop-color="#182932"/><stop offset=".025" stop-color="#35484e"/><stop offset=".06" stop-color="#29383f"/>
+      <stop offset=".45" stop-color="#1d2b33"/><stop offset=".49" stop-color="#293b42"/><stop offset=".51" stop-color="#121e24"/>
+      <stop offset=".55" stop-color="#0b161e"/><stop offset=".93" stop-color="#0b141b"/><stop offset="1" stop-color="#1c2b31"/>
+    </linearGradient>
+    <linearGradient id="edge">
+      <stop stop-color="#9cfff2"/><stop offset=".3" stop-color="#52656e"/><stop offset=".51" stop-color="#8ea8ac"/><stop offset="1" stop-color="#375361"/>
+    </linearGradient>
+    <linearGradient id="light">
+      <stop stop-color="#26a0a9"/><stop offset=".03" stop-color="#65ffe4"/><stop offset=".47" stop-color="#8ffff1"/><stop offset=".6" stop-color="#1ebeab"/><stop offset="1" stop-color="#166268"/>
+    </linearGradient>
+    <radialGradient id="aura">
+      <stop stop-color="#25dbc0" stop-opacity=".23"/><stop offset="1" stop-color="#25dbc0" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="fade">
+      <stop offset=".45" stop-color="white"/><stop offset="1" stop-color="white" stop-opacity="0"/>
+    </radialGradient>
+    <mask id="field"><ellipse cx="350" cy="284" rx="365" ry="272" fill="url(#fade)"/></mask>
+    <pattern id="grid" width="54" height="27" patternUnits="userSpaceOnUse">
+      <path d="M0 0L54 27M54 0L0 27" stroke="#609b9a" opacity=".26" stroke-width=".7"/>
+      <circle cx="27" cy="13.5" r="1.1" fill="#93dacf" opacity=".45"/>
+    </pattern>
+    <pattern id="fins" width="6" height="32" patternUnits="userSpaceOnUse">
+      <rect width="3.7" height="32" rx="1.7" x="1" fill="#050b11" stroke="#38464d" stroke-width=".7"/>
+    </pattern>
+    <pattern id="mesh" width="6" height="6" patternUnits="userSpaceOnUse">
+      <circle r="1.8" cx="3" cy="3" fill="#00070d" stroke="#2d3c46" stroke-width=".5"/>
+    </pattern>
+    <filter id="blur" x="-100%" y="-100%" width="300%" height="300%"><feGaussianBlur stdDeviation="4"/></filter>
+    <filter id="soft" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="13"/></filter>
+    <path id="plate" d="M156 139L337 48Q350 42 363 48L544 139Q558 146 544 153L363 244Q350 250 337 244L156 153Q142 146 156 139Z"/>
+    <path id="strip" d="M150 146Q150 150 156 153L337 244Q350 250 363 244L544 153Q550 150 550 146"/>
+    <g id="bolt">
+      <circle r="3" fill="#060b10" stroke="#42555d"/><path d="M-1.2 1.2L1.2 -1.2" stroke="#61737a"/>
+    </g>
+    <g id="port">
+      <rect width="21" height="17" rx="1.6" fill="#05090e" stroke="#5f737a"/>
+      <path d="M3 4H18V12H14V14H7V12H3Z" fill="#14242d" stroke="#30444d"/>
+      <path d="M6 5H15" stroke="#b79a65" stroke-width="3" stroke-dasharray="1 1"/>
+      <path d="M2 14h3" stroke="#4bf1ae" stroke-width="1.5"/>
+    </g>
+    <g id="led">
+      <circle r="7" fill="#1df7bf" opacity=".42" filter="url(#blur)"/>
+      <circle r="2.3" fill="#78ffda"/>
+    </g>
+    <g id="unit">
+      <path d="M149 146V194Q149 201 156 204L337 295Q350 301 363 295L544 204Q551 201 551 194V146Z" fill="url(#body)" stroke="#070c11" stroke-width="2"/>
+      <use href="#strip" y="48" stroke="#030a0f" stroke-width="3"/>
+      <use href="#strip" y="51" stroke="#384b52"/>
+      <use href="#strip" y="6" stroke="#0c141c" stroke-width="2"/>
+      <use href="#strip" y="4" stroke="#56676f"/>
+      <use href="#plate" fill="url(#lid)" stroke="url(#edge)" stroke-width="1.6"/>
+      <g transform="matrix(1 .503 0 1 157 154)">
+        <use href="#bolt" x="4" y="16"/><use href="#bolt" x="4" y="39"/>
+        <rect x="16" y="13" width="78" height="28" fill="url(#mesh)"/>
+        <use href="#port" x="108" y="19"/><use href="#port" x="133" y="19"/>
+        <use href="#led" x="168" y="22"/><use href="#led" x="168" y="32"/>
+        <use href="#led" x="176" y="22"/><circle cx="176" cy="32" r="2.4" fill="#060a12"/>
+      </g>
+      <g transform="matrix(1 -.503 0 1 364 243)">
+        <rect x="9" y="11" width="156" height="32" fill="url(#fins)"/>
+        <use href="#bolt" x="176" y="16"/><use href="#bolt" x="176" y="39"/>
+      </g>
+    </g>
+    <g id="bridge">
+      <use href="#plate" y="73" fill="#040c13" stroke="#355b60"/>
+      <use href="#strip" y="66" stroke="#050e15" stroke-width="14" transform="translate(35 16) scale(.9)"/>
+      <use href="#strip" y="65" stroke="#13fad1" stroke-width="12" opacity=".52" filter="url(#blur)" transform="translate(35 16) scale(.9)"/>
+      <use href="#strip" y="68" stroke="url(#light)" stroke-width="3" transform="translate(35 16) scale(.9)"/>
+    </g>
+    <g id="node">
+      <circle r="8" fill="#32ffd3" opacity=".45" filter="url(#blur)"/>
+      <ellipse rx="4" ry="2.4" fill="#7fffe0"/>
+    </g>
+    <g id="routes" stroke="#38bda8" stroke-width="1.1">
+      <path d="M372 351L169 250H119L36 209M345 352L158 259H103L70 242M260 339L204 311H148L61 355M251 352L112 422M314 390L237 429V455L158 495M331 399L251 439V460L209 481"/>
+      <path d="M92 380L161 346H197L259 315M363 429L318 451V490L235 532M259 259L110 185V161L61 136" opacity=".6"/>
+    </g>
+  </defs>
+  <ellipse cx="350" cy="286" rx="340" ry="250" fill="url(#aura)"/>
+  <g mask="url(#field)">
+    <rect width="700" height="540" fill="url(#grid)"/>
+    <g opacity=".78"><use href="#routes"/><use href="#routes" transform="translate(700 0) scale(-1 1)"/></g>
+  </g>
+  <use href="#node" x="103" y="259"/><use href="#node" x="110" y="185"/>
+  <use href="#node" x="148" y="311"/><use href="#node" x="136" y="410"/>
+  <use href="#node" x="251" y="460"/><use href="#node" x="597" y="259"/>
+  <use href="#node" x="588" y="422"/><use href="#node" x="552" y="311"/>
+  <use href="#node" x="463" y="429"/><use href="#node" x="590" y="161"/>
+  <use href="#plate" y="225" fill="#00070c" opacity=".55" filter="url(#soft)"/>
+  <use href="#strip" y="230" stroke="#19fbcc" stroke-width="9" opacity=".42" filter="url(#soft)"/>
+  <use href="#unit" y="154"/>
+  <use href="#bridge" y="77"/>
+  <use href="#unit" y="77"/>
+  <use href="#bridge"/>
+  <use href="#unit"/>
+  <use href="#plate" transform="translate(17.5 7.3) scale(.95)" stroke="url(#bevel)" stroke-width="1"/>
+  <use href="#plate" transform="translate(21 8.8) scale(.94)" stroke="#101b23"/>
+  <g fill="#09111a" stroke="#55636b">
+    <ellipse cx="350" cy="59" rx="3.7" ry="2"/><ellipse cx="350" cy="233" rx="3.7" ry="2"/>
+    <ellipse cx="177" cy="146" rx="3.7" ry="2"/><ellipse cx="523" cy="146" rx="3.7" ry="2"/>
+  </g>
+  <g transform="matrix(.235 .117 -.235 .117 263 10)">
+    <g id="signal">
+      <path fill="#67f1c5" d="M499 335C626 380 665 209 790 209C906 209 929 354 1060 342L1046 386C946 385 911 271 812 271C709 271 655 402 560 402Q523 402 488 379Z"/>
+      <path fill="#65c7fa" d="M482 402C625 513 695 307 822 307C917 307 951 399 1038 412L1024 456C954 438 926 368 841 368C739 368 702 496 593 496C543 496 511 468 473 440Z"/>
+      <path fill="#b490fa" d="M501 482C641 620 730 405 851 405C924 405 960 465 1016 482L1004 525C962 494 923 466 883 466C787 466 746 586 656 586C593 586 554 551 501 482Z"/>
+    </g>
+    <use href="#signal" filter="url(#soft)" opacity=".6"/>
+  </g>
+</svg>

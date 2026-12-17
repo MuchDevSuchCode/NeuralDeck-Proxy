@@ -2602,9 +2602,11 @@ Your model files are never touched by uninstalling.
 
 ## Documentation site
 
-`docs/` holds a web version of this README for GitHub Pages
-(**Settings → Pages → Deploy from a branch → `main` / `/docs`**). It's
-generated, so edit the README and rebuild rather than editing the HTML:
+`docs/` holds the GitHub Pages site
+(**Settings → Pages → Deploy from a branch → `main` / `/docs`**).
+Edit `docs/template.html` for the overview, screenshots, and installation
+guide, or this README for the full reference. Rebuild `docs/index.html`
+after changing either source.
 
 ```bash
 python3 docs/build.py        # needs markdown-it-py: pip install markdown-it-py
