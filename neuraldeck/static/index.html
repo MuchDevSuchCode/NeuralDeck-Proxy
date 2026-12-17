@@ -5518,7 +5518,7 @@ function fanRender(){
       +[["auto","Automatic"],["fixed","Fixed"],["curve","Curve"]].map(([v,t])=>`<option value="${v}"${v===f.mode?" selected":""}>${t}</option>`).join("")+`</select>`
       +(f.mode==="fixed"?`<span class="fan-lvl"><input type="range" min="${f.min_level}" max="${d.levels}" step="1" value="${lvl}" aria-label="${escA(f.label)} speed"${ro}`
           +` oninput="this.nextElementSibling.textContent=FAN_PCT(+this.value)" onchange="fanLevel('${f.id}',+this.value)"><span class="sub">${FAN_PCT(lvl)}</span></span>`
-        :f.mode==="auto"?`<span class="sub">the board decides${f.level!=null?", now at "+FAN_PCT(f.level):""}</span>`
+        :f.mode==="auto"?`<span class="sub">the board decides the speed</span>`
         :`<span class="sub">now at ${FAN_PCT(f.level??0)}</span>`)
       +(f.mode==="curve"?`<div class="fan-curve"><span></span>${steps.map(n=>`<span class="hd">${FAN_PCT(n)}</span>`).join("")}`
           +`<span>Speed up at °C</span>${cells("rampup",f.rampup)}<span>Slow down at °C</span>${cells("rampdown",f.rampdown)}`
