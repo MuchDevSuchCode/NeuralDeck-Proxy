@@ -114,6 +114,9 @@
             color:var(--cyan); font-size:12px; }
   .tblwrap { overflow-x:auto; position:relative; }   /* contains .vh headers */
   #bn-runs-wrap { max-height:60vh; overflow-y:auto; }
+  .ver-line { display:flex; gap:6px 16px; flex-wrap:wrap; align-items:baseline; margin:0 2px 10px; color:var(--ink-2); font-size:13px; }
+  .ver-line b { color:var(--ink); font-variant-numeric:tabular-nums; }
+  .ver-warn { color:var(--warn, var(--critical)); }
   .bn-delta { font-size:11px; color:var(--muted); margin-left:4px; white-space:nowrap; }
   .bn-delta.up { color:var(--green); } .bn-delta.down { color:var(--critical); }
   #bn-agg tr.bn-base td:first-child { box-shadow:inset 3px 0 0 var(--cyan); }
@@ -1773,6 +1776,10 @@ input:user-invalid { border-color:var(--critical); }
 
 <!-- ═══════════ SETTINGS view ═══════════ -->
 <div id="view-settings" style="display:none">
+  <div class="ver-line" id="ver-line" hidden>
+    <span>NeuralDeck version <b id="ver-num"></b><span class="sub" id="ver-commit"></span></span>
+    <span class="ver-warn" id="ver-warn" hidden></span>
+  </div>
   <div class="panel" id="tok-panel" style="margin-bottom:12px">
     <h2>Proxy Auth Tokens <span class="meta" id="tok-state"></span></h2>
     <div class="advisory" style="margin:0 0 10px">
@@ -3279,6 +3286,18 @@ function openHF(){ const dl=$("hf-dialog"); if(!dl.open)dl.showModal(); $("hf-q"
   hfPollStatus(1500); if(!hfLoaded){hfSetSort(hfSort);} }
 // closing only slows the poll: a download that finishes with the modal
 // closed still refreshes the model list and the header indicator
+// Settings: the version that is running, and whether a restart would change it.
+async function verLoad(){
+  let d; try{ d=await api("/api/version","GET",undefined,{quiet:true}); }catch(e){ return; }
+  $("ver-num").textContent=d.version; $("ver-commit").textContent=d.commit?` (commit ${d.commit})`:"";
+  const notes=[];
+  if(d.on_disk&&d.on_disk!==d.version) notes.push(`Version ${d.on_disk} is installed; restart the dashboard to run it.`);
+  if(d.proxy==null) notes.push("The proxy is not answering.");
+  else if(d.proxy!==d.version)
+    notes.push(`The proxy is running ${d.proxy==="older"?"an older version":"version "+d.proxy}; restart it from the Servers panel.`);
+  $("ver-warn").textContent=notes.join(" "); $("ver-warn").hidden=!notes.length;
+  $("ver-line").hidden=false;
+}
 // Updates: what was downloaded against what the repository holds now.
 let hfUpd=[];
 async function hfUpdates(){
@@ -3679,7 +3698,7 @@ function setView(v){
   // unsaved edits survive a trip to another tab: only (re)load settings
   // when there is nothing pending
   if(v==="settings"&&(was!=="settings")&&(!stSchema||!Object.keys(stDirty).length))stLoad();
-  if(v==="settings"&&was!=="settings"){ tokLoad(); usLoad(); rsLoad(); rtLoad(); fanLoad(); }
+  if(v==="settings"&&was!=="settings"){ verLoad(); tokLoad(); usLoad(); rsLoad(); rtLoad(); fanLoad(); }
   if(v==="dash")refreshLog();
   if(v==="chat")chatShow();
   if(v==="music")muShow(); else muHide();

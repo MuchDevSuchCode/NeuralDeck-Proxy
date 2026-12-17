@@ -12,8 +12,10 @@ import time
 def _doctor() -> int:
     """Print what this machine looks like to NeuralDeck, and what is missing."""
     from . import config, launcher, models, procs, services, sysinfo
+    from . import BUILD
     print("NeuralDeck configuration")
     print("=" * 56)
+    print(f"  {'version':<16} {BUILD['version']}" + (f" ({BUILD['commit']})" if BUILD["commit"] else ""))
     for k, v in config.summary().items():
         if k == "config_error":
             if v:
@@ -313,6 +315,9 @@ def main(argv=None) -> int:
         prog="neuraldeck",
         description="Local LLM dashboard, prompt lab, benchmarks and "
                     "multimodal proxy for llama.cpp.")
+    from . import BUILD
+    p.add_argument("--version", action="version",
+                   version="neuraldeck " + BUILD["version"] + (f" ({BUILD['commit']})" if BUILD["commit"] else ""))
     sub = p.add_subparsers(dest="cmd")
 
     p_all = sub.add_parser("up", help="start the proxy and the dashboard (default)")

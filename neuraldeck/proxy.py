@@ -46,7 +46,7 @@ from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import JSONResponse, Response, StreamingResponse
 from starlette.background import BackgroundTask
 
-from . import config, mcp_server, ollama_api, remotes, routing, tokens, usage
+from . import BUILD, config, mcp_server, ollama_api, remotes, routing, tokens, usage
 from .speech_text import speakable
 
 LLAMA_ENDPOINT = config.LLAMA_ENDPOINT
@@ -1035,6 +1035,7 @@ async def health():
         status_code=200 if llama_ok else 503,
         content={
             "status": "ok" if llama_ok else "degraded",
+            "version": BUILD["version"], "commit": BUILD["commit"],
             "ffmpeg": ffmpeg_bin(),
             "backends": {
                 "llama": {"endpoint": LLAMA_ENDPOINT, "reachable": llama_ok,

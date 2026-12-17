@@ -2749,6 +2749,23 @@ _PX_PATHS = {"props", "tools"}
 _px_client = httpx.AsyncClient(timeout=httpx.Timeout(600.0, connect=5.0))
 
 
+@app.get("/api/version")
+async def version_get():
+    """The code that is running here and in the proxy, and what is on disk
+    (newer than what runs, after an update, until a restart)."""
+    from . import BUILD, build_info
+    proxy = None
+    try:
+        r = await _px_client.get(config.PROXY_CHAT.split("/v1/")[0] + "/health",
+                                 timeout=httpx.Timeout(3.0, connect=1.0))
+        proxy = r.json().get("version") or "older"       # a proxy from before versions
+    except (httpx.HTTPError, ValueError):
+        pass
+    disk = await asyncio.to_thread(build_info)
+    return {"version": BUILD["version"], "commit": BUILD["commit"],
+            "on_disk": disk["version"], "proxy": proxy}
+
+
 @app.api_route("/api/px/{path}", methods=["GET", "POST"])
 async def proxy_passthrough(path: str, request: Request):
     if path not in _PX_PATHS:

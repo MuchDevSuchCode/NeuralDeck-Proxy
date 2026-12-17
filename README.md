@@ -285,6 +285,21 @@ GPU drivers, llama.cpp and Docker are not installed for you: build or
 install `llama-server` as its project describes, then add its path under
 **Settings → llama-server builds**.
 
+### Version
+
+The version is the time of the newest change in the code, written like
+`20261217-160205` (year, month, day, then hour, minute, second), so a
+later version is always a larger number. It is read from the checkout's
+git history when NeuralDeck starts; nothing has to be raised by hand.
+
+* **Settings** shows it at the top, with a note when a newer version has
+  been fetched but the dashboard or the proxy is still running the old
+  one and needs a restart.
+* `neuraldeck --version` and the first line of `neuraldeck doctor` print
+  it, and the proxy's `/health` carries it as `version`.
+* A copy without its git history (a zip download) uses the time its
+  newest source file was written instead.
+
 ### Manually, or into an existing environment
 
 ```bash
@@ -2229,6 +2244,7 @@ environment:
 | `neuraldeck up --stop-proxy` | also stops the proxy when the dashboard exits |
 | `neuraldeck deck [--open]` | dashboard only |
 | `neuraldeck proxy` | the proxy only, in the foreground |
+| `neuraldeck --version` | the [version](#version) that is installed |
 | `neuraldeck doctor` | resolved config, detected hardware, backends (with their kind and version), models, and what's running |
 | `neuraldeck launch claude\|codex [-m MODEL] [-- ARGS]` | starts a coding agent against the proxy with its address, token and model set (see [Examples](#examples)) |
 | `neuraldeck launch env` | prints those settings as `export` lines for any other tool |
@@ -2287,6 +2303,7 @@ a view the account lacks answers 403.
 | Method and path | Purpose |
 | --- | --- |
 | `GET /api/config` | ports, backends (and their kinds), defaults and links for the page |
+| `GET /api/version` | `{"version", "commit", "on_disk", "proxy"}`: what the dashboard runs, what is in the checkout now, and what the proxy runs |
 | `GET /api/state` | the latest telemetry snapshot plus chart history |
 | `GET /api/stream` | server-sent events: one snapshot per sample interval |
 | `GET /api/models` | discovered models |
