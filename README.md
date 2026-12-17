@@ -1663,6 +1663,39 @@ a setting the proxy reads restarts it, like a save. Accounts, sessions,
 proxy tokens and the benchmark history are not part of the config and are
 untouched.
 
+### Remote servers
+
+Also a panel of its own on the Settings page: other OpenAI-compatible
+servers the proxy sends requests to. A second inference box, another
+NeuralDeck, llama-server, vLLM, Ollama, LM Studio or a hosted API is
+listed by a name, its address (`http://halo2.lan:8080`; a trailing `/v1`
+is fine) and, when it wants one, an API key.
+
+* **Test** asks the address what it serves before anything is saved;
+  **Add Server** saves it. Each row shows whether the server answers and
+  the models it lists; **Check** asks again, **Turn Off** keeps the entry
+  but stops routing to it.
+* The server's models join the ones launched on this machine in
+  `/v1/models`, in Lumen's model picker (with the server's name beside
+  them) and in Prompt Lab. A request goes to whichever server has the
+  model it names, on every route: `/v1/chat/completions`,
+  `/v1/messages`, `/v1/embeddings`, `/v1/completions`, `/v1/responses`.
+* When this machine serves a model of the same name, this machine
+  answers. `server-name/model` (say `halo2/qwen4-32b`) asks the remote
+  one. A request that names no model stays here while anything is
+  running here.
+* The caller's own credentials never leave: the proxy token, cookies and
+  forwarding headers are stripped, and each server is sent only the key
+  listed for it.
+* A server that is switched off is asked again every 30 seconds and its
+  models come back by themselves; it does not slow requests for models
+  on this machine. Benchmarks, launch settings and the dashboard's
+  gauges stay about this machine.
+* The list is `remote_servers.json` in the data directory, readable only
+  by your user because it holds the keys; it is not part of a config
+  export. The proxy re-reads it when it changes, so nothing restarts.
+  Only an administrator sees or changes it.
+
 ### Proxy auth tokens
 
 Not a config.json setting but a panel of its own at the top of the
@@ -1848,6 +1881,7 @@ neuraldeck/
 ├── admin-initial-password.txt ← the first admin password, until it is changed
 ├── proxy_tokens.json      ← proxy auth tokens (hash and secret); mode 0600
 ├── proxy_internal.key     ← the dashboard's own key for the proxy; mode 0600
+├── remote_servers.json    ← other OpenAI-compatible servers the proxy routes to, with their keys; mode 0600
 ├── chats/<account>/       ← each account's saved chats, one JSON file per chat; mode 0600
 ├── documents/<account>/   ← files the chat's document tools can read (and documents/_shared/)
 ├── generated/<account>/   ← images, clips and files the chat's tools made

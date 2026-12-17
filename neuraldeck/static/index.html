@@ -267,6 +267,12 @@
   .tok-cell .ibtn:disabled { opacity:.3; }
   .tok-legacy { margin-left:8px; font-size:10.5px; color:var(--muted); }
   .tok-new { display:flex; gap:8px; margin-top:10px; align-items:center; }
+  .rs-new { display:flex; gap:8px; margin-top:10px; align-items:center; flex-wrap:wrap; }
+  .rs-new .pl-input { flex:1 1 180px; min-width:0; }
+  #rs-table td { vertical-align:top; }
+  #rs-table .rs-models { color:var(--muted); font-size:11.5px; margin-top:3px; max-width:520px; overflow-wrap:anywhere; }
+  .rs-dot { display:inline-block; width:8px; height:8px; border-radius:50%; margin-right:6px; background:var(--muted); }
+  .rs-dot.ok { background:var(--good,#3fb950); } .rs-dot.bad { background:var(--critical); }
   .tok-new .pl-input { flex:1; max-width:360px; }
   #hdr-user { font-size:11px; padding:1px 8px; }
   .ibtn { display:inline-flex; align-items:center; justify-content:center; width:26px; height:22px; padding:0; }
@@ -1767,6 +1773,32 @@ input:user-invalid { border-color:var(--critical); }
       <button class="primary" onclick="tokCreate()">Generate Token</button>
     </div>
   </div>
+  <div class="panel" id="rs-panel" style="margin-bottom:12px">
+    <h2>Remote Servers <span class="meta" id="rs-state"></span></h2>
+    <div class="advisory" style="margin:0 0 10px">
+      Other OpenAI-compatible servers the proxy sends requests to: a second inference box, another NeuralDeck, llama-server,
+      vLLM, Ollama, LM Studio or a hosted API. Their models join the ones launched here in <code>/v1/models</code>, Lumen and Prompt Lab,
+      and a request goes to whichever server has the model it names. When this machine serves a model of the same name it
+      answers; <code>server-name/model</code> asks the remote one. The caller's proxy token is never passed on: each server gets
+      only the API key listed for it. Changes apply at once, no restart.
+    </div>
+    <div class="tblwrap" id="rs-tblwrap" hidden>
+      <table id="rs-table"><thead><tr><th>Name</th><th>Address</th><th>Key</th><th>Status</th><th></th></tr></thead>
+      <tbody id="rs-rows"></tbody></table>
+    </div>
+    <div id="rs-empty" class="advisory" style="margin:0"></div>
+    <div class="rs-new">
+      <input id="rs-name" class="pl-input" placeholder="Name, e.g. halo2" aria-label="Server name" maxlength="40" style="max-width:160px">
+      <input id="rs-url" class="pl-input" placeholder="Address, e.g. http://halo2.lan:8080" aria-label="Server address" inputmode="url" autocapitalize="off" spellcheck="false"
+        onkeydown="if(event.key==='Enter')rsSave()">
+      <input id="rs-key" class="pl-input" type="password" placeholder="API key (if it wants one)" aria-label="API key" autocomplete="off" style="max-width:220px"
+        onkeydown="if(event.key==='Enter')rsSave()">
+      <button onclick="rsTest()" id="rs-test-btn">Test</button>
+      <button class="primary" onclick="rsSave()" id="rs-save-btn">Add Server</button>
+      <button onclick="rsEdit(null)" id="rs-cancel-btn" hidden>Cancel</button>
+    </div>
+    <div class="sub" id="rs-result" role="status" style="margin-top:8px"></div>
+  </div>
   <div class="panel" id="st-panel">
     <h2>Settings <span class="meta" id="st-where"></span></h2>
     <div id="st-notes"></div>
@@ -2334,7 +2366,7 @@ const hasVllm=()=>(CFG.backends||[]).some(b=>bkKind(b)==="vllm");
 const modelKind=m=>m&&m.format==="hf"?"hf":"llama.cpp";
 // whether a backend kind can serve a model of this format at all
 const servesModel=(kind,m)=>modelKind(m)==="hf"?kind!=="llama.cpp":kind==="llama.cpp";
-const instKind=i=>i&&KINDS.includes(i.kind)?i.kind:"llama.cpp";
+const instKind=i=>i&&(KINDS.includes(i.kind)||i.kind==="openai")?i.kind:"llama.cpp";   // "openai": a remote server of unknown make
 const KIND_LBL={"vllm":"vLLM","crucible":"Crucible","llama.cpp":"llama.cpp"};
 // the launch form's options mean slightly different things on vLLM; keep
 // them all visible (each maps to a vLLM flag) but say what they do there
@@ -2532,8 +2564,8 @@ function renderSnapshot(s){
   // servers panel + model serving dots + prompt-lab model list
   renderServers(s);
   updateServing(s.llama_instances);
-  plUpdateModels(s.llama_instances);
-  chatUpdateModels(s.llama_instances);
+  plUpdateModels(s.llama_instances,s.remote_instances);
+  chatUpdateModels(withRemotes(s));
 
   // stack
   const w=s.whisper_stats||{}, x=s.proxy_stats||{};
@@ -3474,7 +3506,7 @@ function setView(v){
   // unsaved edits survive a trip to another tab: only (re)load settings
   // when there is nothing pending
   if(v==="settings"&&(was!=="settings")&&(!stSchema||!Object.keys(stDirty).length))stLoad();
-  if(v==="settings"&&was!=="settings")tokLoad();
+  if(v==="settings"&&was!=="settings"){ tokLoad(); rsLoad(); }
   if(v==="dash")refreshLog();
   if(v==="chat")chatShow();
   if(v==="music")muShow(); else muHide();
@@ -4487,22 +4519,29 @@ function plOutSet(t){
 }
 function plPlaceholder(){
   const el=$("pl-out"); el.dataset.mode=""; plParts=[];
-  el.innerHTML=`<span style="color:var(--muted)">${plModelNames&&plModelNames.length
+  el.innerHTML=`<span style="color:var(--muted)">${plModelNames&&(plModelNames[0].length||plModelNames[1].length)
     ?"Type a prompt above and press Send (or Ctrl+Enter). The reply streams here; "
       +"timings appear in the Benchmark panel."
     :canView("dash")?"Launch a model from the dashboard to run a prompt.":"Ask an administrator to launch a model."}</span>`;
 }
 function plValid(){ $("pl-send").disabled=!!plAbort||!$("pl-in").value.trim(); }
 function bnValid(){ $("bn-run").disabled=benchBusy||!$("bn-model").value; }
-function plUpdateModels(instances){
+// models on this machine, then the remote servers' that no local one shadows
+function withRemotes(s){
+  const local=(s&&s.llama_instances)||[], have=new Set(local.map(i=>i.alias));
+  return local.concat(((s&&s.remote_instances)||[]).filter(i=>{ if(!i.alias||have.has(i.alias))return false; have.add(i.alias); return true; }));
+}
+function plUpdateModels(instances,remote){
   const names=(instances||[]).map(i=>i.alias).filter(Boolean);
-  if(plModelNames&&JSON.stringify(names)===JSON.stringify(plModelNames))return;
+  // Prompt Lab can ask a remote model; the benchmark measures this machine
+  const far=[...new Set((remote||[]).filter(i=>i.alias&&!i.embeddings&&!names.includes(i.alias)).map(i=>i.alias))];
+  if(plModelNames&&JSON.stringify([names,far])===JSON.stringify(plModelNames))return;
   const firstTime=!plModelNames;
-  plModelNames=names;
+  plModelNames=[names,far];
   const opt=(n,cur)=>`<option value="${escA(n)}"${n===cur?" selected":""}>${escH(n)}</option>`;
   const sel=$("pl-model"), cur=sel.value;
-  sel.innerHTML='<option value="">'+(names.length?"Auto (default instance)":"No model running")+'</option>'+
-    names.map(n=>opt(n,cur)).join("");
+  sel.innerHTML='<option value="">'+(names.length?"Auto (default instance)":far.length?"Auto":"No model running")+'</option>'+
+    names.map(n=>opt(n,cur)).join("")+(far.length?`<optgroup label="Remote servers">${far.map(n=>opt(n,cur)).join("")}</optgroup>`:"");
   // keep the user's pick while it's still running; with only one model
   // there's nothing to choose, so select it rather than make them
   const bsel=$("bn-model");
@@ -5077,6 +5116,75 @@ async function userDelete(name){
   if(!confirm(`Delete user "${name}"? Their sign-ins end at once.`))return;
   let r; try{ r=await api(`/api/users/${encodeURIComponent(name)}`,"DELETE"); }catch(e){ return; }
   usersData=r.users; usersRender(); toast(`user ${name} deleted`,"ok");
+}
+
+/* ---------- remote servers ---------- */
+let rsData=null, rsEditing=null;
+async function rsLoad(){
+  try{ rsData=await api("/api/remotes","GET",undefined,{quiet:true}); }
+  catch(e){ $("rs-state").textContent="UNAVAILABLE"; $("rs-state").className="meta"; return; }
+  rsRender();
+}
+function rsRender(){
+  const list=rsData.servers, n=list.length, up=list.filter(s=>s.enabled&&s.ok).length;
+  $("rs-state").textContent=n?`${up} of ${n} answering`:"none"; $("rs-state").className="meta "+(up?"on":"");
+  $("rs-rows").innerHTML=list.map(s=>{
+    const st=!s.enabled?["","Off"]:s.ok==null?["","Not checked yet"]:s.ok?["ok",`${s.models.length} model${s.models.length===1?"":"s"}`]:["bad",s.error||"not answering"];
+    const shown=s.models.slice(0,8).map(escH).join(", ")+(s.models.length>8?` and ${s.models.length-8} more`:"");
+    return `<tr data-id="${escA(s.id)}"><td><b>${escH(s.name)}</b></td><td><code>${escH(s.url)}</code></td>`
+      +`<td>${s.has_key?escH(s.key_hint):'<span class="sub">none</span>'}</td>`
+      +`<td><span class="rs-dot ${st[0]}"></span>${escH(st[1])}${s.enabled&&s.ok&&shown?`<div class="rs-models">${shown}</div>`:""}</td>`
+      +`<td class="tok-acts"><button onclick="rsCheck('${escA(s.id)}')" title="ask it again what it serves">Check</button>`
+      +`<button onclick="rsToggle('${escA(s.id)}')">${s.enabled?"Turn Off":"Turn On"}</button>`
+      +`<button onclick="rsEdit('${escA(s.id)}')">Edit</button>`
+      +`<button class="danger" onclick="rsRemove('${escA(s.id)}')">Remove</button></td></tr>`; }).join("");
+  $("rs-tblwrap").hidden=!n;
+  $("rs-empty").textContent=n?"":"No remote servers: the proxy serves only the models launched on this machine.";
+}
+function rsForm(){ return {name:$("rs-name").value.trim(), url:$("rs-url").value.trim(), api_key:$("rs-key").value.trim()}; }
+function rsSay(text,kind){ const el=$("rs-result"); el.textContent=text||""; el.style.color=kind==="err"?"var(--critical)":kind==="ok"?"var(--good,#3fb950)":""; }
+function rsEdit(id){
+  const s=id&&rsData.servers.find(x=>x.id===id); rsEditing=s?id:null;
+  $("rs-name").value=s?s.name:""; $("rs-url").value=s?s.url:""; $("rs-key").value="";
+  $("rs-key").placeholder=s&&s.has_key?"API key (leave empty to keep it)":"API key (if it wants one)";
+  $("rs-save-btn").textContent=s?"Save Server":"Add Server"; $("rs-cancel-btn").hidden=!s; rsSay("");
+  if(s){ $("rs-name").focus(); $("rs-panel").scrollIntoView({block:"nearest"}); }
+}
+async function rsTest(){
+  const f=rsForm(); if(!f.url){ toast("enter the server's address","err"); $("rs-url").focus(); return; }
+  rsSay("asking "+f.url+" …"); $("rs-test-btn").disabled=true;
+  let r; try{ r=await api("/api/remotes/test","POST",{url:f.url,api_key:f.api_key,id:rsEditing},{quiet:true}); }
+  catch(e){ rsSay(e.message,"err"); return; } finally{ $("rs-test-btn").disabled=false; }
+  if(r.ok) rsSay(r.models.length?`${r.url} answers with ${r.models.length} model${r.models.length===1?"":"s"}: ${r.models.slice(0,8).join(", ")}${r.models.length>8?" …":""}`
+      :`${r.url} answers, but lists no models yet (nothing loaded there?)`,"ok");
+  else rsSay(`${r.url} ${r.error}`,"err");
+}
+async function rsSave(){
+  const f=rsForm();
+  if(!f.name){ toast("give the server a name","err"); $("rs-name").focus(); return; }
+  if(!f.url){ toast("enter the server's address","err"); $("rs-url").focus(); return; }
+  const body={name:f.name,url:f.url}; if(f.api_key||!rsEditing) body.api_key=f.api_key;
+  $("rs-save-btn").disabled=true; rsSay("saving and asking the server …");
+  let r; try{ r=rsEditing?await api(`/api/remotes/${rsEditing}`,"PUT",body,{quiet:true}):await api("/api/remotes","POST",body,{quiet:true}); }
+  catch(e){ rsSay(e.message,"err"); return; } finally{ $("rs-save-btn").disabled=false; }
+  rsData=r; const s=r.servers.find(x=>x.id===r.saved); rsEdit(null); rsRender();
+  if(s&&s.ok) rsSay(`${s.name} saved: ${s.models.length} model${s.models.length===1?"":"s"} available through the proxy`,"ok");
+  else if(s) rsSay(`${s.name} saved, but it is not answering yet (${s.error}). The proxy keeps trying and adds its models when it does.`,"err");
+}
+async function rsCheck(id){
+  let r; try{ r=await api(`/api/remotes/${id}/check`,"POST",{}); }catch(e){ return; }
+  rsData=r; rsRender();
+}
+async function rsToggle(id){
+  const s=rsData.servers.find(x=>x.id===id); if(!s)return;
+  let r; try{ r=await api(`/api/remotes/${id}`,"PUT",{enabled:!s.enabled}); }catch(e){ return; }
+  rsData=r; rsRender();
+}
+async function rsRemove(id){
+  const s=rsData.servers.find(x=>x.id===id); if(!s)return;
+  if(!confirm(`Remove ${s.name}?\nIts models stop being offered through the proxy.`))return;
+  let r; try{ r=await api(`/api/remotes/${id}`,"DELETE"); }catch(e){ return; }
+  rsData=r; if(rsEditing===id) rsEdit(null); rsRender(); toast(`${s.name} removed`,"ok");
 }
 
 /* ---------- proxy auth tokens ---------- */
@@ -6154,7 +6262,8 @@ const CAP_DEFS=[
 function capsHTML(c){
   if(!c)return "";
   return CAP_DEFS.filter(([k])=>c[k]).map(([k,ic,t])=>`<span class="cap" title="${escA(t)}" role="img" aria-label="${escA(t)}">${svgI(ic)}</span>`).join("")
-    +(KINDS.includes(c.kind)?`<span class="cap k" title="served by ${KIND_LBL[c.kind]}">${KIND_LBL[c.kind]}</span>`:"");
+    +(KINDS.includes(c.kind)?`<span class="cap k" title="served by ${KIND_LBL[c.kind]}">${KIND_LBL[c.kind]}</span>`:"")
+    +(c.remote?`<span class="cap k" title="on the remote server ${escA(c.remote)}">${escH(c.remote)}</span>`:"");
 }
 
 /* ── model names: org/…/name-QUANT-GGUF → name + a quant badge ── */
@@ -6190,7 +6299,7 @@ async function chatFetchCaps(inst){
   const key=inst.alias+"|"+inst.port+"|"+inst.pid;
   if(chatCaps[inst.alias]&&chatCaps[inst.alias].key===key||chatCapsPending.has(key)||chatCapsPending.has(key+"!"))return;
   chatCapsPending.add(key);
-  const c={key, kind:instKind(inst), spec:!!(inst.spec||inst.draft_model), ctx:inst.ctx_per_req||inst.ctx_total};
+  const c={key, kind:instKind(inst), remote:inst.remote||"", spec:!!(inst.spec||inst.draft_model), ctx:inst.ctx_per_req||inst.ctx_total};
   try{
     const r=await fetch("/api/px/props?model="+encodeURIComponent(inst.alias),{headers:chatHeaders()});
     if(!r.ok){   // still loading (strict routing says 404): ask again on a later snapshot
@@ -6205,6 +6314,7 @@ async function chatFetchCaps(inst){
       params:(p.default_generation_settings||{}).params||{}, build:p.build_info||"",
       ctx:(p.default_generation_settings||{}).n_ctx||c.ctx});
     if(KINDS.includes(c.kind)){ c.tools=true; }   // vLLM is launched with a tool parser; Crucible parses Qwen4's
+    if(c.remote&&!p.chat_template_caps){ c.tools=true; }   // an OpenAI-compatible server says nothing; assume it takes tools
   }catch(e){
     c.vision=c.kind==="llama.cpp"&&!!inst.mmproj;
   }

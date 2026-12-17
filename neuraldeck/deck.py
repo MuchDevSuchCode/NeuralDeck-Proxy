@@ -53,7 +53,7 @@ from fastapi.responses import (FileResponse, HTMLResponse, JSONResponse, Redirec
 from starlette.background import BackgroundTask
 
 from . import __version__
-from . import (bench, chats, config, connections, gguf, integrations, mcphost, launcher, llama_log, modelprefs, models, musicref, procs, profiles, scheduler,
+from . import (bench, chats, config, connections, gguf, integrations, mcphost, launcher, llama_log, modelprefs, models, musicref, procs, profiles, remotes, scheduler,
                tools, services, settings, sysinfo, tokens, users)
 
 STATIC_DIR = Path(__file__).resolve().parent / "static"
@@ -215,6 +215,8 @@ def collect_snapshot() -> dict:
                    "threads": total_threads, "top": top},
         "llama": llama,
         "llama_instances": instances,
+        # models on other machines the proxy routes to (Settings → Remote Servers)
+        "remote_instances": remotes.cached(),
         "whisper_stats": whisper_stats(),
         "proxy_stats": proxy_stats(),
         "services": svcs,
@@ -260,7 +262,8 @@ async def lifespan(app: FastAPI):
         "instances": procs.llama_instances, "stop_pid": procs.stop_pid, "models": models.discover,
         "launch": _launcher.start, "bench_add": bench.add_client_run,
         "proxy_headers": _proxy_headers, "scheduler": scheduler,
-        "current_model": lambda: next((i.get("alias") for i in procs.llama_instances() if i.get("alias")), None),
+        "current_model": lambda: next((i.get("alias") for i in procs.llama_instances() + remotes.cached()
+                                       if i.get("alias") and not i.get("embeddings")), None),
     })
     runner = asyncio.create_task(scheduler.loop())
     print(f"NeuralDeck on http://{config.DECK_HOST}:{config.DECK_PORT}", flush=True)
@@ -297,7 +300,7 @@ _VIEW_OF_PATH = [
     (re.compile(r"^/api/(settings|browse|restart)"), "settings"),
     (re.compile(r"^/api/music/"), "music"),
 ]
-_ADMIN_RE = re.compile(r"^/api/(users|tokens)")
+_ADMIN_RE = re.compile(r"^/api/(users|tokens|remotes)")
 _VIEW_NAMES = {"dash": "Dashboard", "chat": "Lumen", "prompt": "Prompt Lab",
                "bench": "Benchmarks", "settings": "Settings", "music": "Music"}
 
@@ -1466,7 +1469,7 @@ _THINK = re.compile(r"<think>.*?</think>", re.S)
 def _music_writers() -> list:
     """Chat models that are serving now, to write lyrics with."""
     out = []
-    for i in procs.llama_instances():
+    for i in procs.llama_instances() + remotes.cached():
         if i.get("embeddings") or not i.get("alias"):
             continue
         name = i["alias"]
@@ -2142,6 +2145,67 @@ def _auth_header(request: Request) -> dict:
 def _tokens_payload() -> dict:
     return {"required": tokens.required(), "tokens": tokens.list_tokens(),
             "file": str(tokens.FILE), "proxy_port": config.PROXY_PORT}
+
+
+# Remote servers: other OpenAI-compatible machines the proxy routes to.
+# The proxy re-reads the list when it changes; nothing restarts.
+
+def _remotes_payload() -> dict:
+    return {"servers": remotes.public(), "file": str(remotes.FILE),
+            "proxy_port": config.PROXY_PORT, "max": remotes.MAX_SERVERS}
+
+
+async def _remotes_do(fn, *args):
+    try:
+        return await asyncio.to_thread(fn, *args)
+    except remotes.RemoteError as e:
+        raise HTTPException(e.status, str(e))
+    except OSError as e:
+        raise HTTPException(500, f"could not write {remotes.FILE}: {e}")
+
+
+@app.get("/api/remotes")
+async def remotes_list():
+    return _remotes_payload()
+
+
+@app.post("/api/remotes/test")
+async def remotes_test(body: dict):
+    """Ask an address what it serves, before (or without) saving it. With
+    an id and no key, the saved server's key is used."""
+    key = body.get("api_key")
+    if not key and body.get("id"):
+        row = next((r for r in remotes.load() if r["id"] == body["id"]), None)
+        key = (row or {}).get("api_key") or ""
+    return await _remotes_do(remotes.test, body.get("url"), key or "")
+
+
+@app.post("/api/remotes")
+async def remotes_add(body: dict):
+    row = await _remotes_do(remotes.add, body.get("name"), body.get("url"),
+                            body.get("api_key") or "", body.get("enabled", True))
+    await _remotes_do(remotes.check, row["id"])
+    return {**_remotes_payload(), "saved": row["id"]}
+
+
+@app.put("/api/remotes/{sid}")
+async def remotes_update(sid: str, body: dict):
+    fields = {k: body[k] for k in ("name", "url", "api_key", "enabled") if k in body}
+    await _remotes_do(remotes.update, sid, fields)
+    await _remotes_do(remotes.check, sid)
+    return {**_remotes_payload(), "saved": sid}
+
+
+@app.post("/api/remotes/{sid}/check")
+async def remotes_check(sid: str):
+    await _remotes_do(remotes.check, sid)
+    return _remotes_payload()
+
+
+@app.delete("/api/remotes/{sid}")
+async def remotes_delete(sid: str):
+    await _remotes_do(remotes.remove, sid)
+    return _remotes_payload()
 
 
 @app.get("/api/tokens")

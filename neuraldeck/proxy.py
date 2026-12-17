@@ -46,7 +46,7 @@ from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import JSONResponse, Response, StreamingResponse
 from starlette.background import BackgroundTask
 
-from . import config, tokens
+from . import config, remotes, tokens
 from .speech_text import speakable
 
 LLAMA_ENDPOINT = config.LLAMA_ENDPOINT
@@ -134,6 +134,36 @@ def _client_headers(request: Request, drop=_HOP_HEADERS) -> dict:
     """The caller's headers minus hop-by-hop ones — Authorization included,
     so an instance started with --api-key still accepts the request."""
     return {k: v for k, v in request.headers.items() if k.lower() not in drop}
+
+
+# What a caller sends to this proxy that a server on another machine has no
+# business seeing: the proxy's own token, the dashboard's session cookie,
+# and where the caller is.
+_PRIVATE_HEADERS = {"authorization", "x-api-key", "api-key", "cookie", "origin",
+                    "referer", "forwarded", "x-forwarded-for", "x-forwarded-host",
+                    "x-forwarded-proto", "x-real-ip"}
+
+
+def _target_headers(request: Request, target: dict, drop=_HOP_HEADERS) -> dict:
+    """The headers to forward to a routed instance. One on this machine gets
+    the caller's own; a remote server gets them without the private ones and
+    with the API key listed for it."""
+    headers = _client_headers(request, drop)
+    if not target.get("remote"):
+        return headers
+    anthropic = "x-api-key" in request.headers
+    headers = {k: v for k, v in headers.items() if k.lower() not in _PRIVATE_HEADERS}
+    key = target.get("_key")
+    if key:
+        headers["Authorization"] = "Bearer " + key
+        if anthropic:
+            headers["x-api-key"] = key
+    return headers
+
+
+def _where(target: dict) -> str:
+    """Where a request went, for the log: ':8080' or 'halo2'."""
+    return target["remote"] if target.get("remote") else f":{target.get('port')}"
 
 
 def _transport_error(e: httpx.HTTPError, backend: str, where: str) -> HTTPException:
@@ -283,6 +313,13 @@ async def discover_instances(ttl: float = 10.0) -> list:
             if i.get("kind") == "crucible":
                 i["max_model_len"] = flags.get("ctx_total")
                 i["modalities"] = {"vision": bool(flags.get("vision"))}
+        # Servers on other machines, after the local ones: a model served
+        # here and there is answered here. Only a forced pass (a named
+        # model was not found) waits for them.
+        try:
+            instances += await asyncio.to_thread(remotes.instances, ttl <= 0)
+        except Exception as e:
+            print(f"[route] remote servers could not be read: {e}", flush=True)
         _instances_cache.update(ts=time.monotonic(), list=instances)
         return instances
 
@@ -371,6 +408,20 @@ async def pick_backend(model: Optional[str], generate: bool = False) -> dict:
     if (model and not candidates) or not instances:
         instances = await discover_instances(ttl=0)
         candidates = _route_match(model, instances) if model else []
+    # "halo2/qwen4" names the model on the remote server called halo2, for
+    # when this machine serves one of the same name.
+    if model and "/" in model:
+        server, _, rest = model.partition("/")
+        there = [i for i in instances
+                 if (i.get("remote") or "").lower() == server.strip().lower()]
+        # (unless that is simply a served id that happens to start so)
+        if there and not any((i.get("alias") or "").lower() == model.lower()
+                             for i in candidates):
+            candidates = _route_match(rest, there)
+            instances = there
+    if not model:
+        # an unnamed request stays on this machine while it serves anything
+        instances = [i for i in instances if not i.get("remote")] or instances
     if generate:
         embed = [i for i in candidates if i.get("embeddings")]
         if embed and len(embed) == len(candidates):
@@ -493,8 +544,8 @@ def _vllm_model(payload: dict, target: dict) -> bool:
     not exactly a served id — and routing accepts prefixes and case
     differences. Name the served id before forwarding. True if the payload
     changed."""
-    if (_is_vllm(target) or _is_crucible(target)) and target.get("alias") \
-            and payload.get("model") != target["alias"]:
+    if (_is_vllm(target) or _is_crucible(target) or target.get("remote")) \
+            and target.get("alias") and payload.get("model") != target["alias"]:
         payload["model"] = target["alias"]
         return True
     return False
@@ -869,7 +920,8 @@ async def health():
             "backends": {
                 "llama": {"endpoint": LLAMA_ENDPOINT, "reachable": llama_ok,
                           "instances": [{"port": i["port"], "model": i["alias"],
-                                         "kind": i.get("kind")}
+                                         "kind": i.get("kind"),
+                                         **({"remote": i["remote"]} if i.get("remote") else {})}
                                         for i in instances]},
                 "whisper": {"endpoint": WHISPER_ENDPOINT, "reachable": whisper_ok},
                 "tts": {"endpoint": TTS_ENDPOINT, "reachable": tts_ok},
@@ -954,7 +1006,7 @@ async def multimodal(
         if max_tokens is not None:
             payload["max_tokens"] = max_tokens
 
-        headers = _client_headers(request, _REBODY_HEADERS)
+        headers = _target_headers(request, target, _REBODY_HEADERS)
         if stream:
             return await stream_llama(payload, endpoint, headers)
         return await forward_llama(payload, endpoint, headers)
@@ -1067,7 +1119,7 @@ async def props(model: Optional[str] = None):
     and max_model_len (as n_ctx) — marked "backend": "vllm".
     """
     target = await pick_backend(model)
-    if _is_vllm(target) or _is_crucible(target):
+    if _is_vllm(target) or _is_crucible(target) or target.get("kind") == "openai":
         vision = bool((target.get("modalities") or {}).get("vision"))
         body = {"backend": target["kind"], "model_alias": target.get("alias"),
                 "model_path": target.get("alias"),
@@ -1076,14 +1128,19 @@ async def props(model: Optional[str] = None):
                 "modalities": {"vision": vision,
                                "audio": await whisper_reachable(),
                                "video": vision and ffmpeg_bin() is not None}}
-        body["llama_instances"] = [
-            {"port": i["port"], "model": i["alias"],
-             "modalities": i["modalities"], "kind": i.get("kind")}
-            for i in await discover_instances()]
+        if target.get("remote"):
+            body["remote"] = target["remote"]
+        body["llama_instances"] = await _instances_view()
         body["role"] = "model" if model else "router"
         return JSONResponse(content=body)
     try:
-        resp = await _http().get(f"{target['base']}/props", timeout=CONNECT_TIMEOUT)
+        if target.get("remote"):
+            # another llama-server (or NeuralDeck): ask it about this model
+            resp = await _http().get(
+                f"{target['base']}/props", params={"model": target["alias"]},
+                headers=remotes.auth_headers(target.get("_key")), timeout=CONNECT_TIMEOUT)
+        else:
+            resp = await _http().get(f"{target['base']}/props", timeout=CONNECT_TIMEOUT)
         body = resp.json() if resp.status_code == 200 else None
     except httpx.HTTPError:
         raise HTTPException(502, f"LLM backend unreachable at {target['base']}")
@@ -1100,12 +1157,18 @@ async def props(model: Optional[str] = None):
         "video": bool(reported.get("video"))
                  or (vision and ffmpeg_bin() is not None),
     }
-    body["llama_instances"] = [
-        {"port": i["port"], "model": i["alias"], "modalities": i["modalities"],
-         "kind": i.get("kind")}
-        for i in await discover_instances()]
+    if target.get("remote"):
+        body["remote"] = target["remote"]
+    body["llama_instances"] = await _instances_view()
     body["role"] = "model" if model else "router"
     return JSONResponse(content=body)
+
+
+async def _instances_view() -> list:
+    return [{"port": i["port"], "model": i["alias"], "modalities": i["modalities"],
+             "kind": i.get("kind"),
+             **({"remote": i["remote"]} if i.get("remote") else {})}
+            for i in await discover_instances()]
 
 
 @app.get("/v1/models")
@@ -1113,8 +1176,24 @@ async def models_aggregate():
     """Union of /v1/models across instances, so a client can see and select
     any served model — its choice then routes the chat."""
     instances = await discover_instances() or [{"base": LLAMA_BASE, "port": None}]
-    seen, data = set(), []
+    seen, data, asked = set(), [], set()
     for inst in instances:
+        if inst.get("remote"):
+            # A remote server's models were listed by discovery, which
+            # already asked it; one entry each, no second round trip.
+            if inst["alias"] in seen:
+                continue
+            seen.add(inst["alias"])
+            m = {"id": inst["alias"], "object": "model", "owned_by": inst["remote"],
+                 "remote": inst["remote"], "port": None,
+                 "status": {"value": "loaded"}}
+            if inst.get("max_model_len"):
+                m["meta"] = {"n_ctx": inst["max_model_len"]}
+            data.append(m)
+            continue
+        if inst["base"] in asked:
+            continue
+        asked.add(inst["base"])
         try:
             resp = await _http().get(f"{inst['base']}/v1/models",
                                      timeout=CONNECT_TIMEOUT)
@@ -1271,7 +1350,7 @@ async def chat_completions(request: Request):
     endpoint = f"{target['base']}/v1/chat/completions"
     # Routing shows up in the proxy log (and so in the dashboard's proxy tab),
     # which makes an unroutable model name diagnosable at a glance.
-    print(f"[route] requested={requested!r} -> :{target.get('port')} "
+    print(f"[route] requested={requested!r} -> {_where(target)} "
           f"({target.get('alias') or 'static default'})", flush=True)
 
     messages = body.get("messages")
@@ -1285,10 +1364,12 @@ async def chat_completions(request: Request):
     _fit_payload_effort(body, target)
     # everything else — stream_options included — goes through untouched
     _vllm_model(body, target)
-    if _is_crucible(target):
+    if _is_crucible(target) or target.get("kind") == "openai":
+        # llama-server's own fields mean nothing to another make of server,
+        # and a strict one refuses the request over them
         _crucible_chat(body)
 
-    headers = _client_headers(request, _REBODY_HEADERS)
+    headers = _target_headers(request, target, _REBODY_HEADERS)
     if body.get("stream"):
         return await stream_llama(body, endpoint, headers)
     return await forward_llama(body, endpoint, headers)
@@ -1296,12 +1377,14 @@ async def chat_completions(request: Request):
 
 async def _relay_to(base: str, request: Request, path: str, backend_name: str,
                     content: Optional[bytes] = None,
-                    timeout: httpx.Timeout = _LLAMA_T) -> StreamingResponse:
+                    timeout: httpx.Timeout = _LLAMA_T,
+                    target: Optional[dict] = None) -> StreamingResponse:
     client = _http()
+    remote = bool(target and target.get("remote"))
     upstream = client.build_request(
         request.method, f"{base}{path}", params=request.query_params,
         content=content if content is not None else await request.body(),
-        headers=_client_headers(request), timeout=timeout)
+        headers=_target_headers(request, target or {}), timeout=timeout)
     try:
         resp = await client.send(upstream, stream=True)
     except httpx.HTTPError as e:
@@ -1322,7 +1405,8 @@ async def _relay_to(base: str, request: Request, path: str, backend_name: str,
     return StreamingResponse(
         body(), status_code=resp.status_code,
         headers={k: v for k, v in resp.headers.items()
-                 if k.lower() not in _HOP_HEADERS},
+                 if k.lower() not in _HOP_HEADERS
+                 and not (remote and k.lower() == "set-cookie")},
         background=BackgroundTask(resp.aclose))
 
 
@@ -1417,7 +1501,7 @@ async def _route_anthropic_inner(request: Request, path: str) -> StreamingRespon
     except (ValueError, UnicodeDecodeError):
         pass
     target = await pick_backend(model, generate=path == "/v1/messages")
-    print(f"[route] anthropic {path} requested={model!r} -> :{target.get('port')} "
+    print(f"[route] anthropic {path} requested={model!r} -> {_where(target)} "
           f"({target.get('alias') or 'static default'}){shape}", flush=True)
     if isinstance(payload, dict) and _fit_payload_effort(payload, target):
         content = json.dumps(payload).encode()
@@ -1428,7 +1512,8 @@ async def _route_anthropic_inner(request: Request, path: str) -> StreamingRespon
     if _is_crucible(target) and isinstance(payload, dict) \
             and _crucible_messages(payload):
         content = json.dumps(payload).encode()
-    return await _relay_to(target["base"], request, path, "LLM", content=content)
+    return await _relay_to(target["base"], request, path, "LLM", content=content,
+                           target=target)
 
 
 @app.post("/v1/messages")
@@ -1547,9 +1632,24 @@ async def passthrough(request: Request, path: str):
             content = _drop_model(content)
     target = await pick_backend(model, generate=path.strip("/") in _GENERATE)
     if model:
-        print(f"[route] /{path} requested={model!r} -> :{target.get('port')} "
+        print(f"[route] /{path} requested={model!r} -> {_where(target)} "
               f"({target.get('alias') or 'static default'})", flush=True)
-    if _is_vllm(target) or _is_crucible(target):
+    if target.get("remote"):
+        if target.get("kind") == "openai" \
+                and path.strip("/").split("/")[0] in _LLAMA_ONLY:
+            raise HTTPException(
+                404, f"/{path} is a llama-server endpoint; "
+                     f"{target.get('alias')} is on the remote server "
+                     f"{target['remote']}, which does not have it")
+        if content and content.lstrip()[:1] == b"{":
+            try:
+                payload = json.loads(content)
+                if isinstance(payload, dict) and "model" in payload \
+                        and _vllm_model(payload, target):
+                    content = json.dumps(payload).encode()
+            except (ValueError, UnicodeDecodeError):
+                pass
+    elif _is_vllm(target) or _is_crucible(target):
         first = path.strip("/").split("/")[0]
         if first in _LLAMA_ONLY:
             raise HTTPException(
@@ -1568,7 +1668,7 @@ async def passthrough(request: Request, path: str):
             except (ValueError, UnicodeDecodeError):
                 pass
     return await _relay_to(target["base"], request, f"/{path}", "LLM",
-                           content=content)
+                           content=content, target=target)
 
 
 # Endpoints that generate text, which an embedding server can't do.
