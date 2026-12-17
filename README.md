@@ -1701,6 +1701,24 @@ is fine) and, when it wants one, an API key.
   export. The proxy re-reads it when it changes, so nothing restarts.
   Only an administrator sees or changes it.
 
+### Routing
+
+A Settings panel for names the proxy answers to that are not models
+themselves. Only an administrator sees it. The setup is `routing.json`
+in the data directory; the proxy re-reads it when it changes, so
+nothing restarts.
+
+**Aliases.** A stable name for whichever model should answer it.
+Clients keep sending `coder`, and you change what is behind it here.
+An alias may list several models: they are tried in order and the
+first one being served answers, so the later ones are standbys (a
+model on this machine first, the same on another box second, say).
+Write a model on a remote server as `server-name/model`. Aliases are
+listed in `/v1/models` with `"owned_by": "neuraldeck"`, and work on
+every endpoint that routes by model, the Anthropic one included, which
+makes them the way to give a client that insists on its own model
+names (`claude-haiku-4-5`, `gpt-4o`) a local model.
+
 ### Fans
 
 A Settings panel for the machine's own fans and power mode, on the
@@ -1928,6 +1946,7 @@ neuraldeck/
 ├── proxy_tokens.json      ← proxy auth tokens (hash and secret); mode 0600
 ├── proxy_internal.key     ← the dashboard's own key for the proxy; mode 0600
 ├── remote_servers.json    ← other OpenAI-compatible servers the proxy routes to, with their keys; mode 0600
+├── routing.json           ← aliases and other routing set in Settings → Routing
 ├── fans.json              ← fan modes, curves and power mode, applied again at start (AXB35-02 boards)
 ├── chats/<account>/       ← each account's saved chats, one JSON file per chat; mode 0600
 ├── documents/<account>/   ← files the chat's document tools can read (and documents/_shared/)

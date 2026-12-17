@@ -46,7 +46,7 @@ from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import JSONResponse, Response, StreamingResponse
 from starlette.background import BackgroundTask
 
-from . import config, remotes, tokens
+from . import config, remotes, routing, tokens
 from .speech_text import speakable
 
 LLAMA_ENDPOINT = config.LLAMA_ENDPOINT
@@ -390,6 +390,30 @@ def _fit_payload_effort(payload: dict, target: dict) -> bool:
 
 
 async def pick_backend(model: Optional[str], generate: bool = False) -> dict:
+    """The instance for a request, after names that are not models
+    themselves (routing.py) have been turned into the model they mean.
+
+    An alias is tried target by target; the first one being served answers,
+    which is what makes its later targets standbys.
+    """
+    targets = routing.alias_targets(model)
+    if targets is None:
+        return await _pick(model, generate)
+    for t in targets:
+        try:
+            target = await _pick(t, generate)
+        except HTTPException as e:
+            if e.status_code != 404:
+                raise
+            continue
+        print(f"[route] alias {model!r} -> {t!r}", flush=True)
+        return target
+    raise HTTPException(
+        404, f"alias '{model}' points at {', '.join(targets)}: "
+             f"{'none of them is' if len(targets) > 1 else 'it is not'} being served")
+
+
+async def _pick(model: Optional[str], generate: bool = False) -> dict:
     """Choose the instance for a request.
 
     With generate (chat, completions, messages) an embedding server is
@@ -1211,6 +1235,18 @@ async def models_aggregate():
                 data.append(m)
         except (httpx.HTTPError, ValueError, AttributeError):
             continue
+    # names that stand for a model (routing.py): listed so a client can pick
+    # one, marked loaded when a request to it would be answered right now
+    served = [routing.norm(m.get("id")) for m in data]
+    for name, kind, detail in routing.virtual_names():
+        if name in seen:
+            continue
+        up = kind != "alias" or any(
+            routing.norm(t) in served or any(x.startswith(routing.norm(t) + "-") for x in served)
+            for t in routing.alias_targets(name) or [])
+        data.append({"id": name, "object": "model", "owned_by": "neuraldeck",
+                     "neuraldeck": {"kind": kind, "points_at": detail},
+                     "port": None, "status": {"value": "loaded" if up else "unloaded"}})
     return JSONResponse(content={"object": "list", "data": data})
 
 

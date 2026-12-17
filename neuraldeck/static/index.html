@@ -273,6 +273,9 @@
   #rs-table .rs-models { color:var(--muted); font-size:11.5px; margin-top:3px; max-width:520px; overflow-wrap:anywhere; }
   .rs-dot { display:inline-block; width:8px; height:8px; border-radius:50%; margin-right:6px; background:var(--muted); }
   .rs-dot.ok { background:var(--good,#3fb950); } .rs-dot.bad { background:var(--critical); }
+  .rt-h { font-size:12px; letter-spacing:1.2px; text-transform:uppercase; color:var(--ink-2); margin:14px 0 6px; }
+  .rt-h:first-of-type { margin-top:0; }
+  #rt-panel td code { overflow-wrap:anywhere; }
   .fan-top { display:flex; gap:18px; align-items:center; flex-wrap:wrap; margin-bottom:10px; }
   .fan-top b { font-variant-numeric:tabular-nums; }
   .fan-row { display:grid; grid-template-columns:130px 90px 130px 1fr; gap:10px 14px; align-items:center; padding:10px 0; border-top:1px solid var(--line); }
@@ -324,7 +327,7 @@
   .ubadge { display:inline-block; font-size:9.5px; padding:0 5px; margin-left:6px; border:1px solid var(--yellow);
     color:var(--yellow); border-radius:3px; letter-spacing:.5px; vertical-align:1px; }
   /* a non-admin account: accounts and proxy tokens are admin-only */
-  body.role-user :is(#tok-panel, #users-panel, #fan-panel) { display:none !important; }
+  body.role-user :is(#tok-panel, #users-panel, #fan-panel, #rt-panel) { display:none !important; }
   .acc { display:inline-flex; gap:10px; flex-wrap:wrap; }
   .acc label { display:inline-flex; align-items:center; gap:4px; font-size:11.5px; color:var(--ink-2); cursor:pointer; white-space:nowrap; }
   .acc label.adm { color:var(--pink); font-weight:600; }
@@ -1812,6 +1815,28 @@ input:user-invalid { border-color:var(--critical); }
       <button onclick="rsEdit(null)" id="rs-cancel-btn" hidden>Cancel</button>
     </div>
     <div class="sub" id="rs-result" role="status" style="margin-top:8px"></div>
+  </div>
+  <div class="panel" id="rt-panel" style="margin-bottom:12px">
+    <h2>Routing <span class="meta" id="rt-state"></span></h2>
+    <datalist id="rt-models"></datalist>
+    <h3 class="rt-h">Aliases</h3>
+    <div class="advisory" style="margin:0 0 10px">
+      A stable name for whichever model should answer it. Clients keep sending the alias (say <code>coder</code>) and you change
+      what is behind it here. List more than one model and they are tried in order: the first one being served answers, so the
+      later ones are standbys. A model on a remote server is written <code>server-name/model</code>.
+    </div>
+    <div class="tblwrap" id="rt-al-wrap" hidden>
+      <table id="rt-al-table"><thead><tr><th>Alias</th><th>Points at</th><th>Answering now</th><th></th></tr></thead>
+      <tbody id="rt-al-rows"></tbody></table>
+    </div>
+    <div class="rs-new">
+      <input id="rt-al-name" class="pl-input" placeholder="Alias, e.g. coder" aria-label="Alias name" maxlength="80" style="max-width:200px" autocapitalize="off" spellcheck="false">
+      <input id="rt-al-targets" class="pl-input" placeholder="Model, or several separated by commas" aria-label="Models the alias points at" list="rt-models" autocapitalize="off" spellcheck="false"
+        onkeydown="if(event.key==='Enter')rtAliasSave()">
+      <button class="primary" onclick="rtAliasSave()" id="rt-al-save">Add Alias</button>
+      <button onclick="rtAliasEdit(null)" id="rt-al-cancel" hidden>Cancel</button>
+    </div>
+    <div class="sub" id="rt-result" role="status" style="margin-top:8px"></div>
   </div>
   <div class="panel" id="fan-panel" style="margin-bottom:12px">
     <h2>Fans <span class="meta" id="fan-state"></span></h2>
@@ -3543,7 +3568,7 @@ function setView(v){
   // unsaved edits survive a trip to another tab: only (re)load settings
   // when there is nothing pending
   if(v==="settings"&&(was!=="settings")&&(!stSchema||!Object.keys(stDirty).length))stLoad();
-  if(v==="settings"&&was!=="settings"){ tokLoad(); rsLoad(); fanLoad(); }
+  if(v==="settings"&&was!=="settings"){ tokLoad(); rsLoad(); rtLoad(); fanLoad(); }
   if(v==="dash")refreshLog();
   if(v==="chat")chatShow();
   if(v==="music")muShow(); else muHide();
@@ -5160,6 +5185,51 @@ async function userDelete(name){
 
 /* ---------- remote servers ---------- */
 let rsData=null, rsEditing=null;
+// Routing: aliases (and more) the proxy resolves to a model.
+let rtData=null, rtAliasOld=null;
+function rtSay(text,kind){ const el=$("rt-result"); el.textContent=text||""; el.style.color=kind==="err"?"var(--critical)":""; }
+async function rtLoad(){
+  try{ rtData=await api("/api/routing","GET",undefined,{quiet:true}); }
+  catch(e){ $("rt-panel").hidden=true; return; }
+  $("rt-panel").hidden=false; rtRender();
+}
+function rtRender(){
+  const d=rtData;
+  $("rt-models").innerHTML=d.models.map(m=>`<option value="${escA(m)}">`).join("");
+  $("rt-al-rows").innerHTML=d.aliases.map(a=>`<tr><td><b>${escH(a.name)}</b></td>`
+    +`<td>${a.targets.map(t=>`<code>${escH(t)}</code>`).join(" then ")}</td>`
+    +`<td><span class="rs-dot ${a.answering?"ok":"bad"}"></span>${a.answering?escH(a.answering):"none of them is being served"}</td>`
+    +`<td class="tok-acts"><button data-act="edit" data-name="${escA(a.name)}">Edit</button>`
+    +`<button class="danger" data-act="remove" data-name="${escA(a.name)}">Remove</button></td></tr>`).join("");
+  $("rt-al-wrap").hidden=!d.aliases.length;
+  rtState();
+}
+function rtState(){
+  const d=rtData, parts=[];
+  if(d.aliases.length) parts.push(`${d.aliases.length} alias${d.aliases.length===1?"":"es"}`);
+  $("rt-state").textContent=parts.join(" · ")||"none"; $("rt-state").className="meta "+(parts.length?"on":"");
+}
+async function rtSend(url,method,body,done){
+  rtSay("");
+  try{ rtData=await api(url,method,body,{quiet:true}); rtRender(); rtSay(done||""); return true; }
+  catch(e){ rtSay(e.message||"that did not save","err"); return false; }
+}
+function rtAliasEdit(name,keepNote){
+  const a=name&&rtData.aliases.find(x=>x.name===name); rtAliasOld=a?a.name:null;
+  $("rt-al-name").value=a?a.name:""; $("rt-al-targets").value=a?a.targets.join(", "):"";
+  $("rt-al-save").textContent=a?"Save Alias":"Add Alias"; $("rt-al-cancel").hidden=!a; if(!keepNote) rtSay("");
+  if(a) $("rt-al-targets").focus();
+}
+async function rtAliasSave(){
+  const name=$("rt-al-name").value.trim(), targets=$("rt-al-targets").value;
+  if(await rtSend("/api/routing/aliases","POST",{name,targets,old:rtAliasOld},`Alias ${name} saved.`)) rtAliasEdit(null,true);
+}
+$("rt-al-rows").addEventListener("click",async e=>{
+  const b=e.target.closest("button[data-act]"); if(!b) return;
+  if(b.dataset.act==="edit") return rtAliasEdit(b.dataset.name);
+  await rtSend("/api/routing/aliases/"+encodeURIComponent(b.dataset.name),"DELETE",undefined,`Alias ${b.dataset.name} removed.`);
+  if(rtAliasOld===b.dataset.name) rtAliasEdit(null,true);
+});
 // Fans: the board's embedded controller through the ec_su_axb35 driver.
 let fanData=null, fanTimer=null, fanBusy=0;
 const FAN_PCT=l=>l*20+"%";

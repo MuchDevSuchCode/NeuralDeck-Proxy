@@ -53,7 +53,7 @@ from fastapi.responses import (FileResponse, HTMLResponse, JSONResponse, Redirec
 from starlette.background import BackgroundTask
 
 from . import __version__
-from . import (bench, chats, config, connections, fans, gguf, integrations, mcphost, launcher, llama_log, modelprefs, models, musicref, procs, profiles, remotes, scheduler,
+from . import (bench, chats, config, connections, fans, gguf, integrations, mcphost, launcher, llama_log, modelprefs, models, musicref, procs, profiles, remotes, routing, scheduler,
                tools, services, settings, sysinfo, tokens, users)
 
 STATIC_DIR = Path(__file__).resolve().parent / "static"
@@ -304,7 +304,7 @@ _VIEW_OF_PATH = [
     (re.compile(r"^/api/(settings|browse|restart)"), "settings"),
     (re.compile(r"^/api/music/"), "music"),
 ]
-_ADMIN_RE = re.compile(r"^/api/(users|tokens|remotes|fans)")
+_ADMIN_RE = re.compile(r"^/api/(users|tokens|remotes|fans|routing)")
 _VIEW_NAMES = {"dash": "Dashboard", "chat": "Lumen", "prompt": "Prompt Lab",
                "bench": "Benchmarks", "settings": "Settings", "music": "Music"}
 
@@ -2210,6 +2210,56 @@ async def remotes_check(sid: str):
 async def remotes_delete(sid: str):
     await _remotes_do(remotes.remove, sid)
     return _remotes_payload()
+
+
+# Routing: names the proxy answers to that stand for a model (routing.py).
+# The proxy re-reads the file when it changes.
+
+def _routing_models() -> list:
+    """Model names worth offering as a target: serving, remote, on disk."""
+    names = [i.get("alias") for i in procs.llama_instances() + remotes.cached()]
+    names += [m["name"] for m in models.discover()]
+    seen, out = set(), []
+    for n in names:
+        if n and n not in seen:
+            seen.add(n)
+            out.append(n)
+    return out
+
+
+def _routing_payload() -> dict:
+    serving = [routing.norm(i.get("alias")) for i in procs.llama_instances() + remotes.cached()]
+    live = lambda t: routing.norm(t) in serving or any(x.startswith(routing.norm(t) + "-") for x in serving)
+    data = routing.load()
+    return {**data,
+            "aliases": [{**a, "answering": next((t for t in a["targets"] if live(t)), None)}
+                        for a in data["aliases"]],
+            "models": _routing_models(), "file": str(routing.FILE)}
+
+
+async def _routing_do(fn, *args, **kw):
+    try:
+        await asyncio.to_thread(fn, *args, **kw)
+    except routing.RoutingError as e:
+        raise HTTPException(e.status, str(e))
+    except OSError as e:
+        raise HTTPException(500, f"could not write {routing.FILE}: {e}")
+    return await asyncio.to_thread(_routing_payload)
+
+
+@app.get("/api/routing")
+async def routing_get():
+    return await asyncio.to_thread(_routing_payload)
+
+
+@app.post("/api/routing/aliases")
+async def routing_alias_set(body: dict):
+    return await _routing_do(routing.set_alias, body.get("name"), body.get("targets"), body.get("old"))
+
+
+@app.delete("/api/routing/aliases/{name}")
+async def routing_alias_remove(name: str):
+    return await _routing_do(routing.remove_alias, name)
 
 
 # Fans and power mode: the board's embedded controller, through the
