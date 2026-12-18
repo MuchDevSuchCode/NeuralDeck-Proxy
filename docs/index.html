@@ -2942,6 +2942,11 @@ if it was never launched), and is answered once the model is ready
 instead of getting a 404. The first request waits for the load; later
 ones do not.</p>
 <ul>
+<li>With it on, <code>/v1/models</code> and Ollama's <code>/api/tags</code> also list the
+models on disk that are stopped, marked <code>&quot;status&quot;: {&quot;value&quot;: &quot;unloaded&quot;}</code>, so an app that picks from a list can choose one and
+have it loaded. <strong>Show stopped models in the model list</strong> (on by
+default) turns that off, leaving only what is running; <code>/api/ps</code>
+always shows only what is running.</li>
 <li>It applies to requests that do work: chat, Messages, completions,
 Responses, embeddings and reranking. A status question (<code>/props</code>,
 <code>/slots</code>, <code>/tokenize</code>, <code>/v1/models</code>) never starts anything, and
@@ -3522,7 +3527,7 @@ a view the account lacks answers 403.</p>
 </tr>
 <tr>
 <td data-label="Method and path"><span class="cell"><code>GET /api/routing</code>, <code>POST /api/routing/aliases</code>, <code>DELETE /api/routing/aliases/{name}</code>, <code>POST /api/routing/routers</code>, <code>DELETE /api/routing/routers/{name}</code>, <code>POST /api/routing/autoload</code>, <code>POST /api/routing/test</code></span></td>
-<td data-label="Purpose"><span class="cell">routing (admin): everything at once; save or remove an alias or a router; load on request and the MCP switch (<code>{&quot;enabled&quot;, &quot;evict&quot;, &quot;timeout&quot;, &quot;pinned&quot;, &quot;mcp_manage&quot;}</code>); which model a request would go to</span></td>
+<td data-label="Purpose"><span class="cell">routing (admin): everything at once; save or remove an alias or a router; load on request and the MCP switch (<code>{&quot;enabled&quot;, &quot;evict&quot;, &quot;timeout&quot;, &quot;pinned&quot;, &quot;mcp_manage&quot;, &quot;list_unloaded&quot;}</code>); which model a request would go to</span></td>
 </tr>
 <tr>
 <td data-label="Method and path"><span class="cell"><code>GET /api/usage?days=N</code></span></td>

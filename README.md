@@ -2015,6 +2015,12 @@ if it was never launched), and is answered once the model is ready
 instead of getting a 404. The first request waits for the load; later
 ones do not.
 
+* With it on, `/v1/models` and Ollama's `/api/tags` also list the
+  models on disk that are stopped, marked `"status": {"value":
+  "unloaded"}`, so an app that picks from a list can choose one and
+  have it loaded. **Show stopped models in the model list** (on by
+  default) turns that off, leaving only what is running; `/api/ps`
+  always shows only what is running.
 * It applies to requests that do work: chat, Messages, completions,
   Responses, embeddings and reranking. A status question (`/props`,
   `/slots`, `/tokenize`, `/v1/models`) never starts anything, and
@@ -2345,7 +2351,7 @@ a view the account lacks answers 403.
 | `POST /api/hf/download`, `GET /api/hf/status`, `POST /api/hf/cancel` | the download queue (`"into": <folder>` on a download puts the files back into a model's own folder) |
 | `POST /api/hf/updates` | compare every downloaded model with its repository: `{"models": [{"name", "repo", "state": "current"\|"update"\|"unknown", "changed", "note"}]}` |
 | `GET /api/remotes`, `POST /api/remotes`, `PUT /api/remotes/{id}`, `DELETE /api/remotes/{id}`, `POST /api/remotes/test`, `POST /api/remotes/{id}/check` | remote servers (admin): list, add (`{"name", "url", "api_key", "enabled"}`), change, remove, try an address before saving, ask one again for its models |
-| `GET /api/routing`, `POST /api/routing/aliases`, `DELETE /api/routing/aliases/{name}`, `POST /api/routing/routers`, `DELETE /api/routing/routers/{name}`, `POST /api/routing/autoload`, `POST /api/routing/test` | routing (admin): everything at once; save or remove an alias or a router; load on request and the MCP switch (`{"enabled", "evict", "timeout", "pinned", "mcp_manage"}`); which model a request would go to |
+| `GET /api/routing`, `POST /api/routing/aliases`, `DELETE /api/routing/aliases/{name}`, `POST /api/routing/routers`, `DELETE /api/routing/routers/{name}`, `POST /api/routing/autoload`, `POST /api/routing/test` | routing (admin): everything at once; save or remove an alias or a router; load on request and the MCP switch (`{"enabled", "evict", "timeout", "pinned", "mcp_manage", "list_unloaded"}`); which model a request would go to |
 | `GET /api/usage?days=N` | the token tally (admin): totals, per day, per caller and per model |
 | `GET /api/fans`, `POST /api/fans/{fan}`, `POST /api/fans/power`, `POST /api/fans/reset` | fans (admin, AXB35-02 boards): state; one fan's mode, level or curves; the power mode; everything back to automatic |
 | `POST /api/internal/load`, `POST /api/internal/unload`, `GET /api/internal/models` | for the proxy only, with the key in `proxy_internal.key`: load on request and the MCP tools |

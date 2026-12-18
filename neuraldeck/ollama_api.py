@@ -343,7 +343,10 @@ def register(app, px) -> None:
                             "family": inst.get("remote") or "", "families": [],
                             "parameter_size": "", "quantization_level": ""}}
 
-    async def listing() -> list:
+    async def listing(stopped: bool = True) -> list:
+        """What is serving, the names that stand for a model, and (not for
+        /api/ps, which is what is running) the models that would be loaded
+        if asked for."""
         seen, out = set(), []
         for inst in await px.discover_instances():
             name = inst.get("alias")
@@ -354,6 +357,12 @@ def register(app, px) -> None:
             if name not in seen:
                 seen.add(name)
                 out.append(entry(name))
+        for m in (await px.unloaded_models() if stopped else []):
+            if m["name"] not in seen:
+                seen.add(m["name"])
+                row = entry(m["name"], {"kind": None if m.get("format") == "gguf" else m.get("format")})
+                row["size"] = int((m.get("size_gb") or 0) * 1024**3)
+                out.append(row)
         return out
 
     @app.get("/api/tags")
@@ -363,7 +372,7 @@ def register(app, px) -> None:
     @app.get("/api/ps")
     async def ps():
         return {"models": [{**m, "expires_at": "9999-12-31T23:59:59Z", "size_vram": 0}
-                           for m in await listing()]}
+                           for m in await listing(stopped=False)]}
 
     @app.post("/api/show")
     async def show(request: Request):

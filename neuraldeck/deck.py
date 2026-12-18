@@ -2290,7 +2290,8 @@ async def routing_router_remove(name: str):
 @app.post("/api/routing/autoload")
 async def routing_autoload_set(body: dict):
     return await _routing_do(routing.set_autoload, body.get("enabled"), body.get("evict"),
-                             body.get("timeout"), body.get("pinned"), body.get("mcp_manage"))
+                             body.get("timeout"), body.get("pinned"), body.get("mcp_manage"),
+                             body.get("list_unloaded"))
 
 
 # Load on request. The proxy calls this when a request names a model that
