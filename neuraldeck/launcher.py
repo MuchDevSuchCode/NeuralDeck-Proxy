@@ -386,6 +386,9 @@ def vllm_budget(model: dict, force: bool = False) -> tuple:
     if not total:
         return cap, f"VRAM unknown — --gpu-memory-utilization {cap}"
     free = total - (used or 0)
+    room = sysinfo.model_room(g)[0]      # shared memory: the RAM really there
+    if g.get("unified_memory") and room is not None:
+        free = min(free, room)
     frac = math.floor(min(cap, (free - VLLM_MARGIN) / total) * 100) / 100
     need = (model.get("vram_bytes") or 0) + VLLM_OVERHEAD + VLLM_KV_MIN
     gib = lambda b: b / 1024**3
@@ -959,6 +962,10 @@ class Launcher:
                 self._check_vram(model)
         else:
             port, mode = procs.next_free_llama_port(instances), "first"
+            # no other model here, but on shared memory other programs may
+            # hold the RAM the GPU's pool is made of
+            if port is not None and not force and kind == "llama.cpp":
+                self._check_vram(model)
         if port is None:
             raise RuntimeError(f"no free llama port in {config.LLAMA_PORT_RANGE}")
         if kind == "vllm" and not stop and not replace:
@@ -975,18 +982,17 @@ class Launcher:
         before spawning rather than diagnosed afterwards.
         """
         from . import sysinfo
-        g = sysinfo.gpu()
-        total, used = g.get("vram_total_bytes"), g.get("vram_used_bytes")
+        free, total, what = sysinfo.model_room()
         if not total:
             return
-        free = total - (used or 0)
         need = model["vram_bytes"] * 1.1     # weights plus room for KV
         if need > free:
             raise MemoryError(
-                f"insufficient VRAM: '{model['name']}' needs about "
+                f"insufficient {'VRAM' if what == 'VRAM' else 'memory'}: '{model['name']}' needs about "
                 f"{model['vram_bytes'] / 1024**3:.1f} GiB (+KV) but only "
-                f"{free / 1024**3:.1f} GiB of {total / 1024**3:.0f} GiB is "
-                "free — stop an instance first, or force to try anyway")
+                f"{free / 1024**3:.1f} GiB of {what} is free"
+                + ("" if what == "VRAM" else f" (the GPU's pool is {total / 1024**3:.0f} GiB)")
+                + " — stop an instance first, or force to try anyway")
 
     async def _run(self, model, binary, backend, port, ctx, slots, thinking,
                    spec, replace, stop=(), force=False):

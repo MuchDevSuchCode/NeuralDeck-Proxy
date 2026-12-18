@@ -2959,6 +2959,12 @@ fits. Never stopped: a <strong>pinned</strong> model, an embedding server, a
 server outside the dashboard's port range, and a model in the middle
 of an answer. If stopping all the others still would not make room,
 nothing is stopped and the request gets a 503 saying so.</li>
+<li>Whether a model fits is judged against free VRAM. On a machine whose
+GPU shares system memory (an APU serving models from GTT), it is
+also judged against the RAM that is really available, less 4 GiB:
+the GPU's pool can look free while other programs hold the RAM
+behind it, and filling it then runs the whole machine out of memory.
+The same check applies to launches from the dashboard.</li>
 <li>One load at a time. A request for a model that is already loading
 waits for it; the wait is capped (600 seconds by default), after
 which the request gets a 504 while the model keeps loading.</li>

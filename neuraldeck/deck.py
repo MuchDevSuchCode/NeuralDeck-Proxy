@@ -2355,15 +2355,14 @@ async def _autoload_victims(keep: str, recent: dict) -> list:
 def _could_fit(model: dict, victims: list) -> bool:
     """Would stopping every one of them free enough? Stopping models for
     one that still cannot fit would cost them for nothing."""
-    g = sysinfo.gpu()
-    total, used = g.get("vram_total_bytes"), g.get("vram_used_bytes")
+    free, total, _ = sysinfo.model_room()
     if not total:
         return True
     freed = 0
     for inst in victims:
         m = models.by_name(inst.get("alias") or "")
         freed += (m or {}).get("vram_bytes") or 0
-    return (model.get("vram_bytes") or 0) * 1.1 <= total - (used or 0) + freed
+    return (model.get("vram_bytes") or 0) * 1.1 <= free + freed
 
 
 async def _launcher_idle(deadline: float) -> bool:

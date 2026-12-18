@@ -596,6 +596,36 @@ def dpm_clock(name: str, dev_dir: str = None):
     return None
 
 
+RAM_RESERVE = 4 * 1024**3        # left for the rest of the machine
+
+
+def model_room(g: dict = None) -> tuple:
+    """(free_bytes, total_bytes, what) a new model may take, or (None,
+    None, None) when the GPU's memory is unknown.
+
+    On a discrete card that is its free VRAM. On an APU serving models
+    from shared memory (GTT) the GPU's pool is a window onto system RAM,
+    not memory of its own: the pool can report tens of GiB free while
+    programs that never touch the GPU hold the RAM behind it. Filling the
+    pool then does not fail, it drives the whole machine out of memory.
+    So there the room is also capped by the RAM that is really available,
+    less a reserve."""
+    g = gpu() if g is None else g
+    total, used = g.get("vram_total_bytes"), g.get("vram_used_bytes")
+    if not total:
+        return None, None, None
+    free, what = total - (used or 0), "VRAM"
+    if g.get("unified_memory"):
+        try:
+            import psutil
+            ram = psutil.virtual_memory().available - RAM_RESERVE
+        except Exception:
+            ram = None
+        if ram is not None and ram < free:
+            free, what = ram, "RAM (shared with the GPU)"
+    return max(0, int(free)), total, what
+
+
 def gtt() -> tuple:
     """(used_gb, total_gb) of the shared GTT pool, AMD/Linux only."""
     for d in _sysfs_card_dirs():
