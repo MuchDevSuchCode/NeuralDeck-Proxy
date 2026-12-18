@@ -1401,6 +1401,8 @@ async def models_aggregate():
         seen.add(m["name"])
         data.append({"id": m["name"], "object": "model", "owned_by": "neuraldeck",
                      "neuraldeck": {"kind": "on disk", "size_gb": m.get("size_gb"),
+                                    "format": m.get("format"), "vision": bool(m.get("vision")),
+                                    "embedding": bool(m.get("embedding")),
                                     "loads_on_request": True},
                      "port": None, "status": {"value": "unloaded"}})
     served = [routing.norm(m.get("id")) for m in data

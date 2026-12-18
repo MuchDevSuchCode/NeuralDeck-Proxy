@@ -850,6 +850,7 @@
   :root .lm #mp-btn:hover { color:var(--lm-fg); }
   #mp-btn .nm { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
   #mp-btn .chev { width:18px; height:18px; }
+  @media (max-width:640px){ #mp-btn:has(.st) .qbadge:not(.st) { display:none; } }   /* room for the name beside a state badge */
   #mp-list { position:absolute; z-index:20; top:calc(100% + 4px); left:0; min-width:min(520px,88vw); max-height:60vh; overflow-y:auto;
     background:var(--lm-high); border-radius:16px; padding:8px 0; filter:drop-shadow(0 4px 12px rgba(0,0,0,.3)); animation:lm-fade .12s ease-out; }
   .mp-opt { display:flex; align-items:center; gap:10px; padding:0 16px; height:48px; cursor:pointer; color:var(--lm-fg); font-size:14px; }
@@ -6771,40 +6772,59 @@ async function chatFetchCaps(inst){
 /* ── model picker: a listbox, so each option can carry its badges ── */
 let chatInsts=[], chatModelSig="", mpKb=-1;
 const chatInst=name=>chatInsts.find(i=>i.alias===name);
+// Models on disk that are stopped but would be loaded by a request for
+// them (Settings → Routing → Load on Request), from the proxy's list
+let chatStopped=new Map(), chatStoppedAt=0;
+const chatLoadable=name=>!chatInst(name)&&chatStopped.has(name);
+const chatUsable=name=>!!chatInst(name)||chatStopped.has(name);
+const mpNames=()=>{ const names=[...chatInsts.map(i=>i.alias), ...[...chatStopped.keys()].filter(n=>!chatInst(n))], cur=mpCurrent();
+  if(cur&&!names.includes(cur)) names.unshift(cur); return names; };
+const mpBadge=(n,crit)=>chatInst(n)?"":chatStopped.has(n)?'<span class="qbadge st" title="Stopped. It is loaded when you send a message, which makes the first reply slower">ON DEMAND</span>'
+  :`<span class="qbadge st"${crit?' style="color:var(--critical)"':""}>NOT RUNNING</span>`;
+async function chatStoppedLoad(force){
+  if(!force&&Date.now()-chatStoppedAt<20000)return;
+  chatStoppedAt=Date.now();
+  try{
+    const r=await fetch("/api/px/v1/models",{headers:chatHeaders()}); if(!r.ok)return;
+    const next=new Map(((await r.json()).data||[]).filter(m=>m.neuraldeck&&m.neuraldeck.loads_on_request&&!m.neuraldeck.embedding)
+      .map(m=>[m.id,m.neuraldeck]));
+    if([...next.keys()].join("\n")!==[...chatStopped.keys()].join("\n")){ chatStopped=next; chatModelSig=""; chatUpdateModels(chatInsts); }
+  }catch(e){}
+}
 function mpCurrent(){
   const names=chatInsts.map(i=>i.alias), want=chatCur&&chatCur.model;
   if(want) return want;
-  return names.includes(CS.lastModel)?CS.lastModel:(names[0]||"");
+  return names.includes(CS.lastModel)||chatStopped.has(CS.lastModel)?CS.lastModel:(names[0]||"");
 }
 function chatUpdateModels(instances){
   chatInsts=(instances||[]).filter(i=>i.alias&&!i.embeddings);
   for(const i of chatInsts) chatFetchCaps(i);
-  const sig=chatInsts.map(i=>i.alias+(chatCaps[i.alias]?"+":"")).join("\n")+"|"+mpCurrent();
+  if(curView==="chat") chatStoppedLoad();
+  const sig=chatInsts.map(i=>i.alias+(chatCaps[i.alias]?"+":"")).join("\n")+"|"+mpCurrent()+"|"+chatStopped.size;
   if(sig!==chatModelSig){ chatModelSig=sig; mpRender();
     if(chatReady&&chatCur&&!chatCur.messages.length) chatRenderLog();
     if(chatReady) chatComposerSync(); }
   chatCtxGauge();
 }
 function mpRender(){
-  const cur=mpCurrent(), running=!!chatInst(cur);
-  $("mp-btn").innerHTML=cur?modelNameHTML(cur)+(running?"":`<span class="qbadge" style="color:var(--critical)">NOT RUNNING</span>`)+svgI("chev","ico chev")
+  const cur=mpCurrent();
+  $("mp-btn").innerHTML=cur?modelNameHTML(cur)+mpBadge(cur,true)+svgI("chev","ico chev")
     :`<span class="nm">Select model</span>`+svgI("chev","ico chev");
   $("chat-caps").innerHTML=CS.showModelTags?capsHTML(chatCaps[cur]):"";
   chatStatusLine();
   if(!$("mp-list").hidden) mpRenderList();
 }
 function mpRenderList(){
-  const cur=mpCurrent(), names=chatInsts.map(i=>i.alias);
-  if(cur&&!names.includes(cur)) names.unshift(cur);
-  $("mp-list").innerHTML=names.length?names.map((n,i)=>`<div class="mp-opt${chatInst(n)?"":" off"}${i===mpKb?" kb":""}" role="option" id="mp-o${i}" data-m="${escA(n)}" aria-selected="${n===cur}">`+
-      `${modelNameHTML(n)}${chatInst(n)?"":'<span class="qbadge">NOT RUNNING</span>'}<span class="caps">${CS.showModelTags?capsHTML(chatCaps[n]):""}</span></div>`).join("")
+  const cur=mpCurrent(), names=mpNames();
+  $("mp-list").innerHTML=names.length?names.map((n,i)=>`<div class="mp-opt${chatUsable(n)?"":" off"}${i===mpKb?" kb":""}" role="option" id="mp-o${i}" data-m="${escA(n)}" aria-selected="${n===cur}">`+
+      `${modelNameHTML(n)}${mpBadge(n)}<span class="caps">${CS.showModelTags?capsHTML(chatCaps[n]):""}</span></div>`).join("")
     :`<div class="sub" style="padding:8px">${canView("dash")?"Launch a model from the dashboard.":"Ask an administrator to launch a model."}</div>`;
   $("mp-list").setAttribute("aria-activedescendant",mpKb>=0?"mp-o"+mpKb:"");
 }
 function mpToggle(open){
   const l=$("mp-list"), show=open??l.hidden;
   l.hidden=!show; $("mp-btn").setAttribute("aria-expanded",String(show));
-  if(show){ const cur=mpCurrent(), names=chatInsts.map(i=>i.alias); if(cur&&!names.includes(cur)) names.unshift(cur);
+  if(show){ const cur=mpCurrent(), names=mpNames(); chatStoppedLoad(true);
     mpKb=Math.max(0,names.indexOf(cur)); mpRenderList(); l.focus(); }
 }
 function mpPick(name){
@@ -7407,7 +7427,7 @@ function chatRenderLog(){
   const sys=CS.showSystemMessage&&(CS.systemMessage||"").trim()
     ?`<details class="sysmsg"><summary>System message</summary><div>${escH(CS.systemMessage.trim())}</div></details>`:"";
   if(!c||!c.messages.length){
-    const model=mpCurrent(), running=!!chatInst(model), cap=chatCaps[model]||{},
+    const model=mpCurrent(), running=chatUsable(model), cap=chatCaps[model]||{},
           has=n=>chatToolsUniversal&&chatDeckTools.some(d=>d.function&&d.function.name===n);
     const sugg=[{l:"Explain a topic simply",q:"Explain a topic simply: "},{l:"Write a short poem about",q:"Write a short poem about "},
       {l:"Help me plan",q:"Help me plan "},has("generate_image")?{img:true,l:"A watercolor of",q:"/image a watercolor of "}:null,
@@ -7415,11 +7435,13 @@ function chatRenderLog(){
       has("run_python")?{l:"Write and run a Python script",q:"Write a Python script that "}:null,{l:"Summarize this:",q:"Summarize this: "}].filter(Boolean);
     const name=chatDisplayName();
     const greeting=name?"Hello, "+escH(name):"Welcome to Lumen";
-    const hint=running?"How can I help you today?":chatInsts.length?"Select a running model above to start chatting.":
+    const hint=chatLoadable(model)?"This model is stopped. It loads when you send a message, so the first reply takes longer."
+      :running?"How can I help you today?":chatInsts.length?"Select a running model above to start chatting."
+      :chatStopped.size?"Pick a model above. It loads when you send a message.":
       canView("dash")?"Launch a model to start chatting.":"Ask an administrator to launch a model to start chatting.";
     log.innerHTML=sys+`<div class="chat-empty">${lumenArt}<h1>${greeting}</h1><p class="greet-sub">${hint}</p>`+
       (running?`<div class="sugg">${sugg.map(s=>`<button class="sugg-card" data-q="${escA(s.q)}">${s.img?sparkSVG():""}<span>${escH(s.l)}</span></button>`).join("")}</div>`
-        :!chatInsts.length&&canView("dash")?`<button class="primary open-models" onclick="setView('dash'); $('model-q').focus()">Browse models ${svgI("up")}</button>`:"")+`</div>`;
+        :!chatInsts.length&&!chatStopped.size&&canView("dash")?`<button class="primary open-models" onclick="setView('dash'); $('model-q').focus()">Browse models ${svgI("up")}</button>`:"")+`</div>`;
     chatJumpSync();
     return;
   }
@@ -7513,6 +7535,7 @@ function chatEdit(node,i,m){
 // llama-server without an --mmproj rejects the whole request over one
 // image, so a text-only model gets a note in place of each image or video
 const chatBlind=model=>{ const c=chatCaps[model], i=chatInst(model);
+  if(!i&&chatStopped.has(model)) return !chatStopped.get(model).vision;
   return c&&c.vision!=null?!c.vision:!!i&&instKind(i)==="llama.cpp"&&!i.mmproj; };
 function chatImageToolOn(model){ return chatToolDefs(model).some(d=>d.function&&d.function.name==="generate_image"); }
 function chatUserContent(m,blind,imgTool=false){
@@ -7556,7 +7579,7 @@ const EFFORT_TOKENS={low:512,medium:2048,high:8192};
 function chatBuildBody(model,msgs,{cont=false}={}){
   const body={model, messages:chatApiMessages(msgs,model), stream:true, return_progress:true,
               timings_per_token:true, stream_options:{include_usage:true}};
-  const llama=instKind(chatInst(model))==="llama.cpp";
+  const llama=chatLoadable(model)?chatStopped.get(model).format==="gguf":instKind(chatInst(model))==="llama.cpp";
   if(llama) body.reasoning_format=CS.disableReasoningParsing?"none":"auto";
   if(CS.reasoningEffort){
     const on=CS.reasoningEffort!=="off";
@@ -7590,7 +7613,7 @@ function chatSend(){
   if(!text&&!chatAtts.length)return;
   if(chatImageCommand(text))return;
   const model=mpCurrent();
-  if(!chatInst(model)){
+  if(!chatUsable(model)){
     toast(chatInsts.length?"that model isn't running — pick another or launch it from the Dashboard"
                           :"no model is running — launch one from the Dashboard first","err");
     return;
@@ -7644,7 +7667,8 @@ function chatImageCommand(text){
 const chatPermWait=new Map();
 async function chatRun(opts={}){
   const c=chatCur, model=mpCurrent();
-  if(!chatInst(model)){ toast("no running model selected","err"); chatSave(); chatRenderLog(); return; }
+  if(!chatUsable(model)){ toast("no running model selected","err"); chatSave(); chatRenderLog(); return; }
+  const loading=chatLoadable(model);
   if(chatPreAbort){ chatPreAbort.abort(); chatPreAbort=null; }
   c.model=model;
   chatAbort=new AbortController(); chatComposerSync();
@@ -7654,7 +7678,7 @@ async function chatRun(opts={}){
     for(;;){
       let m;
       if(cont){ m=cont; m.live=true; m.status="continuing…"; delete m.err; }
-      else{ m={id:chatId(), role:"assistant", content:"", model, live:true, status:"waiting…"}; c.messages.push(m); }
+      else{ m={id:chatId(), role:"assistant", content:"", model, live:true, status:loading&&!turns?"loading the model…":"waiting…"}; c.messages.push(m); }
       const base=m.content||"", think0=m.think||"";
       await chatSave(c); if(chatCur===c) chatRenderLog();
       const history=cont?c.messages.slice(0,c.messages.indexOf(m)+1):c.messages.slice(0,-1);

@@ -2946,7 +2946,9 @@ ones do not.</p>
 models on disk that are stopped, marked <code>&quot;status&quot;: {&quot;value&quot;: &quot;unloaded&quot;}</code>, so an app that picks from a list can choose one and
 have it loaded. <strong>Show stopped models in the model list</strong> (on by
 default) turns that off, leaving only what is running; <code>/api/ps</code>
-always shows only what is running.</li>
+always shows only what is running. Lumen's model picker shows them
+too, marked <strong>On demand</strong>: pick one and it loads when you send the
+first message.</li>
 <li>It applies to requests that do work: chat, Messages, completions,
 Responses, embeddings and reranking. A status question (<code>/props</code>,
 <code>/slots</code>, <code>/tokenize</code>, <code>/v1/models</code>) never starts anything, and

@@ -2020,7 +2020,9 @@ ones do not.
   "unloaded"}`, so an app that picks from a list can choose one and
   have it loaded. **Show stopped models in the model list** (on by
   default) turns that off, leaving only what is running; `/api/ps`
-  always shows only what is running.
+  always shows only what is running. Lumen's model picker shows them
+  too, marked **On demand**: pick one and it loads when you send the
+  first message.
 * It applies to requests that do work: chat, Messages, completions,
   Responses, embeddings and reranking. A status question (`/props`,
   `/slots`, `/tokenize`, `/v1/models`) never starts anything, and

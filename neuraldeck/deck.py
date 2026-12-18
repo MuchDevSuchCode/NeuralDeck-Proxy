@@ -2745,7 +2745,7 @@ async def chat_relay(request: Request):
 
 # The chat tab reads per-model /props (capabilities, server defaults) and
 # llama-server's built-in /tools through the proxy, which routes by model.
-_PX_PATHS = {"props", "tools"}
+_PX_PATHS = {"props", "tools", "v1/models"}    # the list: for models that load on request
 # built-in web tools can take a while; one client, like /api/chat's
 _px_client = httpx.AsyncClient(timeout=httpx.Timeout(600.0, connect=5.0))
 
@@ -2767,7 +2767,7 @@ async def version_get():
             "on_disk": disk["version"], "proxy": proxy}
 
 
-@app.api_route("/api/px/{path}", methods=["GET", "POST"])
+@app.api_route("/api/px/{path:path}", methods=["GET", "POST"])
 async def proxy_passthrough(path: str, request: Request):
     if path not in _PX_PATHS:
         raise HTTPException(404, f"/api/px/{path} is not relayed")
