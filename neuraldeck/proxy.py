@@ -443,14 +443,9 @@ async def _autoload(model: str) -> bool:
 _disk_cache = {"ts": 0.0, "rows": []}
 
 
-async def unloaded_models() -> list:
-    """Models on disk that nothing is serving, for the model lists: with
-    load on request on, asking for one of them starts it, so a client that
-    picks from a list should be able to see it. Empty when that is off, or
-    when listing them is (Settings → Routing)."""
-    cfg = routing.autoload()
-    if not (cfg["enabled"] and cfg.get("list_unloaded", True)):
-        return []
+async def disk_models() -> list:
+    """Every model on this machine's disk, as the dashboard knows them
+    (size, capabilities, whether it is serving). Asked for now and then."""
     if time.monotonic() - _disk_cache["ts"] > 15:
         try:
             resp = await _http().get(
@@ -464,14 +459,24 @@ async def unloaded_models() -> list:
             _disk_cache.update(ts=time.monotonic(), rows=rows)
         else:                            # the dashboard is away: ask again soon
             _disk_cache.update(ts=time.monotonic() - 10, rows=[])
+    return [m for m in _disk_cache["rows"] if isinstance(m, dict) and m.get("name")]
+
+
+async def unloaded_models() -> list:
+    """Models on disk that nothing is serving, for the model lists: with
+    load on request on, asking for one of them starts it, so a client that
+    picks from a list should be able to see it. Empty when that is off, or
+    when listing them is (Settings → Routing)."""
+    cfg = routing.autoload()
+    if not (cfg["enabled"] and cfg.get("list_unloaded", True)):
+        return []
     served = [routing.norm(i["alias"]) for i in await discover_instances()
               if i.get("alias") and not i.get("remote")]
     out = []
-    for m in _disk_cache["rows"]:
-        name = m.get("name") if isinstance(m, dict) else None
-        if not name or m.get("serving"):
+    for m in await disk_models():
+        if m.get("serving"):
             continue
-        want = routing.norm(name)
+        want = routing.norm(m["name"])
         if any(s == want or s.startswith(want + "-") or want.startswith(s + "-") for s in served):
             continue
         out.append(m)
@@ -1394,6 +1399,14 @@ async def models_aggregate():
             continue
     # names that stand for a model (routing.py): listed so a client can pick
     # one, marked loaded when a request to it would be answered right now
+    # what the dashboard knows of the ones served from this machine's disk
+    sizes = {routing.norm(m["name"]): m.get("size_gb") for m in await disk_models()}
+    for m in data:
+        if m.get("port") is not None and isinstance(m.get("id"), str):
+            want = routing.norm(m["id"])
+            size = sizes.get(want) or next((v for k, v in sizes.items() if want.startswith(k + "-")), None)
+            if size:
+                m.setdefault("neuraldeck", {})["size_gb"] = size
     # on disk and stopped: asking for one loads it (load on request)
     for m in await unloaded_models():
         if m["name"] in seen:
@@ -1402,6 +1415,7 @@ async def models_aggregate():
         data.append({"id": m["name"], "object": "model", "owned_by": "neuraldeck",
                      "neuraldeck": {"kind": "on disk", "size_gb": m.get("size_gb"),
                                     "format": m.get("format"), "vision": bool(m.get("vision")),
+                                    "reasoning": bool(m.get("reasoning")), "tools": bool(m.get("tools")),
                                     "embedding": bool(m.get("embedding")),
                                     "loads_on_request": True},
                      "port": None, "status": {"value": "unloaded"}})

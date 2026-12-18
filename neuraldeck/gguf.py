@@ -35,7 +35,7 @@ def _read_str(f) -> bytes:
 
 def _scan(path: str) -> dict:
     """Walk the KV block once, answering both questions in a single pass."""
-    out = {"mtp": False, "thinking": False, "arch": None, "strength": False, "sampling": {}, "ctx_train": None, "pre": None}
+    out = {"mtp": False, "thinking": False, "tools": False, "arch": None, "strength": False, "sampling": {}, "ctx_train": None, "pre": None}
     with open(path, "rb") as f:
         if f.read(4) != b"GGUF":
             raise ValueError("not a GGUF file")
@@ -59,6 +59,7 @@ def _scan(path: str) -> dict:
                             and b"enable_thinking" not in low)
                         else False)
                     out["thinking"] = b"think" in low or out["strength"]
+                    out["tools"] = b"tools" in low      # the template knows what to do with them
                 elif key == b"general.architecture":
                     out["arch"] = val.decode(errors="replace")
                 elif key == b"tokenizer.ggml.pre":
@@ -99,14 +100,14 @@ def info(path: str) -> dict:
     try:
         mtime = os.path.getmtime(path)
     except OSError:
-        return {"mtp": False, "thinking": False, "arch": None, "strength": False, "sampling": {}, "ctx_train": None, "pre": None}
+        return {"mtp": False, "thinking": False, "tools": False, "arch": None, "strength": False, "sampling": {}, "ctx_train": None, "pre": None}
     hit = _cache.get(path)
     if hit and hit[0] == mtime:
         return hit[1]
     try:
         out = _scan(path)
     except Exception:
-        out = {"mtp": False, "thinking": False, "arch": None, "strength": False, "sampling": {}, "ctx_train": None, "pre": None}
+        out = {"mtp": False, "thinking": False, "tools": False, "arch": None, "strength": False, "sampling": {}, "ctx_train": None, "pre": None}
     _cache[path] = (mtime, out)
     return out
 

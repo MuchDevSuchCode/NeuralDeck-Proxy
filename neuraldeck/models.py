@@ -159,6 +159,7 @@ def _entry(main: Path, mmproj, draft, root: Path) -> dict:
         "mtp": draft is not None,
         "embed": "embed" in name.lower(),
         "thinking": info["thinking"],
+        "tools": bool(info.get("tools")),
         "reasoning_strength": info.get("strength", False),
         "sampling": dict(info.get("sampling") or {}),
         "ctx_train": info.get("ctx_train"),
@@ -386,6 +387,7 @@ def _hf_entry(folder: Path, root: Path) -> dict:
         "mtp": info["mtp"] or draft is not None,
         "embed": "embed" in folder.name.lower(),
         "thinking": info["thinking"],
+        "tools": True,                    # vLLM is launched with a tool parser
         "arch": info["arch"],
         "architectures": info["architectures"],
         "quant": info["quant"],

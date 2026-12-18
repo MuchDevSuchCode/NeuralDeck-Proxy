@@ -2948,7 +2948,9 @@ have it loaded. <strong>Show stopped models in the model list</strong> (on by
 default) turns that off, leaving only what is running; <code>/api/ps</code>
 always shows only what is running. Lumen's model picker shows them
 too, marked <strong>On demand</strong>: pick one and it loads when you send the
-first message.</li>
+first message. Each row of the picker gives the model's size on disk
+and what it can do (vision, reasoning, tools): asked of a running
+model, read from the files of a stopped one.</li>
 <li>It applies to requests that do work: chat, Messages, completions,
 Responses, embeddings and reranking. A status question (<code>/props</code>,
 <code>/slots</code>, <code>/tokenize</code>, <code>/v1/models</code>) never starts anything, and

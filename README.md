@@ -2022,7 +2022,9 @@ ones do not.
   default) turns that off, leaving only what is running; `/api/ps`
   always shows only what is running. Lumen's model picker shows them
   too, marked **On demand**: pick one and it loads when you send the
-  first message.
+  first message. Each row of the picker gives the model's size on disk
+  and what it can do (vision, reasoning, tools): asked of a running
+  model, read from the files of a stopped one.
 * It applies to requests that do work: chat, Messages, completions,
   Responses, embeddings and reranking. A status question (`/props`,
   `/slots`, `/tokenize`, `/v1/models`) never starts anything, and

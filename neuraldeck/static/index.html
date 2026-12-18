@@ -858,6 +858,13 @@
   .mp-opt.kb, .mp-opt:hover { background:var(--lm-hover); }
   .mp-opt .nm { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
   .mp-opt.off { opacity:.6; }
+  .mp-size { color:var(--lm-muted-fg); font-size:12px; white-space:nowrap; font-variant-numeric:tabular-nums; }
+  .mp-opt .caps { min-width:70px; justify-content:flex-end; }
+  @media (max-width:640px){     /* the name on a line of its own, what is known about it below */
+    .mp-opt { flex-wrap:wrap; height:auto; min-height:48px; padding:8px 16px; row-gap:2px; }
+    .mp-opt .nm { flex:1 0 100%; }
+    .chat-top .mp-opt .caps { display:inline-flex; min-width:0; margin-left:auto; }   /* hidden beside the button on a phone, not in the list */
+  }
   .caps { display:inline-flex; gap:2px; align-items:center; }
   .cap { display:inline-flex; width:26px; height:26px; align-items:center; justify-content:center; border-radius:8px; color:var(--lm-muted-fg); background:transparent; border:0; }
   .cap svg { width:16px; height:16px; }
@@ -6774,7 +6781,11 @@ let chatInsts=[], chatModelSig="", mpKb=-1;
 const chatInst=name=>chatInsts.find(i=>i.alias===name);
 // Models on disk that are stopped but would be loaded by a request for
 // them (Settings → Routing → Load on Request), from the proxy's list
-let chatStopped=new Map(), chatStoppedAt=0;
+let chatStopped=new Map(), chatStoppedAt=0, chatSizes=new Map();
+// the picker's row extras: size on disk, and what the model can do (asked
+// of a running model; read from its files for a stopped one)
+const mpSize=n=>{ const g=chatSizes.get(n); return g?`<span class="mp-size" title="Size on disk">${g>=100?Math.round(g):g.toFixed(1)} GB</span>`:""; };
+const mpCaps=n=>!CS.showModelTags?"":capsHTML(chatInst(n)?chatCaps[n]:chatStopped.get(n));
 const chatLoadable=name=>!chatInst(name)&&chatStopped.has(name);
 const chatUsable=name=>!!chatInst(name)||chatStopped.has(name);
 const mpNames=()=>{ const names=[...chatInsts.map(i=>i.alias), ...[...chatStopped.keys()].filter(n=>!chatInst(n))], cur=mpCurrent();
@@ -6786,9 +6797,12 @@ async function chatStoppedLoad(force){
   chatStoppedAt=Date.now();
   try{
     const r=await fetch("/api/px/v1/models",{headers:chatHeaders()}); if(!r.ok)return;
-    const next=new Map(((await r.json()).data||[]).filter(m=>m.neuraldeck&&m.neuraldeck.loads_on_request&&!m.neuraldeck.embedding)
+    const data=(await r.json()).data||[];
+    const sizes=new Map(data.filter(m=>m.neuraldeck&&m.neuraldeck.size_gb).map(m=>[m.id,m.neuraldeck.size_gb]));
+    const resize=[...sizes].join()!==[...chatSizes].join(); chatSizes=sizes;
+    const next=new Map(data.filter(m=>m.neuraldeck&&m.neuraldeck.loads_on_request&&!m.neuraldeck.embedding)
       .map(m=>[m.id,m.neuraldeck]));
-    if([...next.keys()].join("\n")!==[...chatStopped.keys()].join("\n")){ chatStopped=next; chatModelSig=""; chatUpdateModels(chatInsts); }
+    if([...next.keys()].join("\n")!==[...chatStopped.keys()].join("\n")||resize){ chatStopped=next; chatModelSig=""; chatUpdateModels(chatInsts); }
   }catch(e){}
 }
 function mpCurrent(){
@@ -6810,20 +6824,21 @@ function mpRender(){
   const cur=mpCurrent();
   $("mp-btn").innerHTML=cur?modelNameHTML(cur)+mpBadge(cur,true)+svgI("chev","ico chev")
     :`<span class="nm">Select model</span>`+svgI("chev","ico chev");
-  $("chat-caps").innerHTML=CS.showModelTags?capsHTML(chatCaps[cur]):"";
+  $("chat-caps").innerHTML=mpCaps(cur);
   chatStatusLine();
   if(!$("mp-list").hidden) mpRenderList();
 }
 function mpRenderList(){
   const cur=mpCurrent(), names=mpNames();
   $("mp-list").innerHTML=names.length?names.map((n,i)=>`<div class="mp-opt${chatUsable(n)?"":" off"}${i===mpKb?" kb":""}" role="option" id="mp-o${i}" data-m="${escA(n)}" aria-selected="${n===cur}">`+
-      `${modelNameHTML(n)}${mpBadge(n)}<span class="caps">${CS.showModelTags?capsHTML(chatCaps[n]):""}</span></div>`).join("")
+      `${modelNameHTML(n)}${mpBadge(n)}${mpSize(n)}<span class="caps">${mpCaps(n)}</span></div>`).join("")
     :`<div class="sub" style="padding:8px">${canView("dash")?"Launch a model from the dashboard.":"Ask an administrator to launch a model."}</div>`;
   $("mp-list").setAttribute("aria-activedescendant",mpKb>=0?"mp-o"+mpKb:"");
 }
 function mpToggle(open){
   const l=$("mp-list"), show=open??l.hidden;
   l.hidden=!show; $("mp-btn").setAttribute("aria-expanded",String(show));
+  if(show){ l.style.maxWidth=""; l.style.maxWidth=Math.max(200,innerWidth-l.getBoundingClientRect().left-8)+"px"; }   // never off the screen's edge
   if(show){ const cur=mpCurrent(), names=mpNames(); chatStoppedLoad(true);
     mpKb=Math.max(0,names.indexOf(cur)); mpRenderList(); l.focus(); }
 }

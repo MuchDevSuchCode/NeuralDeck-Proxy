@@ -2450,7 +2450,8 @@ async def internal_models():
         g = sysinfo.gpu()
         rows = [{"name": m["name"], "size_gb": round((m.get("vram_bytes") or 0) / 1024**3, 1),
                  "format": m.get("format"), "vision": bool(m.get("vision")),
-                 "embedding": bool(m.get("embed")), "serving": m["name"] in serving,
+                 "embedding": bool(m.get("embed")), "reasoning": bool(m.get("thinking")),
+                 "tools": bool(m.get("tools")), "serving": m["name"] in serving,
                  "port": (serving.get(m["name"]) or {}).get("port"),
                  "backend": (serving.get(m["name"]) or {}).get("backend"),
                  "pinned": routing.is_pinned(m["name"])} for m in models.discover()]
