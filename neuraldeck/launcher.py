@@ -612,6 +612,23 @@ def build_crucible_argv(model: dict, *, binary: str, port: int, ctx: int,
     return argv, env, notes
 
 
+# Models whose embedded chat template leaves reasoning mixed into the
+# answer; llama.cpp ships the publisher's own template for them, which
+# keeps the two apart. Used when the build's checkout has the file.
+ARCH_TEMPLATES = {"nemochonk": "mistralai-NemoChonk.jinja"}
+
+
+def arch_template(binary: str, model: dict):
+    name = ARCH_TEMPLATES.get(model.get("arch") or "")
+    if not name:
+        return None
+    try:
+        f = Path(binary).resolve().parents[2] / "models" / "templates" / name
+    except IndexError:
+        return None
+    return str(f) if f.is_file() else None
+
+
 def _threads() -> int:
     if config.THREADS > 0:
         return config.THREADS
@@ -638,6 +655,9 @@ def build_argv(model: dict, *, binary: str, port: int, ctx: int, slots: int,
         argv += ["-fa", config.FLASH_ATTN] if c["flash_attn_value"] else ["-fa"]
     if c["jinja"]:
         argv.append("--jinja")
+        if (tpl := arch_template(binary, model)):
+            argv += ["--chat-template-file", tpl]
+            notes.append(f"chat template: {Path(tpl).name} (the build's own, for this architecture)")
     if c["no_warmup"]:
         argv.append("--no-warmup")
     if c["metrics"]:
