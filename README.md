@@ -17,7 +17,8 @@ as a service.
   date-grouped chats (pin, rename, export/import) and a collapsible rail,
   the user's words in a bubble and every reply under the spark, a
   gradient greeting with suggestion pills, a rounded composer card with
-  Tools and Image chips, and a lightbox for pictures. Underneath: a
+  Tools and Image chips, and a full-screen viewer for pictures and
+  videos (click one in the conversation). Underneath: a
   model picker with capability icons (vision, audio, video, reasoning,
   tools, speculative decoding), streaming markdown with code, tables and
   math, reasoning effort, edit/regenerate/continue/stop, image, PDF, text,
@@ -778,10 +779,10 @@ off, leaving only the button. The last result is kept in
   proof: one of its files is byte-for-byte the one here, or the
   downloaded version is in its history. Without proof the model is
   listed as unknown, as is one that was copied in by hand.
-* The check runs only when you press the button, never by itself,
-  because it sends the names of your models to huggingface.co. Your
-  Hugging Face token is used if you saved one, so gated and private
-  repositories are checked too.
+* The check sends the names of your models to huggingface.co, which
+  is why the daily one can be switched off. Your Hugging Face token is
+  used if you saved one (for the daily check, an administrator's), so
+  gated and private repositories are checked too.
 
 ### Adding models by hand
 

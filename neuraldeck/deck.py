@@ -2638,7 +2638,8 @@ async def images_progress(request: Request):
 
 
 _GEN_NAME = re.compile(r"^[\w.-]{1,80}$")
-_GEN_INLINE = {".png", ".jpg", ".jpeg", ".gif", ".webp", ".mp3", ".wav", ".ogg"}
+_GEN_INLINE = {".png", ".jpg", ".jpeg", ".gif", ".webp", ".mp3", ".wav", ".ogg",
+               ".mp4", ".webm", ".mov"}
 
 
 @app.get("/api/generated/{name}")

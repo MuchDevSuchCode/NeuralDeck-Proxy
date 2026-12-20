@@ -1115,8 +1115,27 @@
   :root .cs-tools :is(td,th) { padding:6px; font-size:13px; color:var(--lm-fg); border-bottom:1px solid var(--lm-border); text-transform:none; letter-spacing:0; }
   :root .cs-tools th { color:var(--lm-muted-fg); font-weight:500; }
   .cs-tools td.c, .cs-tools th.c { text-align:center; width:90px; }
-  #lb-dialog { width:min(95vw, 1024px); }
-  #lb-dialog img { display:block; max-height:70vh; width:100%; object-fit:contain; border-radius:16px; background:var(--lm-highest); }
+  /* the lightbox fills the screen: the picture or video as large as it goes, what is known about it in a strip below */
+  dialog#lb-dialog { width:100vw; height:100vh; height:100dvh; max-width:none; max-height:none; margin:0; }
+  :root dialog#lb-dialog > .panel { width:100%; height:100%; max-height:none; box-sizing:border-box; border-radius:0; padding:0; background:#000; color:#fff;
+    display:flex; flex-direction:column; overflow:hidden; filter:none; }
+  :root dialog#lb-dialog > .panel h2 { flex:none; margin:0; padding:6px 8px 6px 20px; font-size:16px; color:#fff; }
+  :root dialog#lb-dialog > .panel h2 .meta button.ibtn-l { color:#fff; }
+  #lb-body { flex:1; min-height:0; display:flex; flex-direction:column; }
+  #lb-media { flex:1; min-height:0; display:flex; align-items:center; justify-content:center; cursor:zoom-out; }
+  #lb-media img, #lb-media video { display:block; max-width:100%; max-height:100%; object-fit:contain; cursor:default; }
+  #lb-media video { width:100%; height:100%; background:#000; }   /* a small clip is scaled up to the screen */
+  #lb-info { flex:none; max-height:32vh; overflow:auto; padding:0 20px 12px; }
+  #lb-info .lb-meta div { background:#1c1c1f; } #lb-info .lb-meta .v, #lb-info .lb-prompt { color:#e6e6e6; }
+  #lb-info .lb-foot a { background:#1c1c1f; color:#fff; }
+  /* a video in the conversation: its first frame with a play mark; a click opens it full screen */
+  .vid-thumb { position:relative; display:inline-block; cursor:zoom-in; border-radius:16px; overflow:hidden; background:#000; line-height:0; }
+  .vid-thumb video { display:block; pointer-events:none; }
+  .msg-atts .vid-thumb video { width:140px; height:140px; object-fit:cover; }
+  .msg-body .vid-thumb { margin:8px 0; } .msg-body .vid-thumb video { max-width:min(100%,640px); max-height:480px; }
+  .vid-thumb::after { content:""; position:absolute; left:50%; top:50%; width:44px; height:44px; margin:-22px 0 0 -22px; border-radius:50%;
+    background:rgba(0,0,0,.6) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath fill='%23fff' d='M9 7v10l8-5z'/%3E%3C/svg%3E") center/28px no-repeat; }
+  .msg-atts img.att { cursor:zoom-in; }
   .lb-prompt { margin-top:16px; font-size:14px; }
   .lb-prompt .k { font-size:11px; font-weight:500; color:var(--lm-muted-fg); margin-bottom:4px; }
   .lb-meta { display:grid; grid-template-columns:repeat(auto-fill, minmax(150px,1fr)); gap:10px; margin-top:16px; font-size:12px; }
@@ -7203,6 +7222,7 @@ function mdInline(s){
     .replace(/\\\(([\s\S]+?)\\\)|(?<![\\$\w])\$(?=[^\s$])([^$\n]*?[^\s$\\])\$(?![\d$])/g,(_,a,b)=>stash(mdMath((a??b).trim(),false)))
     // files a deck tool made for this account render inline: images as images, clips as players
     .replace(/!\[([^\]\n]*)\]\(\s*(\/api\/generated\/[\w.-]+)\s*\)/g,(_,t,u)=>stash(`<img class="md-img" src="${escA(u)}" alt="${escA(t)}" loading="lazy">`))
+    .replace(/!?\[([^\]\n]*)\]\(\s*(\/api\/generated\/[\w.-]+\.(?:mp4|webm|mov))\s*\)/g,(_,t,u)=>stash(`<span class="vid-thumb" role="button" tabindex="0" aria-label="Play video" data-cap="${escA(t)}"><video src="${escA(u)}#t=0.1" preload="metadata" muted playsinline></video></span>`))
     .replace(/\[([^\]\n]+)\]\(\s*(\/api\/generated\/[\w.-]+\.(?:mp3|wav|ogg))\s*\)/g,(_,t,u)=>stash(`<audio class="md-audio" controls preload="none" src="${escA(u)}"></audio>`))
     .replace(/\[([^\]\n]+)\]\(\s*(\/api\/generated\/[\w.-]+)\s*\)/g,(_,t,u)=>stash(mdFileChip(u,t)))
     .replace(/!?\[([^\]\n]+)\]\(\s*((?:https?:\/\/|mailto:)(?:[^\s()"<>]|\([^\s()"<>]*\))+)(?: +"[^"]*")? *\)/g,(_,t,u)=>link(u,mdEmph(escH(t))))
@@ -7345,6 +7365,8 @@ function chatAttsHTML(atts){
   if(!atts||!atts.length)return "";
   return `<div class="msg-atts">${atts.map(a=>a.kind==="image"
     ?`<img class="att" src="${escA(a.data)}" alt="${escA(a.name)}" title="${escA(a.name)}">`
+    :a.kind==="video"&&a.data
+    ?`<span class="vid-thumb" role="button" tabindex="0" title="${escA(a.name)}" aria-label="Play ${escA(a.name)}" data-cap="${escA(a.name)}"><video src="${escA(a.data)}" preload="metadata" muted playsinline></video></span>`
     :`<span class="msg-file">${a.kind==="audio"?svgI("mic"):a.kind==="video"?svgI("video"):svgI("file")} ${escH(a.name)}${
       a.kind==="pdf"?` · ${a.pages?a.pages.length+" pages":""}`:""}</span>`).join("")}</div>`;
 }
@@ -7399,7 +7421,7 @@ function chatToolMediaHTML(t,content=""){
     ${prompt||cap?`<div class="img-cap">${escH(prompt||cap)}</div>`:""}</div></div>`;
 }
 // the lightbox: the picture large, what is known about it underneath
-function chatLightbox(url,cap="",prompt=""){
+function chatLightbox(url,cap="",prompt="",kind="image"){
   const parts=String(cap||"").split(" · ").map(s=>s.trim()).filter(Boolean), meta=[];
   for(const p of parts){
     let m;
@@ -7408,13 +7430,21 @@ function chatLightbox(url,cap="",prompt=""){
     else if(/^https?:\/\//.test(p)) meta.push(["url",p]);
     else meta.push(["note",p]);
   }
-  $("lb-title").textContent=prompt?"Generated image":meta.find(([k])=>k==="url")?"Page screenshot":"Image";
-  $("lb-body").innerHTML=`<img src="${escA(url)}" alt="${escA(prompt||"image")}">`+
+  const vid=kind==="video", name=/^data:/.test(url)?(parts[0]||""):"";
+  $("lb-title").textContent=vid?"Video":prompt?"Generated image":meta.find(([k])=>k==="url")?"Page screenshot":"Image";
+  $("lb-dialog").setAttribute("aria-label",vid?"Video":"Image");
+  $("lb-body").innerHTML=`<div id="lb-media">${vid?`<video src="${escA(url)}" controls autoplay playsinline></video>`
+      :`<img src="${escA(url)}" alt="${escA(prompt||name||"image")}">`}</div><div id="lb-info">`+
     (prompt?`<div class="lb-prompt"><div class="k">Prompt</div><div>${escH(prompt)}</div></div>`:"")+
     (meta.length?`<div class="lb-meta">${meta.map(([k,v])=>`<div><div class="k">${escH(k)}</div><div class="v">${k==="url"?`<a href="${escA(v)}" target="_blank" rel="noopener">${escH(v)}</a>`:escH(v)}</div></div>`).join("")}</div>`:"")+
-    `<div class="lb-foot"><a href="${escA(url)}" target="_blank" rel="noopener">${svgI("maximize")}Open</a><a href="${escA(url)}" download>${svgI("download")}Download</a></div>`;
+    `<div class="lb-foot">${/^data:/.test(url)?"":`<a href="${escA(url)}" target="_blank" rel="noopener">${svgI("maximize")}Open</a>`}<a href="${escA(url)}" download${name?`="${escA(name)}"`:""}>${svgI("download")}Download</a></div></div>`;
   const d=$("lb-dialog"); if(!d.open) d.showModal();
+  if(vid) d.querySelector("video").play().catch(()=>{});
 }
+// a click beside the picture closes it; closing stops a playing video
+$("lb-dialog").addEventListener("click",e=>{ if(e.target.id==="lb-media") $("lb-dialog").close(); });
+$("lb-dialog").addEventListener("close",()=>{ $("lb-body").innerHTML=""; });
+$("chat-log").addEventListener("keydown",e=>{ if((e.key==="Enter"||e.key===" ")&&e.target.matches&&e.target.matches(".vid-thumb")){ e.preventDefault(); e.target.click(); } });
 function chatMsgHTML(m,i,last,live){
   const acts=[], raw=!!m.raw&&CS.showRawOutputSwitch, calls=!!(m.toolCalls&&m.toolCalls.length),
         A=(k,ic,l)=>`<button data-act="${k}" title="${l}">${svgI(ic)}<span>${l}</span></button>`;
@@ -7510,7 +7540,10 @@ function chatPaint(m){
 $("chat-log").addEventListener("click",async e=>{
   const sg=e.target.closest(".sugg-card");
   if(sg){ const t=$("chat-in"); t.value=sg.dataset.q; chatGrow(); chatComposerSync(); t.focus(); t.setSelectionRange(t.value.length,t.value.length); return; }
-  const lb=e.target.closest("a.img-open, button[data-lb], img.md-img");
+  const vt=e.target.closest(".vid-thumb");
+  if(vt){ e.preventDefault(); const v=vt.querySelector("video"); chatLightbox(v.getAttribute("src"),vt.dataset.cap||"","","video"); return; }
+  const lb=e.target.closest("a.img-open, button[data-lb], img.md-img, img.att");
+  if(lb&&lb.matches("img.att")){ chatLightbox(lb.getAttribute("src"),lb.getAttribute("alt")||""); return; }
   if(lb){ e.preventDefault(); const card=lb.closest(".img-card");
     chatLightbox(lb.dataset.lb||lb.getAttribute("href")||lb.getAttribute("src"),lb.dataset.cap||(card?"":""),lb.dataset.prompt||(card&&card.querySelector(".img-open")?.dataset.prompt)||""); return; }
   if(!chatCur)return;
