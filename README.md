@@ -45,6 +45,9 @@ as a service.
 * **Images and music**: an image tab over stable-diffusion.cpp, and a
   Music tab that writes and renders songs, matches a reference song and
   scores the likeness.
+* **Abliteration**: a tab that runs Heretic on a model's safetensors
+  weights to remove refusals, shows the trials as they finish, and saves
+  the one you choose as a new model.
 * **Settings**: point NeuralDeck at your model folders and server builds
   from the page itself, with a file picker, validation, and an honest
   account of which changes apply at once and which need a restart.
@@ -90,6 +93,7 @@ as a service.
 * [Prompt Lab](#prompt-lab)
 * [Benchmarks](#benchmarks)
 * [Music](#music)
+* [Abliteration](#abliteration)
 * [Android app](#android-app)
 * [Using the proxy](#using-the-proxy)
 * [How-to recipes](#how-to-recipes)
@@ -548,6 +552,8 @@ Manage Users has a set of checkboxes, one per view, and an **Admin** box:
 * **Chat**: the Lumen tab, including its tools and MCP relay.
 * **Prompt Lab**: sending prompts and recording their timings.
 * **Benchmarks**: reading, deleting and clearing the benchmark history.
+* **Abliteration**: starting, stopping and deleting Heretic jobs and
+  saving the models they make.
 * **Settings**: reading and saving settings, the folder picker, and
   restarting NeuralDeck.
 * **Admin**: everything above, plus this Users panel and the proxy auth
@@ -1487,6 +1493,80 @@ it otherwise takes a fraction of all the shared memory: **Extra acemusic
 Args** `--gpu-memory-utilization`, `0.1`, `--kv-cache-memory-bytes`,
 `2147483648`.
 
+## Abliteration
+
+The **Abliteration** tab runs [Heretic](https://github.com/p-e-w/heretic)
+on a model. Heretic finds the direction in a model's activations that
+goes with refusing and removes it from the weights, without training. It
+tries many settings (trials), and scores each one two ways: how many of
+100 test prompts the model still refuses, and how far its answers to
+harmless prompts have drifted from the original (KL divergence; lower is
+closer). Fewer refusals costs more drift, so at the end there is not one
+winner but a short list of trials, each the best at some balance, and you
+choose.
+
+NeuralDeck does not contain Heretic. It runs the `heretic` program you
+install, as a separate process, and reads its output and its checkpoint
+file. Heretic is AGPL-3.0 and its repository is archived (read-only, last
+release 2.1.0); the tab was written against 2.1.0.
+
+**Install Heretic** in a Python environment of its own, with a PyTorch
+that suits your hardware, then `pip install heretic-llm`:
+
+```bash
+python3 -m venv ~/heretic/.venv
+~/heretic/.venv/bin/pip install torch          # the build for your GPU; see pytorch.org
+~/heretic/.venv/bin/pip install heretic-llm
+```
+
+The tab finds `~/heretic/.venv/bin/heretic` or a `heretic` on `PATH` by
+itself; anywhere else, name it in Settings → Abliteration.
+
+**Running a job**
+
+1. Choose a model. The list holds the safetensors (Hugging Face format)
+   models in your model folders; **A Hugging Face repository…** takes an
+   `owner/name`, which Heretic downloads into the Hugging Face cache. A
+   GGUF cannot be used: Heretic needs the original weights.
+2. Set the number of **Trials** (10 to 1000; Heretic's default is 100),
+   whether to load at full precision or in 4 bits (bitsandbytes, GPU
+   only), whether to run on the **GPU** or the **CPU**, and a name for
+   the new model (default: the model's name with `-heretic`).
+3. **Start**. The job's card shows the trial it is on, the last trial's
+   scores and Heretic's estimate of the time left. **Show Log** shows
+   Heretic's own output. One job runs at a time.
+4. When the trials are done the card lists the best ones. **Save This
+   One** has Heretic load the model again, apply that trial and write a
+   full merged model to the folder in **Save Modified Models To**
+   (default: the download directory). It is then in the model list like
+   any other safetensors model. You can save more than one trial; each
+   save writes over the last unless you start a job with another name.
+
+**Stop** interrupts a job; the finished trials are kept, and **Resume**
+continues from them. A dashboard restart ends a running job the same
+way. **Delete Job** removes the trials and the log, never a saved model.
+
+Things to know:
+
+* Heretic loads the whole model at full precision, next to whatever else
+  is loaded, and does not share memory with the servers on the Dashboard.
+  The tab refuses to start a local model that does not fit in free
+  memory; stop a model first. A repository's size is not known before
+  the download, so that check is skipped for those.
+* Time grows with the model and the trial count: minutes for a
+  100-million-parameter model, many hours for a large one. The CPU
+  choice works for small models and is otherwise very slow.
+* The result is in safetensors. To serve it with llama.cpp, convert it
+  to GGUF with llama.cpp's `convert_hf_to_gguf.py`; vLLM serves it as
+  it is.
+* The first run downloads Heretic's two prompt sets from Hugging Face
+  (`mlabonne/harmless_alpaca`, `mlabonne/harmful_behaviors`).
+* A model changed this way answers requests the original was trained to
+  refuse. What it is then used for is on you.
+
+Each job lives in `<data dir>/abliterate/<id>/`: its settings
+(`config.toml`), Heretic's log and the trial checkpoint.
+
 ## Android app
 
 Lumen, the native Android client (Kotlin, Jetpack Compose), lives in its
@@ -1848,6 +1928,13 @@ Launch-time defaults; a request can always override them.
 | `music_desuno` | `~/DeSuno` when it is there | at once | a DeSuno checkout: the AI-music verdict and stem inspection for song analysis |
 | `music_analysis_python` | the DeSuno folder's `.venv` python, else the music python | at once | the python that analyses songs (numpy, scipy; demucs for stems) |
 | `music_extra_args` | — | next start | appended to `acemusic serve`, e.g. `--lm-backend nanovllm` |
+
+### Abliteration
+
+| Key | Default | Applies | Meaning |
+| --- | --- | --- | --- |
+| `heretic_bin` | `~/heretic/.venv/bin/heretic` when it is there, else `heretic` on `PATH` | at once | the Heretic program the Abliteration tab runs |
+| `abliterate_out` | the download directory | at once | where the models the tab makes are saved |
 
 ### Tool integrations
 
@@ -2309,6 +2396,7 @@ neuraldeck/
 ├── tasks/<account>.json   ← scheduled prompts
 ├── bench.jsonl            ← benchmark history (newest 5,000 runs)
 ├── model_updates.json     ← what the last check of downloaded models against Hugging Face found
+├── abliterate/            ← the Abliteration tab's jobs: settings, Heretic's log and trial checkpoints
 ├── bench_baselines.json   ← which row of each model the Benchmarks tab compares the others with
 ├── last-model.txt         ← the last model launched
 ├── logs/
@@ -2353,7 +2441,7 @@ a view the account lacks answers 403.
 | `GET /api/music/songs/{id}[/events\|mp3\|flac\|wav\|pcm\|cover]`, `POST /api/music/songs/{id}/pause\|resume\|stop\|retake\|song` | one song: its state, progress events, audio, cover; control it, or rename or rate it |
 | `GET /api/logs/{service}?lines=N` | the tail of a log (1–2000 lines) |
 | `POST /api/login`, `POST /api/logout`, `GET /api/me`, `POST /api/me/password` | sign in (`{"name", "password"}`; sets the session cookie), sign out, who am I, change my password (`{"current", "new"}`) |
-| `GET /api/users`, `POST /api/users`, `DELETE /api/users/{name}`, `POST /api/users/{name}/password`, `POST /api/users/{name}/access` | accounts (admin): list, add (`{"name", "password", "role", "access"}`), delete, reset a password, change role and/or access (`{"role": "admin"\|"user", "access": ["dash", "chat", "prompt", "bench", "music", "settings"]}`) |
+| `GET /api/users`, `POST /api/users`, `DELETE /api/users/{name}`, `POST /api/users/{name}/password`, `POST /api/users/{name}/access` | accounts (admin): list, add (`{"name", "password", "role", "access"}`), delete, reset a password, change role and/or access (`{"role": "admin"\|"user", "access": ["dash", "chat", "prompt", "bench", "music", "abl", "settings"]}`) |
 | `GET /api/settings`, `POST /api/settings` | read or save settings |
 | `GET /api/settings/export`, `POST /api/settings/import` | download `config.json`; apply one (`{"config": {...}, "replace": bool}`) |
 | `GET /api/tokens`, `POST /api/tokens`, `GET /api/tokens/{id}/secret`, `POST /api/tokens/{id}/regenerate`, `DELETE /api/tokens/{id}` | proxy auth tokens: list, generate (`{"name": …}`; the reply carries the `token`), show one, give one a new secret, revoke |
@@ -2371,6 +2459,7 @@ a view the account lacks answers 403.
 | `GET /api/hf/search`, `/api/hf/files`, `/api/hf/card` | Hugging Face search, file lists and model-card descriptions (`format=gguf\|hf`) |
 | `POST /api/hf/download`, `GET /api/hf/status`, `POST /api/hf/cancel` | the download queue (`"into": <folder>` on a download puts the files back into a model's own folder) |
 | `POST /api/hf/updates`, `GET /api/hf/updates` | compare every downloaded model with its repository now; what the last check (this or the daily one) found: `{"checked_at", "daily", "models": [{"name", "repo", "state": "current"\|"update"\|"unknown", "changed", "note"}]}` |
+| `GET /api/abliterate`, `POST /api/abliterate/jobs`, `GET /api/abliterate/jobs/{id}`, `POST /api/abliterate/jobs/{id}/stop`, `POST /api/abliterate/jobs/{id}/resume`, `POST /api/abliterate/jobs/{id}/save`, `DELETE /api/abliterate/jobs/{id}` | the Abliteration tab: state, the safetensors models and the jobs; start one (`{"model": <folder or owner/name>, "trials", "quantization": "none"\|"bnb_4bit", "device": "gpu"\|"cpu", "name", "force"}`); one job with its log; stop; resume; save a trial as a model (`{"trial"}`); delete |
 | `GET /api/remotes`, `POST /api/remotes`, `PUT /api/remotes/{id}`, `DELETE /api/remotes/{id}`, `POST /api/remotes/test`, `POST /api/remotes/{id}/check` | remote servers (admin): list, add (`{"name", "url", "api_key", "enabled"}`), change, remove, try an address before saving, ask one again for its models |
 | `GET /api/routing`, `POST /api/routing/aliases`, `DELETE /api/routing/aliases/{name}`, `POST /api/routing/routers`, `DELETE /api/routing/routers/{name}`, `POST /api/routing/autoload`, `POST /api/routing/test` | routing (admin): everything at once; save or remove an alias or a router; load on request and the MCP switch (`{"enabled", "evict", "timeout", "pinned", "mcp_manage", "list_unloaded"}`); which model a request would go to |
 | `GET /api/usage?days=N` | the token tally (admin): totals, per day, per caller and per model |

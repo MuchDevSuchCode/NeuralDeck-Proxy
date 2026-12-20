@@ -169,7 +169,7 @@ cd NeuralDeck-Proxy
       <nav class="sidebar" aria-label="Documentation sections">
         <button id="contents" aria-expanded="false" aria-controls="toc" hidden>Contents <span aria-hidden="true">⌄</span></button>
         <div id="toc">
-<ul class="toc"><li><a href="#quick-start">Quick start</a></li><li><a href="#how-it-fits-together">How it fits together</a></li><li><a href="#requirements">Requirements</a></li><li><a href="#install">Install</a><ul><li><a href="#with-the-installer-recommended">With the installer (recommended)</a></li><li><a href="#ubuntu">Ubuntu</a></li><li><a href="#version">Version</a></li><li><a href="#manually-or-into-an-existing-environment">Manually, or into an existing environment</a></li><li><a href="#updating">Updating</a></li></ul></li><li><a href="#backends-llamacpp-vllm-and-crucible">Backends: llama.cpp, vLLM and Crucible</a><ul><li><a href="#llamacpp-builds">llama.cpp builds</a></li><li><a href="#vllm">vLLM</a></li><li><a href="#crucible">Crucible</a></li></ul></li><li><a href="#the-dashboard">The dashboard</a><ul><li><a href="#signing-in-and-accounts">Signing in and accounts</a></li><li><a href="#dashboard-panels">Dashboard panels</a></li><li><a href="#launching-a-model">Launching a model</a></li><li><a href="#servers-and-logs">Servers and logs</a></li></ul></li><li><a href="#getting-models">Getting models</a><ul><li><a href="#the-hugging-face-downloader">The Hugging Face downloader</a></li><li><a href="#checking-downloaded-models-for-updates">Checking downloaded models for updates</a></li><li><a href="#adding-models-by-hand">Adding models by hand</a></li><li><a href="#mmproj-files-which-and-when">mmproj files: which and when</a></li></ul></li><li><a href="#choosing-a-quantisation">Choosing a quantisation</a><ul><li><a href="#chat-tools">Chat tools</a></li></ul></li><li><a href="#image-generation">Image generation</a></li><li><a href="#prompt-lab">Prompt Lab</a></li><li><a href="#benchmarks">Benchmarks</a><ul><li><a href="#code-benchmark">Code benchmark</a></li></ul></li><li><a href="#music">Music</a><ul><li><a href="#matching-a-song-and-song-analysis">Matching a song, and song analysis</a></li><li><a href="#setting-it-up">Setting it up</a></li></ul></li><li><a href="#android-app">Android app</a></li><li><a href="#using-the-proxy">Using the proxy</a><ul><li><a href="#endpoints">Endpoints</a></li><li><a href="#ollama-clients">Ollama clients</a></li><li><a href="#mcp-server">MCP server</a></li><li><a href="#how-model-is-matched">How model is matched</a></li><li><a href="#examples">Examples</a></li></ul></li><li><a href="#how-to-recipes">How-to recipes</a></li><li><a href="#settings-reference">Settings reference</a><ul><li><a href="#models">Models</a></li><li><a href="#backends">Backends</a></li><li><a href="#launch-defaults">Launch defaults</a></li><li><a href="#vllm-1">vLLM</a></li><li><a href="#sampling">Sampling</a></li><li><a href="#chat-tools-1">Chat tools</a></li><li><a href="#image-generation-1">Image generation</a></li><li><a href="#music-1">Music</a></li><li><a href="#tool-integrations">Tool integrations</a></li><li><a href="#ports">Ports</a></li><li><a href="#speech--video">Speech &amp; video</a></li><li><a href="#proxy">Proxy</a></li><li><a href="#importing-and-exporting-settings">Importing and exporting settings</a></li><li><a href="#remote-servers">Remote servers</a></li><li><a href="#usage">Usage</a></li><li><a href="#routing">Routing</a></li><li><a href="#fans">Fans</a></li><li><a href="#proxy-auth-tokens">Proxy auth tokens</a></li><li><a href="#dashboard">Dashboard</a></li><li><a href="#optional-services">Optional services</a></li><li><a href="#validation-and-safety">Validation and safety</a></li></ul></li><li><a href="#configuring-without-the-page">Configuring without the page</a><ul><li><a href="#settings-not-on-the-page">Settings not on the page</a></li></ul></li><li><a href="#command-line">Command line</a></li><li><a href="#where-things-are-stored">Where things are stored</a></li><li><a href="#dashboard-api">Dashboard API</a></li><li><a href="#troubleshooting">Troubleshooting</a><ul><li><a href="#starting-and-installing">Starting and installing</a></li><li><a href="#launching-models">Launching models</a></li><li><a href="#clients-and-the-proxy">Clients and the proxy</a></li><li><a href="#models-and-downloads">Models and downloads</a></li><li><a href="#vllm-2">vLLM</a></li><li><a href="#telemetry">Telemetry</a></li></ul></li><li><a href="#security">Security</a><ul><li><a href="#exposing-both-over-one-ngrok-url">Exposing both over one ngrok URL</a></li></ul></li><li><a href="#uninstall">Uninstall</a></li><li><a href="#notes-on-portability">Notes on portability</a></li><li><a href="#documentation-site">Documentation site</a></li><li><a href="#credit">Credit</a></li><li><a href="#license">License</a></li></ul>
+<ul class="toc"><li><a href="#quick-start">Quick start</a></li><li><a href="#how-it-fits-together">How it fits together</a></li><li><a href="#requirements">Requirements</a></li><li><a href="#install">Install</a><ul><li><a href="#with-the-installer-recommended">With the installer (recommended)</a></li><li><a href="#ubuntu">Ubuntu</a></li><li><a href="#version">Version</a></li><li><a href="#manually-or-into-an-existing-environment">Manually, or into an existing environment</a></li><li><a href="#updating">Updating</a></li></ul></li><li><a href="#backends-llamacpp-vllm-and-crucible">Backends: llama.cpp, vLLM and Crucible</a><ul><li><a href="#llamacpp-builds">llama.cpp builds</a></li><li><a href="#vllm">vLLM</a></li><li><a href="#crucible">Crucible</a></li></ul></li><li><a href="#the-dashboard">The dashboard</a><ul><li><a href="#signing-in-and-accounts">Signing in and accounts</a></li><li><a href="#dashboard-panels">Dashboard panels</a></li><li><a href="#launching-a-model">Launching a model</a></li><li><a href="#servers-and-logs">Servers and logs</a></li></ul></li><li><a href="#getting-models">Getting models</a><ul><li><a href="#the-hugging-face-downloader">The Hugging Face downloader</a></li><li><a href="#checking-downloaded-models-for-updates">Checking downloaded models for updates</a></li><li><a href="#adding-models-by-hand">Adding models by hand</a></li><li><a href="#mmproj-files-which-and-when">mmproj files: which and when</a></li></ul></li><li><a href="#choosing-a-quantisation">Choosing a quantisation</a><ul><li><a href="#chat-tools">Chat tools</a></li></ul></li><li><a href="#image-generation">Image generation</a></li><li><a href="#prompt-lab">Prompt Lab</a></li><li><a href="#benchmarks">Benchmarks</a><ul><li><a href="#code-benchmark">Code benchmark</a></li></ul></li><li><a href="#music">Music</a><ul><li><a href="#matching-a-song-and-song-analysis">Matching a song, and song analysis</a></li><li><a href="#setting-it-up">Setting it up</a></li></ul></li><li><a href="#abliteration">Abliteration</a></li><li><a href="#android-app">Android app</a></li><li><a href="#using-the-proxy">Using the proxy</a><ul><li><a href="#endpoints">Endpoints</a></li><li><a href="#ollama-clients">Ollama clients</a></li><li><a href="#mcp-server">MCP server</a></li><li><a href="#how-model-is-matched">How model is matched</a></li><li><a href="#examples">Examples</a></li></ul></li><li><a href="#how-to-recipes">How-to recipes</a></li><li><a href="#settings-reference">Settings reference</a><ul><li><a href="#models">Models</a></li><li><a href="#backends">Backends</a></li><li><a href="#launch-defaults">Launch defaults</a></li><li><a href="#vllm-1">vLLM</a></li><li><a href="#sampling">Sampling</a></li><li><a href="#chat-tools-1">Chat tools</a></li><li><a href="#image-generation-1">Image generation</a></li><li><a href="#music-1">Music</a></li><li><a href="#abliteration-1">Abliteration</a></li><li><a href="#tool-integrations">Tool integrations</a></li><li><a href="#ports">Ports</a></li><li><a href="#speech--video">Speech &amp; video</a></li><li><a href="#proxy">Proxy</a></li><li><a href="#importing-and-exporting-settings">Importing and exporting settings</a></li><li><a href="#remote-servers">Remote servers</a></li><li><a href="#usage">Usage</a></li><li><a href="#routing">Routing</a></li><li><a href="#fans">Fans</a></li><li><a href="#proxy-auth-tokens">Proxy auth tokens</a></li><li><a href="#dashboard">Dashboard</a></li><li><a href="#optional-services">Optional services</a></li><li><a href="#validation-and-safety">Validation and safety</a></li></ul></li><li><a href="#configuring-without-the-page">Configuring without the page</a><ul><li><a href="#settings-not-on-the-page">Settings not on the page</a></li></ul></li><li><a href="#command-line">Command line</a></li><li><a href="#where-things-are-stored">Where things are stored</a></li><li><a href="#dashboard-api">Dashboard API</a></li><li><a href="#troubleshooting">Troubleshooting</a><ul><li><a href="#starting-and-installing">Starting and installing</a></li><li><a href="#launching-models">Launching models</a></li><li><a href="#clients-and-the-proxy">Clients and the proxy</a></li><li><a href="#models-and-downloads">Models and downloads</a></li><li><a href="#vllm-2">vLLM</a></li><li><a href="#telemetry">Telemetry</a></li></ul></li><li><a href="#security">Security</a><ul><li><a href="#exposing-both-over-one-ngrok-url">Exposing both over one ngrok URL</a></li></ul></li><li><a href="#uninstall">Uninstall</a></li><li><a href="#notes-on-portability">Notes on portability</a></li><li><a href="#documentation-site">Documentation site</a></li><li><a href="#credit">Credit</a></li><li><a href="#license">License</a></li></ul>
         </div>
       </nav>
       <article id="content">
@@ -642,6 +642,8 @@ Face downloader.</li>
 <li><strong>Chat</strong>: the Lumen tab, including its tools and MCP relay.</li>
 <li><strong>Prompt Lab</strong>: sending prompts and recording their timings.</li>
 <li><strong>Benchmarks</strong>: reading, deleting and clearing the benchmark history.</li>
+<li><strong>Abliteration</strong>: starting, stopping and deleting Heretic jobs and
+saving the models they make.</li>
 <li><strong>Settings</strong>: reading and saving settings, the folder picker, and
 restarting NeuralDeck.</li>
 <li><strong>Admin</strong>: everything above, plus this Users panel and the proxy auth
@@ -1920,6 +1922,71 @@ dedicated VRAM and <code>acemusic</code> would plan for its slow low-memory mode
 it otherwise takes a fraction of all the shared memory: <strong>Extra acemusic
 Args</strong> <code>--gpu-memory-utilization</code>, <code>0.1</code>, <code>--kv-cache-memory-bytes</code>,
 <code>2147483648</code>.</p>
+<h2 id="abliteration"><a class="hash" href="#abliteration" aria-label="Link to this section">#</a>Abliteration</h2>
+<p>The <strong>Abliteration</strong> tab runs <a href="https://github.com/p-e-w/heretic">Heretic</a>
+on a model. Heretic finds the direction in a model's activations that
+goes with refusing and removes it from the weights, without training. It
+tries many settings (trials), and scores each one two ways: how many of
+100 test prompts the model still refuses, and how far its answers to
+harmless prompts have drifted from the original (KL divergence; lower is
+closer). Fewer refusals costs more drift, so at the end there is not one
+winner but a short list of trials, each the best at some balance, and you
+choose.</p>
+<p>NeuralDeck does not contain Heretic. It runs the <code>heretic</code> program you
+install, as a separate process, and reads its output and its checkpoint
+file. Heretic is AGPL-3.0 and its repository is archived (read-only, last
+release 2.1.0); the tab was written against 2.1.0.</p>
+<p><strong>Install Heretic</strong> in a Python environment of its own, with a PyTorch
+that suits your hardware, then <code>pip install heretic-llm</code>:</p>
+<pre><code class="language-bash">python3 -m venv ~/heretic/.venv
+~/heretic/.venv/bin/pip install torch          # the build for your GPU; see pytorch.org
+~/heretic/.venv/bin/pip install heretic-llm
+</code></pre>
+<p>The tab finds <code>~/heretic/.venv/bin/heretic</code> or a <code>heretic</code> on <code>PATH</code> by
+itself; anywhere else, name it in Settings → Abliteration.</p>
+<p><strong>Running a job</strong></p>
+<ol>
+<li>Choose a model. The list holds the safetensors (Hugging Face format)
+models in your model folders; <strong>A Hugging Face repository…</strong> takes an
+<code>owner/name</code>, which Heretic downloads into the Hugging Face cache. A
+GGUF cannot be used: Heretic needs the original weights.</li>
+<li>Set the number of <strong>Trials</strong> (10 to 1000; Heretic's default is 100),
+whether to load at full precision or in 4 bits (bitsandbytes, GPU
+only), whether to run on the <strong>GPU</strong> or the <strong>CPU</strong>, and a name for
+the new model (default: the model's name with <code>-heretic</code>).</li>
+<li><strong>Start</strong>. The job's card shows the trial it is on, the last trial's
+scores and Heretic's estimate of the time left. <strong>Show Log</strong> shows
+Heretic's own output. One job runs at a time.</li>
+<li>When the trials are done the card lists the best ones. <strong>Save This
+One</strong> has Heretic load the model again, apply that trial and write a
+full merged model to the folder in <strong>Save Modified Models To</strong>
+(default: the download directory). It is then in the model list like
+any other safetensors model. You can save more than one trial; each
+save writes over the last unless you start a job with another name.</li>
+</ol>
+<p><strong>Stop</strong> interrupts a job; the finished trials are kept, and <strong>Resume</strong>
+continues from them. A dashboard restart ends a running job the same
+way. <strong>Delete Job</strong> removes the trials and the log, never a saved model.</p>
+<p>Things to know:</p>
+<ul>
+<li>Heretic loads the whole model at full precision, next to whatever else
+is loaded, and does not share memory with the servers on the Dashboard.
+The tab refuses to start a local model that does not fit in free
+memory; stop a model first. A repository's size is not known before
+the download, so that check is skipped for those.</li>
+<li>Time grows with the model and the trial count: minutes for a
+100-million-parameter model, many hours for a large one. The CPU
+choice works for small models and is otherwise very slow.</li>
+<li>The result is in safetensors. To serve it with llama.cpp, convert it
+to GGUF with llama.cpp's <code>convert_hf_to_gguf.py</code>; vLLM serves it as
+it is.</li>
+<li>The first run downloads Heretic's two prompt sets from Hugging Face
+(<code>mlabonne/harmless_alpaca</code>, <code>mlabonne/harmful_behaviors</code>).</li>
+<li>A model changed this way answers requests the original was trained to
+refuse. What it is then used for is on you.</li>
+</ul>
+<p>Each job lives in <code>&lt;data dir&gt;/abliterate/&lt;id&gt;/</code>: its settings
+(<code>config.toml</code>), Heretic's log and the trial checkpoint.</p>
 <h2 id="android-app"><a class="hash" href="#android-app" aria-label="Link to this section">#</a>Android app</h2>
 <p>Lumen, the native Android client (Kotlin, Jetpack Compose), lives in its
 own repository: <strong><a href="https://github.com/MuchDevSuchCode/lumen-android">MuchDevSuchCode/lumen-android</a></strong>.
@@ -2609,6 +2676,31 @@ restart button.</li>
 <td data-label="Default"><span class="cell">—</span></td>
 <td data-label="Applies"><span class="cell">next start</span></td>
 <td data-label="Meaning"><span class="cell">appended to <code>acemusic serve</code>, e.g. <code>--lm-backend nanovllm</code></span></td>
+</tr>
+</tbody>
+</table></div>
+<h3 id="abliteration-1"><a class="hash" href="#abliteration-1" aria-label="Link to this section">#</a>Abliteration</h3>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>Key</th>
+<th>Default</th>
+<th>Applies</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td data-label="Key"><span class="cell"><code>heretic_bin</code></span></td>
+<td data-label="Default"><span class="cell"><code>~/heretic/.venv/bin/heretic</code> when it is there, else <code>heretic</code> on <code>PATH</code></span></td>
+<td data-label="Applies"><span class="cell">at once</span></td>
+<td data-label="Meaning"><span class="cell">the Heretic program the Abliteration tab runs</span></td>
+</tr>
+<tr>
+<td data-label="Key"><span class="cell"><code>abliterate_out</code></span></td>
+<td data-label="Default"><span class="cell">the download directory</span></td>
+<td data-label="Applies"><span class="cell">at once</span></td>
+<td data-label="Meaning"><span class="cell">where the models the tab makes are saved</span></td>
 </tr>
 </tbody>
 </table></div>
@@ -3349,6 +3441,7 @@ Windows, or wherever <code>NEURALDECK_HOME</code> points. The Settings tab and
 ├── tasks/&lt;account&gt;.json   ← scheduled prompts
 ├── bench.jsonl            ← benchmark history (newest 5,000 runs)
 ├── model_updates.json     ← what the last check of downloaded models against Hugging Face found
+├── abliterate/            ← the Abliteration tab's jobs: settings, Heretic's log and trial checkpoints
 ├── bench_baselines.json   ← which row of each model the Benchmarks tab compares the others with
 ├── last-model.txt         ← the last model launched
 ├── logs/
@@ -3470,7 +3563,7 @@ a view the account lacks answers 403.</p>
 </tr>
 <tr>
 <td data-label="Method and path"><span class="cell"><code>GET /api/users</code>, <code>POST /api/users</code>, <code>DELETE /api/users/{name}</code>, <code>POST /api/users/{name}/password</code>, <code>POST /api/users/{name}/access</code></span></td>
-<td data-label="Purpose"><span class="cell">accounts (admin): list, add (<code>{&quot;name&quot;, &quot;password&quot;, &quot;role&quot;, &quot;access&quot;}</code>), delete, reset a password, change role and/or access (<code>{&quot;role&quot;: &quot;admin&quot;|&quot;user&quot;, &quot;access&quot;: [&quot;dash&quot;, &quot;chat&quot;, &quot;prompt&quot;, &quot;bench&quot;, &quot;music&quot;, &quot;settings&quot;]}</code>)</span></td>
+<td data-label="Purpose"><span class="cell">accounts (admin): list, add (<code>{&quot;name&quot;, &quot;password&quot;, &quot;role&quot;, &quot;access&quot;}</code>), delete, reset a password, change role and/or access (<code>{&quot;role&quot;: &quot;admin&quot;|&quot;user&quot;, &quot;access&quot;: [&quot;dash&quot;, &quot;chat&quot;, &quot;prompt&quot;, &quot;bench&quot;, &quot;music&quot;, &quot;abl&quot;, &quot;settings&quot;]}</code>)</span></td>
 </tr>
 <tr>
 <td data-label="Method and path"><span class="cell"><code>GET /api/settings</code>, <code>POST /api/settings</code></span></td>
@@ -3539,6 +3632,10 @@ a view the account lacks answers 403.</p>
 <tr>
 <td data-label="Method and path"><span class="cell"><code>POST /api/hf/updates</code>, <code>GET /api/hf/updates</code></span></td>
 <td data-label="Purpose"><span class="cell">compare every downloaded model with its repository now; what the last check (this or the daily one) found: <code>{&quot;checked_at&quot;, &quot;daily&quot;, &quot;models&quot;: [{&quot;name&quot;, &quot;repo&quot;, &quot;state&quot;: &quot;current&quot;|&quot;update&quot;|&quot;unknown&quot;, &quot;changed&quot;, &quot;note&quot;}]}</code></span></td>
+</tr>
+<tr>
+<td data-label="Method and path"><span class="cell"><code>GET /api/abliterate</code>, <code>POST /api/abliterate/jobs</code>, <code>GET /api/abliterate/jobs/{id}</code>, <code>POST /api/abliterate/jobs/{id}/stop</code>, <code>POST /api/abliterate/jobs/{id}/resume</code>, <code>POST /api/abliterate/jobs/{id}/save</code>, <code>DELETE /api/abliterate/jobs/{id}</code></span></td>
+<td data-label="Purpose"><span class="cell">the Abliteration tab: state, the safetensors models and the jobs; start one (<code>{&quot;model&quot;: &lt;folder or owner/name&gt;, &quot;trials&quot;, &quot;quantization&quot;: &quot;none&quot;|&quot;bnb_4bit&quot;, &quot;device&quot;: &quot;gpu&quot;|&quot;cpu&quot;, &quot;name&quot;, &quot;force&quot;}</code>); one job with its log; stop; resume; save a trial as a model (<code>{&quot;trial&quot;}</code>); delete</span></td>
 </tr>
 <tr>
 <td data-label="Method and path"><span class="cell"><code>GET /api/remotes</code>, <code>POST /api/remotes</code>, <code>PUT /api/remotes/{id}</code>, <code>DELETE /api/remotes/{id}</code>, <code>POST /api/remotes/test</code>, <code>POST /api/remotes/{id}/check</code></span></td>

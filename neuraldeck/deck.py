@@ -54,7 +54,7 @@ from fastapi.responses import (FileResponse, HTMLResponse, JSONResponse, Redirec
 from starlette.background import BackgroundTask
 
 from . import __version__
-from . import (bench, chats, config, connections, fans, gguf, hfupdates, integrations, mcphost, launcher, llama_log, modelprefs, models, musicref, procs, profiles, remotes, routing, scheduler,
+from . import (abliterate, bench, chats, config, connections, fans, gguf, hfupdates, integrations, mcphost, launcher, llama_log, modelprefs, models, musicref, procs, profiles, remotes, routing, scheduler,
                tools, services, settings, sysinfo, tokens, usage, users)
 
 STATIC_DIR = Path(__file__).resolve().parent / "static"
@@ -272,6 +272,7 @@ async def lifespan(app: FastAPI):
     print(f"NeuralDeck on http://{config.DECK_HOST}:{config.DECK_PORT}", flush=True)
     _bootstrap_admin()
     note = await asyncio.to_thread(fans.restore)     # the fan driver forgets its setup on reboot
+    await asyncio.to_thread(abliterate.recover)      # a job that was running is not any more
     if note:
         print(note, flush=True)
     yield
@@ -306,6 +307,7 @@ _VIEW_OF_PATH = [
     (re.compile(r"^/api/bench"), ("bench", "prompt")),
     (re.compile(r"^/api/(settings|browse|restart)"), "settings"),
     (re.compile(r"^/api/music/"), "music"),
+    (re.compile(r"^/api/abliterate"), "abl"),
 ]
 _ADMIN_RE = re.compile(r"^/api/(users|tokens|remotes|fans|routing|usage)")
 _VIEW_NAMES = {"dash": "Dashboard", "chat": "Lumen", "prompt": "Prompt Lab",
@@ -3404,6 +3406,77 @@ async def hf_download(body: dict):
         _dl_task = asyncio.create_task(_dl_run_queue())
     return JSONResponse({"queued": job["id"], "repo": repo,
                          "target": job["target"], "position": len(download_queue)})
+
+
+# ---------------------------------------------------------------------------
+# Abliteration: Heretic run on a model (abliterate.py)
+# ---------------------------------------------------------------------------
+
+async def _abl(fn, *args, **kw):
+    try:
+        return await asyncio.to_thread(fn, *args, **kw)
+    except abliterate.AblError as e:
+        raise HTTPException(e.status, e.detail)
+
+
+def _abl_sources() -> list:
+    """What Heretic can work on here: models kept as safetensors."""
+    return [{"name": m["name"], "path": m["path"], "size_gb": round((m.get("vram_bytes") or 0) / 1024**3, 1),
+             "arch": m.get("arch")} for m in models.discover() if m.get("format") == "hf"]
+
+
+@app.get("/api/abliterate")
+async def abliterate_status():
+    def build():
+        free, total, what = sysinfo.model_room()
+        return {**abliterate.status(), "sources": _abl_sources(),
+                "room_gb": round(free / 1024**3, 1) if total else None, "room_of": what}
+    return await asyncio.to_thread(build)
+
+
+@app.post("/api/abliterate/jobs")
+async def abliterate_start(body: dict):
+    """{"model": folder or owner/name, "trials", "quantization", "device", "name", "force"}."""
+    model = str(body.get("model") or "").strip()
+    local = next((m for m in await asyncio.to_thread(_abl_sources) if model in (m["path"], m["name"])), None)
+    if local:
+        model = local["path"]
+    elif os.path.isabs(model):
+        raise HTTPException(400, "that is not one of the safetensors models in the model folders")
+    if local and not body.get("force"):
+        # Heretic loads the weights whole, beside whatever is serving
+        free, total, what = await asyncio.to_thread(sysinfo.model_room)
+        if body.get("device") == "cpu":
+            free, total, what = psutil.virtual_memory().available - sysinfo.RAM_RESERVE, 1, "RAM"
+        need = local["size_gb"] * (0.4 if body.get("quantization") == "bnb_4bit" else 1.15)
+        if total and need > free / 1024**3:
+            raise HTTPException(507, f"'{local['name']}' needs about {need:.0f} GiB to work on and only "
+                                     f"{free / 1024**3:.0f} GiB of {what} is free: stop a model first")
+    return await _abl(abliterate.start, model, body.get("trials", 100),
+                      body.get("quantization") or "none", body.get("name"),
+                      body.get("device") or "gpu")
+
+
+@app.get("/api/abliterate/jobs/{job_id}")
+async def abliterate_job(job_id: str):
+    return await _abl(abliterate.get, job_id)
+
+
+@app.post("/api/abliterate/jobs/{job_id}/{action}")
+async def abliterate_act(job_id: str, action: str, body: dict = None):
+    if action == "stop":
+        return await _abl(abliterate.stop, job_id)
+    if action == "resume":
+        return await _abl(abliterate.resume, job_id)
+    if action == "save":
+        return await _abl(abliterate.save, job_id, (body or {}).get("trial"))
+    raise HTTPException(404, "no such action")
+
+
+@app.delete("/api/abliterate/jobs/{job_id}")
+async def abliterate_delete(job_id: str):
+    await _abl(abliterate.delete, job_id)
+    return {"ok": True}
 
 
 UPDATES_FILE = config.DATA_DIR / "model_updates.json"

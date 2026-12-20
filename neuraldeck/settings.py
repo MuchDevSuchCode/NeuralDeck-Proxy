@@ -64,6 +64,15 @@ SCHEMA = [
        "newer files. This sends the names of your models to "
        "huggingface.co. Off: only the downloader's button checks."),
 
+    # ── Abliteration ──────────────────────────────────────────────────────
+    _f("heretic_bin", "Heretic Executable", "file", "Abliteration",
+       "The heretic program (github.com/p-e-w/heretic) the Abliteration tab "
+       "runs. Empty: ~/heretic/.venv/bin/heretic if it is there, else the "
+       "one on PATH.", placeholder="~/heretic/.venv/bin/heretic"),
+    _f("abliterate_out", "Save Modified Models To", "dir", "Abliteration",
+       "Where the Abliteration tab writes the models it makes. Empty: the "
+       "download directory."),
+
     # ── Backends ──────────────────────────────────────────────────────────
     _f("backends", "llama-server Builds", "map", "Backends",
        "Label → path to a llama-server binary. Add several to A/B a fork "
@@ -410,6 +419,7 @@ ATTR = {
     "github_token": "GITHUB_TOKEN", "comfy_workflow": "COMFY_WORKFLOW",
     "sandbox_installs": "SANDBOX_INSTALLS", "git_push": "GIT_PUSH",
     "model_update_check": "MODEL_UPDATE_CHECK",
+    "heretic_bin": "HERETIC_BIN", "abliterate_out": "ABLITERATE_OUT",
     "ha_url": "HA_URL", "ha_token": "HA_TOKEN", "smtp_host": "SMTP_HOST",
     "browser_sessions": "BROWSER_SESSIONS", "context7_enabled": "CONTEXT7_ENABLED",
     "context7_api_key": "CONTEXT7_API_KEY",

@@ -275,6 +275,9 @@ def _compute(src: dict = None, make_dirs: bool = True) -> dict:
     GIT_PUSH = _bool("git_push", False)
     # once a day, ask Hugging Face whether downloaded models have newer files
     MODEL_UPDATE_CHECK = _bool("model_update_check", True)
+    # the Abliteration tab: the heretic program, and where its models go
+    HERETIC_BIN = os.path.expanduser(str(get("heretic_bin", "") or "").strip())
+    ABLITERATE_OUT = os.path.expanduser(str(get("abliterate_out", "") or "").strip())
     COMFY_WORKFLOW = str(get("comfy_workflow", "") or "").strip()
     HA_URL = str(get("ha_url", "") or "").strip()
     HA_TOKEN = str(get("ha_token", "") or "").strip()
@@ -524,6 +527,8 @@ def _compute(src: dict = None, make_dirs: bool = True) -> dict:
         'SANDBOX_INSTALLS': SANDBOX_INSTALLS,
         'GIT_PUSH': GIT_PUSH,
         'MODEL_UPDATE_CHECK': MODEL_UPDATE_CHECK,
+        'HERETIC_BIN': HERETIC_BIN,
+        'ABLITERATE_OUT': ABLITERATE_OUT,
         'COMFY_WORKFLOW': COMFY_WORKFLOW,
         'HA_URL': HA_URL,
         'HA_TOKEN': HA_TOKEN,

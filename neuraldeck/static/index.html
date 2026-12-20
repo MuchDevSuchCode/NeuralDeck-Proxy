@@ -278,6 +278,17 @@
   .rs-new .pl-input { flex:1 1 180px; min-width:0; }
   #rs-table td { vertical-align:top; }
   #rs-table .rs-models { color:var(--muted); font-size:11.5px; margin-top:3px; max-width:520px; overflow-wrap:anywhere; }
+  /* the Abliteration tab's jobs */
+  .abl-job h3 { margin:0 0 4px; font-size:15px; display:flex; gap:10px; align-items:baseline; flex-wrap:wrap; }
+  .abl-job h3 .sub { font-weight:400; }
+  .abl-bar { height:6px; border-radius:3px; background:var(--surface2); overflow:hidden; margin:10px 0 6px; }
+  .abl-bar i { display:block; height:100%; background:var(--cyan); transition:width .6s ease; }
+  .abl-bar.busy i { background:linear-gradient(90deg, var(--cyan), color-mix(in srgb, var(--cyan) 40%, transparent), var(--cyan)); background-size:200% 100%; animation:abl-flow 1.6s linear infinite; }
+  @keyframes abl-flow { to { background-position:-200% 0; } }
+  .abl-acts { display:flex; gap:8px; flex-wrap:wrap; margin-top:10px; align-items:center; }
+  .abl-log { margin-top:10px; } .abl-log pre { max-height:260px; overflow:auto; font-size:11px; margin:6px 0 0; white-space:pre-wrap; overflow-wrap:anywhere; }
+  .abl-job table td.num, .abl-job table th.num { text-align:right; font-variant-numeric:tabular-nums; }
+  @media (prefers-reduced-motion: reduce){ .abl-bar.busy i { animation:none; } }
   .rs-dot { display:inline-block; width:8px; height:8px; border-radius:50%; margin-right:6px; background:var(--muted); }
   .rs-dot.ok { background:var(--good,#3fb950); } .rs-dot.bad { background:var(--critical); }
   .rt-h { font-size:12px; letter-spacing:1.2px; text-transform:uppercase; color:var(--ink-2); margin:14px 0 6px; }
@@ -1347,6 +1358,7 @@ input:user-invalid { border-color:var(--critical); }
     <button id="vt-prompt" onclick="setView('prompt')">Prompt Lab</button>
     <button id="vt-bench" onclick="setView('bench')">Benchmarks</button>
     <button id="vt-music" onclick="setView('music')">Music</button>
+    <button id="vt-abl" onclick="setView('abl')">Abliteration</button>
     <button id="vt-settings" onclick="setView('settings')">Settings</button>
   </nav>
   <span class="right"><span id="conn" class="pill" role="status">Connecting…</span>
@@ -1722,6 +1734,36 @@ input:user-invalid { border-color:var(--critical); }
 </div>
 
 <!-- ═══════════ MUSIC view ═══════════ -->
+<div id="view-abl" style="display:none">
+  <div class="panel">
+    <h2>Abliteration <span class="meta" id="abl-status"></span></h2>
+    <div class="advisory" style="margin:0 0 12px">
+      Runs <a href="https://github.com/p-e-w/heretic" target="_blank" rel="noopener">Heretic</a> on a model to remove a behaviour from its weights without training; by default, refusing.
+      Heretic tries many settings (trials) and scores each by how often the model still refuses and how far it has drifted from the original.
+      When it is done you choose a trial and the result is saved as a new model in your models folder. It works on a model's original safetensors weights, not on a GGUF,
+      loads the whole model beside whatever is running, and takes from half an hour to many hours.
+    </div>
+    <div id="abl-missing" class="advisory" style="display:none; margin:0 0 12px; color:var(--critical)"></div>
+    <div id="abl-form">
+      <div class="rs-new">
+        <select id="abl-model" class="pl-input" aria-label="Model to modify" onchange="ablFormSync()" style="max-width:100%"></select>
+        <input id="abl-repo" class="pl-input" placeholder="owner/name on Hugging Face" aria-label="Hugging Face repository" autocapitalize="off" spellcheck="false" oninput="ablFormSync()" style="display:none; min-width:260px">
+      </div>
+      <div class="rs-new">
+        <label>Trials <input id="abl-trials" class="pl-input" type="number" min="10" max="1000" step="10" value="100" style="width:84px" aria-label="Trials"
+          title="How many settings Heretic tries. More trials find better ones and take longer; 100 is Heretic's default"></label>
+        <label title="bnb_4bit loads the model in 4 bits to fit less memory, at some cost in accuracy; it needs bitsandbytes to work on this GPU">Load as
+          <select id="abl-quant" class="pl-input" aria-label="Quantization"><option value="none">full precision</option><option value="bnb_4bit">4-bit (bitsandbytes)</option></select></label>
+        <label title="The CPU is far slower, and is the choice when the PyTorch in Heretic's environment does not get on with this GPU">Run on
+          <select id="abl-device" class="pl-input" aria-label="Device" onchange="if(this.value==='cpu')$('abl-quant').value='none'; $('abl-quant').disabled=this.value==='cpu'"><option value="gpu">GPU</option><option value="cpu">CPU (slow)</option></select></label>
+        <label>Save as <input id="abl-name" class="pl-input" placeholder="new model name" aria-label="New model name" autocapitalize="off" spellcheck="false" style="min-width:240px"></label>
+        <button class="primary" id="abl-start" onclick="ablStart()">Start ▸</button>
+      </div>
+      <div class="sub" id="abl-room"></div>
+    </div>
+  </div>
+  <div id="abl-jobs"></div>
+</div>
 <div id="view-music" style="display:none">
   <div class="mu-wrap" id="mu-wrap">
     <aside class="panel mu-create">
@@ -3385,6 +3427,84 @@ function hfUpdShow(d){
           :r.state==="current"?'<span class="rs-dot ok"></span>up to date':`<span class="rs-dot"></span><span class="sub">${escH(r.note)}</span>`}</td>`
       +`<td>${r.state==="update"?`<button class="primary" data-upd="${i}">Update</button>`:""}</td></tr>`).join("")+`</tbody></table></div>`;
 }
+// ── Abliteration tab: Heretic jobs (abliterate.py) ──
+let ablData=null, ablTimer=0, ablOpenLog=new Set(), ablLogs={};
+const ABL_STATE={new:"Starting",running:"Running",optimised:"Choose a trial",saved:"Saved",stopped:"Stopped",failed:"Failed"};
+function ablShow(){ ablLoad(); clearInterval(ablTimer); ablTimer=setInterval(()=>{ if(!document.hidden) ablLoad(true); },3000); }
+function ablHide(){ clearInterval(ablTimer); ablTimer=0; }
+async function ablLoad(quiet){
+  if(quiet&&ablData&&!ablData.running&&!ablData.jobs.some(j=>j.state==="running"))return;   // nothing is moving
+  let d; try{ d=await api("/api/abliterate","GET",undefined,{quiet:true}); }catch(e){ if(!quiet) $("abl-status").textContent=e.message||"unavailable"; return; }
+  const first=!ablData; ablData=d;
+  for(const id of ablOpenLog){ try{ ablLogs[id]=(await api("/api/abliterate/jobs/"+id,"GET",undefined,{quiet:true})).log||[]; }catch(e){} }
+  ablRender(first);
+}
+function ablFormSync(){
+  const sel=$("abl-model"), repo=sel.value==="@repo";
+  $("abl-repo").style.display=repo?"":"none";
+  const src=repo?$("abl-repo").value.trim():sel.value, base=(src.split("/").filter(Boolean).pop()||"");
+  $("abl-name").placeholder=base?base+"-heretic":"new model name";
+  $("abl-start").disabled=!ablData||!ablData.installed||!!ablData.running||!src||(repo&&!/^[\w.-]+\/[\w.-]+$/.test(src));
+}
+function ablRender(first){
+  const d=ablData;
+  $("abl-status").textContent=d.running?"a job is running":d.installed?"ready":"Heretic not installed";
+  const miss=$("abl-missing"); miss.style.display=d.installed?"none":"";
+  if(!d.installed) miss.innerHTML='Heretic is not installed. Make a Python environment with PyTorch for your GPU, run <code>pip install heretic-llm</code> in it, and name its <code>heretic</code> program in Settings, under Abliteration.';
+  if(first||$("abl-model").options.length!==d.sources.length+1){
+    const keep=$("abl-model").value;
+    $("abl-model").innerHTML=d.sources.map(m=>`<option value="${escA(m.path)}">${escH(m.name)} · ${m.size_gb} GB</option>`).join("")
+      +`<option value="@repo">A Hugging Face repository…</option>`;
+    if(keep) $("abl-model").value=keep;
+  }
+  $("abl-room").textContent=(d.room_gb!=null?`${d.room_gb} GB of ${d.room_of} free. `:"")+(d.sources.length?"":"No safetensors models in the model folders: name a Hugging Face repository, and Heretic downloads it. ")
+    +`New models are saved in ${d.out_dir||"the models folder"}.`;
+  ablFormSync();
+  $("abl-jobs").innerHTML=d.jobs.map(ablJobHTML).join("");
+}
+function ablJobHTML(j){
+  const run=j.state==="running", pct=j.trials?Math.min(100,Math.round(100*((j.trial||0)-(run&&j.phase==="optimise"?1:0))/j.trials)):0;
+  const scores=Object.entries(j.scores||{}).map(([k,v])=>`${escH(k)}: <b>${escH(v)}</b>`).join(" · ");
+  const what=run?(j.phase==="save"?"Saving the model…":j.trial?`Trial ${j.trial} of ${j.trials}`+(j.left?` · about ${escH(j.left)} left`:""):"Loading the model and measuring it…"):"";
+  const pareto=(j.state==="optimised"||j.state==="saved")&&(j.pareto||[]).length?
+    `<div class="sub" style="margin-top:10px">These trials are each the best at some balance: fewer refusals costs more drift from the original (KL divergence; lower is closer). A common choice is the lowest drift among the trials with few refusals.</div>
+     <div class="tblwrap" style="margin-top:6px"><table><thead><tr><th>Trial</th>${j.pareto[0].scores.map(s=>`<th class="num">${escH(s.name)}</th>`).join("")}<th></th></tr></thead><tbody>`
+     +j.pareto.map(r=>`<tr><td>${r.index}${j.saved_trial===r.index?' <span class="sub">saved</span>':""}</td>${r.scores.map(s=>`<td class="num">${escH(s.shown)}</td>`).join("")}
+       <td><button ${j.saved_trial===r.index?"":'class="primary"'} data-abl="save" data-id="${j.id}" data-trial="${r.index}" ${ablData.running?"disabled":""}>Save This One</button></td></tr>`).join("")
+     +`</tbody></table></div>`:"";
+  const open=ablOpenLog.has(j.id);
+  return `<div class="panel abl-job" data-id="${j.id}"><h3>${escH(j.name)} <span class="sub">from ${escH(j.model)}${j.device==="cpu"?" · on the CPU":""}</span>
+      <span class="sub"><span class="rs-dot ${j.state==="saved"||j.state==="optimised"?"ok":j.state==="failed"?"bad":""}"></span>${ABL_STATE[j.state]||escH(j.state)}</span></h3>`
+    +(run?`<div class="abl-bar${j.phase==="save"||!j.trial?" busy":""}"><i style="width:${j.phase==="save"||!j.trial?100:pct}%"></i></div><div class="sub">${what}${scores&&j.phase!=="save"?" · last "+scores:""}</div>`
+        :j.state==="stopped"||j.state==="failed"?`<div class="sub">${j.trial?`Reached trial ${j.trial} of ${j.trials}. `:""}${j.state==="failed"?"":"Resume continues from the finished trials."}</div>`:"")
+    +(j.error?`<div class="sub" style="color:var(--critical); margin-top:6px">${escH(j.error)}</div>`:"")
+    +(j.saved?`<div class="sub" style="margin-top:6px">Saved to <code>${escH(j.saved)}</code>. It is in the model list on the Dashboard, to launch like any other.</div>`:"")
+    +pareto
+    +`<div class="abl-acts">${run?`<button class="danger" data-abl="stop" data-id="${j.id}">Stop</button>`:""}
+      ${j.state==="stopped"||j.state==="failed"?`<button class="primary" data-abl="resume" data-id="${j.id}" ${ablData.running?"disabled":""}>Resume</button>`:""}
+      <button data-abl="log" data-id="${j.id}">${open?"Hide":"Show"} Log</button><span style="flex:1"></span>
+      ${run?"":`<button class="danger" data-abl="delete" data-id="${j.id}">Delete Job</button>`}</div>`
+    +(open?`<div class="abl-log"><pre>${escH((ablLogs[j.id]||[]).join("\n")||"nothing yet")}</pre></div>`:"")+`</div>`;
+}
+async function ablStart(){
+  const sel=$("abl-model"), model=sel.value==="@repo"?$("abl-repo").value.trim():sel.value;
+  const body={model, trials:Math.round(+$("abl-trials").value), quantization:$("abl-quant").value, device:$("abl-device").value, name:$("abl-name").value.trim()||undefined};
+  $("abl-start").disabled=true;
+  try{ const j=await api("/api/abliterate/jobs","POST",body); ablOpenLog.add(j.id); toast("Started. Loading the model comes first, then the trials.","ok"); $("abl-name").value=""; }
+  catch(e){}
+  ablData=null; ablLoad();
+}
+$("abl-jobs").addEventListener("click",async e=>{
+  const b=e.target.closest("button[data-abl]"); if(!b)return;
+  const id=b.dataset.id, act=b.dataset.abl;
+  if(act==="log"){ if(ablOpenLog.has(id)) ablOpenLog.delete(id); else{ ablOpenLog.add(id); try{ ablLogs[id]=(await api("/api/abliterate/jobs/"+id,"GET",undefined,{quiet:true})).log||[]; }catch(err){} } ablRender(); return; }
+  if(act==="delete"){ if(!confirm("Delete this job and its trials? A model it saved stays."))return;
+    try{ await api("/api/abliterate/jobs/"+id,"DELETE"); }catch(err){} }
+  else if(act==="save"){ if(!confirm(`Save trial ${b.dataset.trial} as a new model? Heretic loads the model again to write it.`))return;
+    try{ await api(`/api/abliterate/jobs/${id}/save`,"POST",{trial:+b.dataset.trial}); ablOpenLog.add(id); }catch(err){} }
+  else{ try{ await api(`/api/abliterate/jobs/${id}/${act}`,"POST",{}); if(act==="stop") toast("Stopping after the current step; finished trials are kept."); }catch(err){} }
+  ablData=null; ablLoad();
+});
 // The daily check's notice. One popup per finding: what was announced is
 // remembered in this browser, so it returns only when something else changes.
 const hfUpdSig=rows=>rows.filter(r=>r.state==="update").map(r=>r.folder+"|"+r.changed.join(",")).sort().join("\n");
@@ -3762,9 +3882,9 @@ async function hfTick(){
 }
 
 /* ---------- view tabs ---------- */
-const VIEWS=["dash","chat","prompt","bench","music","settings"];
+const VIEWS=["dash","chat","prompt","bench","music","abl","settings"];
 let curView=null;
-const VIEW_NAMES={dash:"Dashboard",chat:"Lumen",prompt:"Prompt Lab",bench:"Benchmarks",music:"Music",settings:"Settings"};
+const VIEW_NAMES={dash:"Dashboard",chat:"Lumen",prompt:"Prompt Lab",bench:"Benchmarks",music:"Music",abl:"Abliteration",settings:"Settings"};
 const canView=v=>!ME.auth||ME.role==="admin"||(ME.access||[]).includes(v);
 function setView(v){
   if(!VIEWS.includes(v))v="chat";
@@ -3790,6 +3910,7 @@ function setView(v){
   if(v==="dash")refreshLog();
   if(v==="chat")chatShow();
   if(v==="music")muShow(); else muHide();
+  if(v==="abl")ablShow(); else ablHide();
 }
 
 
@@ -6714,6 +6835,7 @@ function csReset(){
 
 /* ── capability icons (Lucide, ISC license) ── */
 const ICON={
+  scalpel:'<path d="M4 20c5-1 8-4 9-8l7-8a2 2 0 0 0-3-3l-8 7c-4 1-6 5-5 12zM9 12l3 3"/>',
   dashboard:'<path d="M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z"/>',
   terminal:'<path d="m4 6 6 6-6 6m9 0h7"/>',
   metrics:'<path d="M5 20v-7m7 7V4m7 16V9"/>',
@@ -8363,7 +8485,7 @@ for(const [sel,ic] of [[".sb-rail .ibtn-l:first-child","menu"],[".sb-rail .ibtn-
   for(const el of document.querySelectorAll(sel)) el.innerHTML=svgI(ic);
 for(const el of document.querySelectorAll(".ico-x")) el.innerHTML=svgI("x");
 $("reset-layout").innerHTML=svgI("undo");
-for(const [view,icon] of Object.entries({dash:"dashboard",chat:"sparkles",prompt:"terminal",bench:"metrics",music:"musicNote",settings:"settings"})){
+for(const [view,icon] of Object.entries({dash:"dashboard",chat:"sparkles",prompt:"terminal",bench:"metrics",music:"musicNote",abl:"scalpel",settings:"settings"})){
   const tab=$("vt-"+view);
   tab.insertAdjacentHTML("afterbegin",svgI(icon));
   tab.title=VIEW_NAMES[view];
