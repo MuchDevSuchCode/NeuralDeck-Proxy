@@ -987,28 +987,55 @@
   .md-file-k { font-size:11px; letter-spacing:.02em; font-weight:500; color:var(--lm-primary); flex:none; }
   .tool-media .md-file { margin-top:6px; }
   /* image generation in progress: the latent preview sharpening up behind a light sweep */
-  .imgen { display:flex; gap:14px; align-items:flex-end; padding:4px 14px 12px; }
-  .imgen-frame { position:relative; width:220px; max-width:60%; aspect-ratio:var(--ar,1); flex:none; overflow:hidden; border-radius:12px; background:var(--lm-highest); }
-  .imgen-prev { position:absolute; inset:0; width:100%; height:100%; object-fit:cover; opacity:0; transition:opacity .6s ease; filter:blur(6px) saturate(1.1); }
-  .imgen-prev.on { opacity:1; }
-  .imgen-prev.sharp { filter:none; transition:opacity .4s ease, filter 1.2s ease; }
-  .imgen-sheen { position:absolute; inset:-40% -60%; background:linear-gradient(115deg, transparent 40%, color-mix(in srgb, #fff 16%, transparent) 50%, transparent 60%);
-    animation:imgen-sweep 2.2s ease-in-out infinite; pointer-events:none; }
-  .imgen-grid { position:absolute; inset:0; pointer-events:none; background-image:
-      linear-gradient(color-mix(in srgb, var(--lm-primary) 16%, transparent) 1px, transparent 1px),
-      linear-gradient(90deg, color-mix(in srgb, var(--lm-primary) 16%, transparent) 1px, transparent 1px);
-    background-size:22px 22px; animation:imgen-grid 1.6s linear infinite; opacity:.9; transition:opacity .5s; }
-  .imgen-frame.has-preview .imgen-grid { opacity:.25; }
-  .imgen-meta { flex:1; min-width:120px; display:flex; flex-direction:column; gap:6px; }
-  .imgen-bar { height:4px; border-radius:2px; background:var(--lm-highest); overflow:hidden; }
-  .imgen-bar i { display:block; height:100%; width:0; border-radius:2px; transition:width .6s ease; background:var(--lm-primary); }
-  .imgen-bar.pulse i { animation:imgen-pulse 1.4s ease-in-out infinite; width:30%; }
-  .imgen-txt { color:var(--lm-muted-fg); font-size:12px; font-variant-numeric:tabular-nums; }
+  /* a picture on its way: soft colour drifting behind a few twinkling stars, the model's preview
+     surfacing through it as the steps go by */
+  .imgen { display:flex; flex-direction:column; gap:10px; align-items:flex-start; padding:6px 14px 14px; }
+  .imgen-frame { position:relative; width:min(360px, 100%, calc(440px * var(--ar,1))); aspect-ratio:var(--ar,1); overflow:hidden; border-radius:22px;
+    background:var(--lm-highest); isolation:isolate; animation:imgen-in .5s cubic-bezier(.2,.8,.2,1) both; }
+  .imgen-aura { position:absolute; inset:0; filter:blur(34px) saturate(1.15); opacity:.85; transition:opacity 1.2s ease; }
+  .imgen-aura i { position:absolute; width:62%; aspect-ratio:1; border-radius:50%; will-change:transform; }
+  .imgen-aura i:nth-child(1) { background:#8ab4f8; left:-12%; top:-14%; animation:imgen-drift-a 9s ease-in-out infinite alternate; }
+  .imgen-aura i:nth-child(2) { background:#c58af9; right:-16%; top:6%; animation:imgen-drift-b 11s ease-in-out infinite alternate; }
+  .imgen-aura i:nth-child(3) { background:#ff8bcb; left:8%; bottom:-22%; animation:imgen-drift-c 10s ease-in-out infinite alternate; }
+  .imgen-aura i:nth-child(4) { background:#fdd663; right:2%; bottom:-18%; width:44%; opacity:.8; animation:imgen-drift-a 13s ease-in-out infinite alternate-reverse; }
+  .imgen-frame.has-preview .imgen-aura { opacity:.28; }
+  .imgen-prev { position:absolute; inset:0; width:100%; height:100%; object-fit:cover; opacity:0; transform:scale(1.06); transition:opacity .9s ease, transform 1.6s ease, filter 1.4s ease; filter:blur(10px) saturate(1.1); }
+  .imgen-prev.on { opacity:.92; }
+  .imgen-prev.sharp { filter:blur(1.5px); transform:none; opacity:1; }
+  .imgen-stars { position:absolute; inset:0; pointer-events:none; }
+  .imgen-stars span { position:absolute; width:var(--s,18px); aspect-ratio:1; background:#fff; opacity:0;
+    -webkit-mask:var(--star) center/contain no-repeat; mask:var(--star) center/contain no-repeat;
+    --star:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M12 0c.9 6.6 4.5 10.200 12 12-7.500 1.800-11.100 5.400-12 12-.9-6.600-4.500-10.200-12-12 7.500-1.800 11.100-5.400 12-12z'/%3E%3C/svg%3E");
+    filter:drop-shadow(0 0 6px rgba(255,255,255,.8)); animation:imgen-twinkle 3.2s ease-in-out infinite; animation-delay:var(--d,0s); }
+  .imgen-stars span:nth-child(1) { left:18%; top:22%; --s:22px; --d:0s; }
+  .imgen-stars span:nth-child(2) { left:68%; top:16%; --s:12px; --d:.7s; }
+  .imgen-stars span:nth-child(3) { left:48%; top:46%; --s:28px; --d:1.3s; }
+  .imgen-stars span:nth-child(4) { left:26%; top:70%; --s:14px; --d:1.9s; }
+  .imgen-stars span:nth-child(5) { left:78%; top:62%; --s:18px; --d:2.4s; }
+  .imgen-stars span:nth-child(6) { left:58%; top:80%; --s:10px; --d:.4s; }
+  .imgen-sheen { position:absolute; inset:-40% -60%; background:linear-gradient(115deg, transparent 42%, rgba(255,255,255,.22) 50%, transparent 58%);
+    animation:imgen-sweep 3.4s cubic-bezier(.4,0,.2,1) infinite; pointer-events:none; }
+  .imgen-bar { position:absolute; left:14px; right:14px; bottom:12px; height:4px; border-radius:2px; background:rgba(255,255,255,.28); overflow:hidden; }
+  .imgen-bar i { display:block; height:100%; width:0; border-radius:2px; transition:width .8s cubic-bezier(.2,.8,.2,1); background:#fff; box-shadow:0 0 8px rgba(255,255,255,.7); }
+  .imgen-bar.pulse i { animation:imgen-pulse 1.8s ease-in-out infinite; width:28%; }
+  .imgen-txt { display:flex; align-items:center; gap:8px; color:var(--lm-muted-fg); font-size:13px; font-variant-numeric:tabular-nums; }
+  .imgen-txt::before { content:""; width:14px; height:14px; flex:none; background:var(--lm-primary);
+    -webkit-mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M12 0c.9 6.6 4.5 10.200 12 12-7.500 1.800-11.100 5.400-12 12-.9-6.600-4.500-10.200-12-12 7.500-1.800 11.100-5.400 12-12z'/%3E%3C/svg%3E") center/contain no-repeat;
+    mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M12 0c.9 6.6 4.5 10.200 12 12-7.500 1.800-11.100 5.400-12 12-.9-6.600-4.500-10.200-12-12 7.500-1.800 11.100-5.400 12-12z'/%3E%3C/svg%3E") center/contain no-repeat;
+    animation:imgen-spin 4s ease-in-out infinite; }
   .imgen-txt b { color:var(--lm-fg); font-weight:500; }
-  @keyframes imgen-sweep { 0% { transform:translateX(-45%); } 100% { transform:translateX(45%); } }
-  @keyframes imgen-grid { 0% { background-position:0 0, 0 0; } 100% { background-position:0 22px, 22px 0; } }
-  @keyframes imgen-pulse { 0% { margin-left:-30%; } 100% { margin-left:100%; } }
-  @media (prefers-reduced-motion: reduce){ .imgen-sheen, .imgen-grid, .imgen-bar.pulse i, .spark.live, .lm-menu, #mp-list { animation:none; } }
+  .imgen-ask { color:var(--lm-muted-fg); font-size:13px; font-style:italic; max-width:min(360px,100%); display:-webkit-box; -webkit-line-clamp:3; -webkit-box-orient:vertical; overflow:hidden; }
+  .imgen-txt .sub { color:var(--lm-muted-fg); }
+  @keyframes imgen-in { from { opacity:0; transform:scale(.96); } to { opacity:1; transform:none; } }
+  @keyframes imgen-drift-a { 0% { transform:translate(0,0) scale(1); } 50% { transform:translate(38%,22%) scale(1.25); } 100% { transform:translate(12%,58%) scale(.9); } }
+  @keyframes imgen-drift-b { 0% { transform:translate(0,0) scale(1.1); } 50% { transform:translate(-42%,30%) scale(.85); } 100% { transform:translate(-18%,62%) scale(1.3); } }
+  @keyframes imgen-drift-c { 0% { transform:translate(0,0) scale(.9); } 50% { transform:translate(34%,-36%) scale(1.3); } 100% { transform:translate(58%,-8%) scale(1); } }
+  @keyframes imgen-twinkle { 0%, 100% { opacity:0; transform:scale(.2) rotate(-30deg); } 45% { opacity:1; transform:scale(1) rotate(0deg); } 60% { opacity:.9; transform:scale(.85) rotate(12deg); } 85% { opacity:0; transform:scale(.3) rotate(40deg); } }
+  @keyframes imgen-sweep { 0% { transform:translateX(-55%); } 60%, 100% { transform:translateX(55%); } }
+  @keyframes imgen-pulse { 0% { margin-left:-28%; } 100% { margin-left:100%; } }
+  @keyframes imgen-spin { 0%, 100% { transform:rotate(0) scale(1); } 50% { transform:rotate(180deg) scale(.7); } }
+  @media (prefers-reduced-motion: reduce){ .imgen-frame, .imgen-aura i, .imgen-sheen, .imgen-txt::before, .imgen-bar.pulse i, .spark.live, .lm-menu, #mp-list { animation:none; }
+    .imgen-stars span { animation:none; opacity:.8; } .imgen-sheen { display:none; } }
   /* the foot of a reply: a quiet row of actions, then the stats */
   .msg-foot { display:flex; gap:2px; align-items:center; margin-top:4px; min-height:36px; flex-wrap:wrap; }
   .msg.user .msg-foot { justify-content:flex-end; min-height:0; margin-top:2px; opacity:0; transition:opacity .15s; }
@@ -7378,14 +7405,14 @@ function chatToolHTML(t,content=""){
   try{ args=JSON.stringify(JSON.parse(args||"{}"),null,2); }catch(e){}
   const imgen=t.name==="generate_image"&&t.status==="running";
   const open=imgen||t.status==="asking"||t.status==="running"&&CS.showToolCallInProgress||(t.uiOpen??CS.showToolCallInProgress);
-  let ar=1; if(imgen) try{ const a=JSON.parse(t.args||"{}"); if(a.width>0&&a.height>0) ar=a.width/a.height; }catch(e){}
+  let ar=1, ask=""; if(imgen) try{ const a=JSON.parse(t.args||"{}"); if(a.width>0&&a.height>0) ar=a.width/a.height; ask=typeof a.prompt==="string"?a.prompt:""; }catch(e){}
   const asking=t.status==="asking", running=t.status==="running", bad=t.status==="error"||t.status==="denied";
   const stCls=asking||running?" live":bad?" err":"";
   return `<details class="tool${asking?" asking":""}" data-tid="${escA(t.id)}"${open?" open":""}><summary>${svgI("wrench")}<span class="tt"><b>${escH(toolTitle(t.name))}</b>`+
     `<span class="st${stCls}">${escH([TOOL_ST[t.status]||t.status,t.source].filter(Boolean).join(" · "))}</span></span>${running?'<span class="lm-spin"></span>':""}${svgI("chev","ico chev")}</summary>`+
-    (imgen?`<div class="imgen" data-tid="${escA(t.id)}"><div class="imgen-frame" style="--ar:${ar.toFixed(3)}"><img class="imgen-prev" alt=""><div class="imgen-grid"></div><div class="imgen-sheen"></div></div>
-      <div class="imgen-meta"><div class="imgen-bar pulse"><i></i></div><div class="imgen-txt">warming up…</div></div></div>`:"")+
-    (asking?`<div class="tbody"><div class="tlabel">The model wants to run this with:</div><pre>${escH(args)}</pre><div class="tool-ask">
+    (imgen?`<div class="imgen" data-tid="${escA(t.id)}"><div class="imgen-frame" style="--ar:${ar.toFixed(3)}"><div class="imgen-aura"><i></i><i></i><i></i><i></i></div><img class="imgen-prev" alt=""><div class="imgen-stars"><span></span><span></span><span></span><span></span><span></span><span></span></div><div class="imgen-sheen"></div><div class="imgen-bar pulse"><i></i></div></div>
+      <div class="imgen-txt"><b>Dreaming it up</b></div>${ask?`<div class="imgen-ask">${escH(ask)}</div>`:""}</div>`:"")+
+    (imgen?"":asking?`<div class="tbody"><div class="tlabel">The model wants to run this with:</div><pre>${escH(args)}</pre><div class="tool-ask">
       <button class="danger" data-perm="deny">Deny</button><span class="sp"></span><button class="tonal" data-perm="always">Always</button><button class="primary" data-perm="once">Allow</button></div></div>`
     :`<div class="tbody"><div class="tlabel mono">${escH(t.name)}</div><pre>${escH(args)}</pre>`+
       (t.result!=null?`<div class="tlabel">Result</div><pre${bad?' class="err"':""}>${escH(t.result)}</pre>`:"")+`</div>`)+
@@ -7990,11 +8017,12 @@ function chatImgenWatch(tid){
             img=box.querySelector(".imgen-prev"), frame=box.querySelector(".imgen-frame");
       if(d.busy&&d.steps>0||d.status==="completed"){
         const p=Math.min(1,d.progress||0); bar.classList.remove("pulse"); bar.querySelector("i").style.width=(p*100).toFixed(0)+"%";
-        txt.innerHTML=p>=1?`<b>decoding</b> · ${secs}s`:`step <b>${d.step}</b> of ${d.steps} · ${secs}s`;
+        const mood=p>=1?"Developing the picture":p<.3?"Sketching the shapes":p<.65?"Brushing in colour":"Polishing the details";
+        txt.innerHTML=`<b>${mood}</b><span class="sub">${p>=1?"":`step ${d.step} of ${d.steps} · `}${secs}s</span>`;
         if(d.image&&d.image!==img.dataset.last){ img.dataset.last=d.image; img.src="data:image/png;base64,"+d.image; img.classList.add("on"); frame.classList.add("has-preview"); seen++;
           if(p>=0.6) img.classList.add("sharp"); }
-      }else if(seen){ txt.innerHTML=`<b>finishing</b> · ${secs}s`; bar.querySelector("i").style.width="100%"; }
-      else txt.innerHTML=`<b>warming up</b> · ${secs}s`;
+      }else if(seen){ txt.innerHTML=`<b>Adding the last sparkle</b><span class="sub">${secs}s</span>`; bar.querySelector("i").style.width="100%"; }
+      else txt.innerHTML=`<b>${secs<6?"Dreaming it up":secs<20?"Gathering ideas":"Warming up the studio"}</b><span class="sub">${secs}s</span>`;
     }catch(e){}finally{ busy=false; }
   };
   tick(); timer=setInterval(tick,900);
