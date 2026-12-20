@@ -1024,7 +1024,16 @@
     mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M12 0c.9 6.6 4.5 10.200 12 12-7.500 1.800-11.100 5.400-12 12-.9-6.600-4.500-10.200-12-12 7.500-1.800 11.100-5.400 12-12z'/%3E%3C/svg%3E") center/contain no-repeat;
     animation:imgen-spin 4s ease-in-out infinite; }
   .imgen-txt b { color:var(--lm-fg); font-weight:500; }
-  .imgen-ask { color:var(--lm-muted-fg); font-size:13px; font-style:italic; max-width:min(360px,100%); display:-webkit-box; -webkit-line-clamp:3; -webkit-box-orient:vertical; overflow:hidden; }
+  /* what the model asked the image tool for, folded away until asked for */
+  .imgen-more { max-width:min(560px,100%); }
+  .imgen-more > summary { display:inline-flex; align-items:center; gap:4px; list-style:none; cursor:pointer; color:var(--lm-muted-fg); font-size:12px; font-weight:500;
+    height:28px; padding:0 10px 0 6px; border-radius:999px; background:var(--lm-highest); user-select:none; }
+  .imgen-more > summary::-webkit-details-marker { display:none; }
+  .imgen-more > summary:hover { color:var(--lm-fg); }
+  .imgen-more > summary .chev { width:16px; height:16px; transform:rotate(-90deg); transition:transform .2s ease; }
+  .imgen-more[open] > summary .chev { transform:none; }
+  .imgen-ask { color:var(--lm-fg); font-size:13px; line-height:1.5; margin:10px 2px 0; white-space:pre-wrap; overflow-wrap:anywhere; }
+  :root .lm .imgen .imgen-more pre { margin:10px 0 0; font-size:12px; color:var(--lm-muted-fg); background:var(--lm-highest); border-radius:12px; padding:10px 12px; overflow:auto; max-height:180px; }
   .imgen-txt .sub { color:var(--lm-muted-fg); }
   @keyframes imgen-in { from { opacity:0; transform:scale(.96); } to { opacity:1; transform:none; } }
   @keyframes imgen-drift-a { 0% { transform:translate(0,0) scale(1); } 50% { transform:translate(38%,22%) scale(1.25); } 100% { transform:translate(12%,58%) scale(.9); } }
@@ -7405,13 +7414,14 @@ function chatToolHTML(t,content=""){
   try{ args=JSON.stringify(JSON.parse(args||"{}"),null,2); }catch(e){}
   const imgen=t.name==="generate_image"&&t.status==="running";
   const open=imgen||t.status==="asking"||t.status==="running"&&CS.showToolCallInProgress||(t.uiOpen??CS.showToolCallInProgress);
-  let ar=1, ask=""; if(imgen) try{ const a=JSON.parse(t.args||"{}"); if(a.width>0&&a.height>0) ar=a.width/a.height; ask=typeof a.prompt==="string"?a.prompt:""; }catch(e){}
+  let ar=1, ask="", rest=""; if(imgen) try{ const a=JSON.parse(t.args||"{}"); if(a.width>0&&a.height>0) ar=a.width/a.height; ask=typeof a.prompt==="string"?a.prompt:"";
+    const o=Object.entries(a).filter(([k])=>!ask||k!=="prompt"); rest=o.map(([k,v])=>`${k}: ${typeof v==="string"?v:JSON.stringify(v)}`).join("\n"); }catch(e){ rest=t.args||""; }
   const asking=t.status==="asking", running=t.status==="running", bad=t.status==="error"||t.status==="denied";
   const stCls=asking||running?" live":bad?" err":"";
   return `<details class="tool${asking?" asking":""}" data-tid="${escA(t.id)}"${open?" open":""}><summary>${svgI("wrench")}<span class="tt"><b>${escH(toolTitle(t.name))}</b>`+
     `<span class="st${stCls}">${escH([TOOL_ST[t.status]||t.status,t.source].filter(Boolean).join(" · "))}</span></span>${running?'<span class="lm-spin"></span>':""}${svgI("chev","ico chev")}</summary>`+
     (imgen?`<div class="imgen" data-tid="${escA(t.id)}"><div class="imgen-frame" style="--ar:${ar.toFixed(3)}"><div class="imgen-aura"><i></i><i></i><i></i><i></i></div><img class="imgen-prev" alt=""><div class="imgen-stars"><span></span><span></span><span></span><span></span><span></span><span></span></div><div class="imgen-sheen"></div><div class="imgen-bar pulse"><i></i></div></div>
-      <div class="imgen-txt"><b>Dreaming it up</b></div>${ask?`<div class="imgen-ask">${escH(ask)}</div>`:""}</div>`:"")+
+      <div class="imgen-txt"><b>Dreaming it up</b></div><details class="imgen-more" data-tid="${escA(t.id)}"${t.uiPrompt?" open":""}><summary>${svgI("chev","ico chev")}<span>Prompt</span></summary>${ask?`<div class="imgen-ask">${escH(ask)}</div>`:""}${rest?`<pre>${escH(rest)}</pre>`:""}</details></div>`:"")+
     (imgen?"":asking?`<div class="tbody"><div class="tlabel">The model wants to run this with:</div><pre>${escH(args)}</pre><div class="tool-ask">
       <button class="danger" data-perm="deny">Deny</button><span class="sp"></span><button class="tonal" data-perm="always">Always</button><button class="primary" data-perm="once">Allow</button></div></div>`
     :`<div class="tbody"><div class="tlabel mono">${escH(t.name)}</div><pre>${escH(args)}</pre>`+
@@ -7578,6 +7588,7 @@ $("chat-log").addEventListener("click",async e=>{
   if(sum){   // a click on a thinking or tool box is the user's choice from then on
     const node=sum.closest(".msg"), m=node&&chatCur.messages[+node.dataset.i], d=sum.parentNode;
     if(m&&d.classList.contains("think")) m.thinkOpen=!d.open;
+    else if(m&&d.classList.contains("imgen-more")){ const t=(m.toolCalls||[]).find(x=>x.id===d.dataset.tid); if(t) t.uiPrompt=!d.open; }
     else if(m&&d.classList.contains("tool")){ const t=(m.toolCalls||[]).find(x=>x.id===d.dataset.tid); if(t) t.uiOpen=!d.open; }
     return;
   }
