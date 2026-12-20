@@ -268,6 +268,7 @@ async def lifespan(app: FastAPI):
                                        if i.get("alias") and not i.get("embeddings")), None),
     })
     runner = asyncio.create_task(scheduler.loop())
+    updates = asyncio.create_task(_updates_loop())
     print(f"NeuralDeck on http://{config.DECK_HOST}:{config.DECK_PORT}", flush=True)
     _bootstrap_admin()
     note = await asyncio.to_thread(fans.restore)     # the fan driver forgets its setup on reboot
@@ -276,6 +277,7 @@ async def lifespan(app: FastAPI):
     yield
     task.cancel()
     runner.cancel()
+    updates.cancel()
     await asyncio.to_thread(mcphost.shutdown)       # close the browsers the deck started
 
 
@@ -3403,25 +3405,102 @@ async def hf_download(body: dict):
                          "target": job["target"], "position": len(download_queue)})
 
 
+UPDATES_FILE = config.DATA_DIR / "model_updates.json"
+UPDATES_EVERY = 24 * 3600
+_updates_lock = asyncio.Lock()
+
+
+def _updates_run(token) -> list:
+    found = models.discover()
+    rows = hfupdates.check(found, {m["root"] for m in found}, token)
+    kinds = {(m["path"] if os.path.isdir(m["path"]) else os.path.dirname(m["path"])): m.get("format")
+             for m in found}
+    order = {"update": 0, "current": 1, "unknown": 2}
+    return sorted(({**r, "format": kinds.get(r["folder"], "gguf")} for r in rows),
+                  key=lambda r: (order[r["state"]], r["name"].lower()))
+
+
+def _updates_last() -> dict:
+    """The last check's result: {"checked_at", "models"}, or {} before any."""
+    try:
+        data = json.loads(UPDATES_FILE.read_text(encoding="utf-8"))
+        return data if isinstance(data, dict) and isinstance(data.get("models"), list) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def _updates_keep(rows: list) -> dict:
+    data = {"checked_at": int(time.time()), "models": rows}
+    try:
+        tmp = UPDATES_FILE.with_suffix(".tmp")
+        tmp.write_text(json.dumps(data), encoding="utf-8")
+        os.replace(tmp, UPDATES_FILE)
+    except OSError as e:
+        print(f"[updates] could not write {UPDATES_FILE}: {e}", flush=True)
+    return data
+
+
+def _updates_token():
+    """For the daily check, which no one is signed in for: a Hugging Face
+    token an administrator saved, so gated repositories can be read."""
+    for u in users.list_users():
+        if u.get("role") == "admin":
+            hf = users.hf_token(u.get("name") or "")
+            if hf and hf.get("token"):
+                return hf["token"]
+    return None
+
+
+async def _updates_loop():
+    """Once a day (Settings → Models), and soon after a start when the last
+    check is older than that."""
+    await asyncio.sleep(120)
+    while True:
+        try:
+            due = (_updates_last().get("checked_at") or 0) + UPDATES_EVERY - time.time()
+            if config.MODEL_UPDATE_CHECK and due <= 0:
+                try:
+                    from huggingface_hub import HfApi  # noqa: F401
+                except Exception:
+                    due = UPDATES_EVERY                    # nothing to ask with
+                else:
+                    async with _updates_lock:
+                        rows = await asyncio.to_thread(
+                            lambda: _updates_run(_updates_token()))
+                        await asyncio.to_thread(_updates_keep, rows)
+                    n = sum(r["state"] == "update" for r in rows)
+                    print(f"[updates] daily check: {n} of {len(rows)} models have newer files", flush=True)
+                    due = UPDATES_EVERY
+        except asyncio.CancelledError:
+            raise
+        except Exception as e:
+            print(f"[updates] daily check failed: {type(e).__name__}: {e}", flush=True)
+            due = 3600                                     # try again in an hour
+        await asyncio.sleep(min(max(due, 60), 3600))       # short naps: the switch may change
+
+
 @app.post("/api/hf/updates")
 async def hf_updates(request: Request):
-    """Compare every downloaded model with its repository on Hugging Face.
-    Asked for, never automatic: it sends the names of the models here."""
+    """Compare every downloaded model with its repository on Hugging Face,
+    now. It sends the names of the models here. The same check also runs
+    once a day when that is switched on."""
     _require_hf()
     hf = await asyncio.to_thread(users.hf_token, _user(request).get("name") or "")
-
-    def run():
-        found = models.discover()
-        rows = hfupdates.check(found, {m["root"] for m in found}, hf["token"] if hf else None)
-        kinds = {(m["path"] if os.path.isdir(m["path"]) else os.path.dirname(m["path"])): m.get("format")
-                 for m in found}
-        return [{**r, "format": kinds.get(r["folder"], "gguf")} for r in rows]
     try:
-        rows = await asyncio.to_thread(run)
+        async with _updates_lock:
+            rows = await asyncio.to_thread(_updates_run, hf["token"] if hf else None)
+            data = await asyncio.to_thread(_updates_keep, rows)
     except Exception as e:
         raise HTTPException(502, f"the check did not finish: {type(e).__name__}: {e}")
-    order = {"update": 0, "current": 1, "unknown": 2}
-    return {"models": sorted(rows, key=lambda r: (order[r["state"]], r["name"].lower()))}
+    return {**data, "daily": config.MODEL_UPDATE_CHECK}
+
+
+@app.get("/api/hf/updates")
+async def hf_updates_last():
+    """What the last check found, without asking Hugging Face again."""
+    data = await asyncio.to_thread(_updates_last)
+    return {"checked_at": data.get("checked_at"), "models": data.get("models") or [],
+            "daily": config.MODEL_UPDATE_CHECK}
 
 
 def _dir_bytes(path) -> int:

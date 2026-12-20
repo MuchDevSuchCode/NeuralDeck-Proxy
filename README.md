@@ -760,6 +760,15 @@ which have newer files there. **Update** downloads just the changed
 files again, over the old ones, into the folder the model is in. Stop
 the model first if it is running.
 
+The same check runs by itself once a day (and shortly after a start,
+when the last one is more than a day old). When it finds newer files,
+the dashboard shows a notice naming the models; **Show** opens the
+list with its Update buttons. A notice is shown once per finding in
+each browser and returns only when something else changes. **Check
+Models for Updates Daily** in Settings → Models turns the daily check
+off, leaving only the button. The last result is kept in
+`model_updates.json`.
+
 * A file counts as changed when the repository now holds different
   content under the same name. Model cards, licences and pictures are
   not counted.
@@ -2298,6 +2307,7 @@ neuraldeck/
 ├── workspace/<account>/   ← code projects (one folder each), .pkgs/ (pip installs), .sql/ (scratch databases)
 ├── tasks/<account>.json   ← scheduled prompts
 ├── bench.jsonl            ← benchmark history (newest 5,000 runs)
+├── model_updates.json     ← what the last check of downloaded models against Hugging Face found
 ├── bench_baselines.json   ← which row of each model the Benchmarks tab compares the others with
 ├── last-model.txt         ← the last model launched
 ├── logs/
@@ -2359,7 +2369,7 @@ a view the account lacks answers 403.
 | `POST /api/bench/baseline` | mark a model's baseline row: `{"model", "backend", "spec", "power"}`, or `{"model", "clear": true}` |
 | `GET /api/hf/search`, `/api/hf/files`, `/api/hf/card` | Hugging Face search, file lists and model-card descriptions (`format=gguf\|hf`) |
 | `POST /api/hf/download`, `GET /api/hf/status`, `POST /api/hf/cancel` | the download queue (`"into": <folder>` on a download puts the files back into a model's own folder) |
-| `POST /api/hf/updates` | compare every downloaded model with its repository: `{"models": [{"name", "repo", "state": "current"\|"update"\|"unknown", "changed", "note"}]}` |
+| `POST /api/hf/updates`, `GET /api/hf/updates` | compare every downloaded model with its repository now; what the last check (this or the daily one) found: `{"checked_at", "daily", "models": [{"name", "repo", "state": "current"\|"update"\|"unknown", "changed", "note"}]}` |
 | `GET /api/remotes`, `POST /api/remotes`, `PUT /api/remotes/{id}`, `DELETE /api/remotes/{id}`, `POST /api/remotes/test`, `POST /api/remotes/{id}/check` | remote servers (admin): list, add (`{"name", "url", "api_key", "enabled"}`), change, remove, try an address before saving, ask one again for its models |
 | `GET /api/routing`, `POST /api/routing/aliases`, `DELETE /api/routing/aliases/{name}`, `POST /api/routing/routers`, `DELETE /api/routing/routers/{name}`, `POST /api/routing/autoload`, `POST /api/routing/test` | routing (admin): everything at once; save or remove an alias or a router; load on request and the MCP switch (`{"enabled", "evict", "timeout", "pinned", "mcp_manage", "list_unloaded"}`); which model a request would go to |
 | `GET /api/usage?days=N` | the token tally (admin): totals, per day, per caller and per model |

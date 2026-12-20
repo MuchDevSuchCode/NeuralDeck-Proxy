@@ -2173,7 +2173,7 @@ input:user-invalid { border-color:var(--critical); }
       <button id="hfs-trending" onclick="hfSetSort('trending')">🔥 Trending</button>
       <button id="hfs-downloads" onclick="hfSetSort('downloads')">⬇ Top Downloads</button>
       <button id="hfs-likes" onclick="hfSetSort('likes')">♥ Most Liked</button>
-      <button id="hfs-updates" onclick="hfUpdates()" title="Compare the models on this machine with their repositories on Hugging Face. Sends their names to huggingface.co">⟳ Check My Models for Updates</button>
+      <button id="hfs-updates" onclick="hfUpdates()" title="Compare the models on this machine with their repositories on Hugging Face, now. Sends their names to huggingface.co. The same check runs once a day unless that is switched off in Settings, Models">⟳ Check My Models for Updates</button>
       <span class="hf-fmt" role="group" aria-label="Model format">
         <button id="hff-gguf" onclick="hfSetFormat('gguf')" title="GGUF files for llama.cpp">GGUF</button>
         <button id="hff-hf" onclick="hfSetFormat('hf')" title="safetensors repos for vLLM — downloaded whole">vLLM (safetensors)</button>
@@ -3314,9 +3314,15 @@ async function hfUpdates(){
   $("hf-results").innerHTML='<div class="advisory">Asking Hugging Face about each downloaded model…</div>';
   let d; try{ d=await api("/api/hf/updates","POST",{},{quiet:true}); }
   catch(e){ $("hf-results").innerHTML=`<div class="advisory" style="color:var(--critical)">${escH(e.message||"the check failed")}</div>`; return; }
+  hfUpdShow(d); hfUpdSeen(d.models);
+}
+// the result table, for a check made now or the daily one's last result
+function hfUpdShow(d){
+  hfTipHide(); hfFilesSeq++; $("hf-files").style.display="none"; $("hf-results").style.display="block";
   hfUpd=d.models;
   const n=hfUpd.filter(r=>r.state==="update").length;
-  $("hf-results").innerHTML=`<div class="advisory">${n?`${n} model${n===1?" has":"s have"} newer files on Hugging Face.`:"No downloaded model has newer files on Hugging Face."} `
+  const when=d.checked_at?`Checked ${new Date(d.checked_at*1000).toLocaleString([], {dateStyle:"medium",timeStyle:"short"})}${d.daily?", and again every day":""}. `:"";
+  $("hf-results").innerHTML=`<div class="advisory">${when}${n?`${n} model${n===1?" has":"s have"} newer files on Hugging Face.`:"No downloaded model has newer files on Hugging Face."} `
     +`Model cards and licences are not counted. Updating downloads the changed files again, over the old ones.</div>`
     +`<div class="tblwrap"><table><thead><tr><th>Model</th><th>Repository</th><th>Status</th><th></th></tr></thead><tbody>`
     +hfUpd.map((r,i)=>`<tr><td><b>${escH(r.name)}</b></td><td>${r.repo?`<code>${escH(r.repo)}</code>`:'<span class="sub">unknown</span>'}</td>`
@@ -3324,6 +3330,24 @@ async function hfUpdates(){
           :r.state==="current"?'<span class="rs-dot ok"></span>up to date':`<span class="rs-dot"></span><span class="sub">${escH(r.note)}</span>`}</td>`
       +`<td>${r.state==="update"?`<button class="primary" data-upd="${i}">Update</button>`:""}</td></tr>`).join("")+`</tbody></table></div>`;
 }
+// The daily check's notice. One popup per finding: what was announced is
+// remembered in this browser, so it returns only when something else changes.
+const hfUpdSig=rows=>rows.filter(r=>r.state==="update").map(r=>r.folder+"|"+r.changed.join(",")).sort().join("\n");
+function hfUpdSeen(rows){ try{ localStorage.setItem("nd-upd-seen",hfUpdSig(rows)); }catch(e){} }
+let hfUpdToast=null;
+async function hfUpdNotify(){
+  if(document.hidden||!canView("dash"))return;
+  let d; try{ d=await api("/api/hf/updates","GET",undefined,{quiet:true}); }catch(e){ return; }
+  const ups=(d.models||[]).filter(r=>r.state==="update"), sig=hfUpdSig(d.models||[]);
+  let seen=""; try{ seen=localStorage.getItem("nd-upd-seen")||""; }catch(e){}
+  if(!ups.length||sig===seen||(hfUpdToast&&hfUpdToast.isConnected))return;
+  const names=ups.slice(0,3).map(r=>r.name).join(", ")+(ups.length>3?` and ${ups.length-3} more`:"");
+  hfUpdToast=toast(`${ups.length===1?"A downloaded model has":ups.length+" downloaded models have"} newer files on Hugging Face: ${names}`,"",
+    {ms:0, actionLabel:"Show", action:()=>{ hfUpdSeen(d.models); setView("dash"); hfUpdShow(d); $("hf-results").scrollIntoView({block:"center"}); }});
+  hfUpdToast.querySelector('button[aria-label="Dismiss"]').addEventListener("click",()=>hfUpdSeen(d.models));
+}
+setTimeout(hfUpdNotify,4000); setInterval(hfUpdNotify,30*60*1000);
+document.addEventListener("visibilitychange",()=>{ if(!document.hidden) hfUpdNotify(); });
 $("hf-results").addEventListener("click",async e=>{
   const b=e.target.closest("button[data-upd]"); if(!b) return;
   const r=hfUpd[+b.dataset.upd];

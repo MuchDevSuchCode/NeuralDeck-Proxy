@@ -58,6 +58,11 @@ SCHEMA = [
     _f("download_dir", "Download Directory", "dir", "Models",
        "Where the Hugging Face downloader puts new models. Usually the "
        "first model directory."),
+    _f("model_update_check", "Check Models for Updates Daily", "bool", "Models",
+       "Once a day, compare the downloaded models with their repositories "
+       "on Hugging Face and show a notice in the dashboard when one has "
+       "newer files. This sends the names of your models to "
+       "huggingface.co. Off: only the downloader's button checks."),
 
     # ── Backends ──────────────────────────────────────────────────────────
     _f("backends", "llama-server Builds", "map", "Backends",
@@ -404,6 +409,7 @@ ATTR = {
     "brave_api_key": "BRAVE_API_KEY", "searxng_url": "SEARXNG_URL",
     "github_token": "GITHUB_TOKEN", "comfy_workflow": "COMFY_WORKFLOW",
     "sandbox_installs": "SANDBOX_INSTALLS", "git_push": "GIT_PUSH",
+    "model_update_check": "MODEL_UPDATE_CHECK",
     "ha_url": "HA_URL", "ha_token": "HA_TOKEN", "smtp_host": "SMTP_HOST",
     "browser_sessions": "BROWSER_SESSIONS", "context7_enabled": "CONTEXT7_ENABLED",
     "context7_api_key": "CONTEXT7_API_KEY",

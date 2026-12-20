@@ -273,6 +273,8 @@ def _compute(src: dict = None, make_dirs: bool = True) -> dict:
     # the coding tools: pip/npm installs in the sandbox, and whether git may push
     SANDBOX_INSTALLS = _bool("sandbox_installs", True)
     GIT_PUSH = _bool("git_push", False)
+    # once a day, ask Hugging Face whether downloaded models have newer files
+    MODEL_UPDATE_CHECK = _bool("model_update_check", True)
     COMFY_WORKFLOW = str(get("comfy_workflow", "") or "").strip()
     HA_URL = str(get("ha_url", "") or "").strip()
     HA_TOKEN = str(get("ha_token", "") or "").strip()
@@ -521,6 +523,7 @@ def _compute(src: dict = None, make_dirs: bool = True) -> dict:
         'GITHUB_TOKEN': GITHUB_TOKEN,
         'SANDBOX_INSTALLS': SANDBOX_INSTALLS,
         'GIT_PUSH': GIT_PUSH,
+        'MODEL_UPDATE_CHECK': MODEL_UPDATE_CHECK,
         'COMFY_WORKFLOW': COMFY_WORKFLOW,
         'HA_URL': HA_URL,
         'HA_TOKEN': HA_TOKEN,
