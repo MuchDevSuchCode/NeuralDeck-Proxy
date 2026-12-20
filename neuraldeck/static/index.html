@@ -285,6 +285,7 @@
   .abl-bar i { display:block; height:100%; background:var(--cyan); transition:width .6s ease; }
   .abl-bar.busy i { background:linear-gradient(90deg, var(--cyan), color-mix(in srgb, var(--cyan) 40%, transparent), var(--cyan)); background-size:200% 100%; animation:abl-flow 1.6s linear infinite; }
   @keyframes abl-flow { to { background-position:-200% 0; } }
+  .abl-job code, .abl-job h3 .sub { overflow-wrap:anywhere; }
   .abl-acts { display:flex; gap:8px; flex-wrap:wrap; margin-top:10px; align-items:center; }
   .abl-log { margin-top:10px; } .abl-log pre { max-height:260px; overflow:auto; font-size:11px; margin:6px 0 0; white-space:pre-wrap; overflow-wrap:anywhere; }
   .abl-job table td.num, .abl-job table th.num { text-align:right; font-variant-numeric:tabular-nums; }
