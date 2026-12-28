@@ -7861,22 +7861,34 @@ function chatUserContent(m,blind,imgTool=false){
 function chatIdentity(model){
   if(!model)return "";
   const c=chatCloud.get(model);
-  return c?`You are the model "${model}", a hosted model served by ${c.remote}. You are not running on this machine: the models the deck tools report as loaded here are other models, not you.`
-    :`You are the model "${model}", served on this machine by NeuralDeck.`;
+  return (c?`You are the model "${model}", a hosted model served by ${c.remote}. You are not running on this machine: the models the deck tools report as loaded here are other models, not you.`
+    :`You are the model "${model}", running on this machine and served by NeuralDeck. You are not a hosted model.`);
 }
 function chatApiMessages(msgs,model){
+  let mixed=false;
   const out=[], sys=[chatSystemText(),chatIdentity(model)].filter(Boolean).join("\n\n"), blind=chatBlind(model), imgTool=blind&&chatImageToolOn(model);
   if(sys) out.push({role:"system",content:sys});
   for(const m of msgs){
     if(m.role==="user"){ out.push({role:"user",content:chatUserContent(m,blind,imgTool)}); continue; }
     const sp=chatSplitThink(m.content||""), a={role:"assistant",content:sp.content};
-    const think=((m.think||"")+sp.think).trim();
+    // another model's reasoning means nothing to this one
+    const other=m.model&&model&&m.model!==model; mixed=mixed||other;
+    const think=other?"":((m.think||"")+sp.think).trim();
     if(think&&!CS.excludeReasoningFromContext) a.reasoning_content=think;
     if(m.toolCalls&&m.toolCalls.length){
       a.tool_calls=m.toolCalls.map(t=>({id:t.id,type:"function",function:{name:t.name,arguments:t.args||"{}"}}));
       out.push(a);
       for(const t of m.toolCalls) out.push({role:"tool",tool_call_id:t.id,content:String(t.result??"(no result)")});
     }else if(a.content||a.reasoning_content&&m===msgs[msgs.length-1]) out.push(a);
+  }
+  if(mixed){
+    // The chat holds replies another model wrote, which this one would
+    // read as its own words ("I am Claude…") and carry on as. Said beside
+    // the newest question, where it is heeded; a marker on the old replies
+    // themselves gets copied into the new one.
+    const note=`(App note, not from the user: the model answering now is "${model}". Some earlier replies in this conversation were written by other models; what they said about themselves does not describe you.)`;
+    const u=out.findLast(x=>x.role==="user");
+    if(u){ if(typeof u.content==="string") u.content+="\n\n"+note; else if(Array.isArray(u.content)) u.content=[...u.content,{type:"text",text:note}]; }
   }
   return out;
 }
