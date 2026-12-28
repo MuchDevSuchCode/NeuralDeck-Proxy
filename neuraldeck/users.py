@@ -201,6 +201,11 @@ def delete(name: str, by: str) -> None:
         _write(FILE, [u for u in users if u.get("name") != name])
     drop_user_sessions(name)
     set_hf_token(name, None)
+    try:
+        from . import cloud
+        cloud.forget_user(name)
+    except OSError:
+        pass
     forget_presence(name)
 
 

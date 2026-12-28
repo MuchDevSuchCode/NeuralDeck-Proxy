@@ -2187,6 +2187,24 @@ input:user-invalid { border-color:var(--critical); }
       <button class="primary" onclick="hfSave()">Save Token</button>
       <button class="danger" id="hf-del" onclick="hfDrop()" hidden>Remove</button>
     </div>
+    <h3 class="dlg-h" style="margin-top:14px">Cloud Models <span class="meta" id="cp-state"></span></h3>
+    <div class="advisory" style="margin:0 0 10px">
+      Your own API keys for OpenAI, Claude and Gemini. With a key saved, that provider's models are in Lumen's model picker
+      for you, and behind your account's proxy token. A message to one leaves this machine: it goes to the provider, with
+      the whole conversation, and is billed to your key. Only your account can use your keys, and nobody can read one
+      back here, you included. A Claude Max, Ultra or Team plan includes monthly API credits you can claim for a key.
+    </div>
+    <div id="cp-rows"></div>
+    <h3 class="dlg-h" style="margin-top:14px">Claude Code <span class="meta" id="cc-state"></span></h3>
+    <div class="advisory" style="margin:0 0 10px">
+      Lets a model in Lumen ask Claude through the Claude Code program on this machine, signed in as you, on your own
+      Claude plan (the <code>claude_code</code> tool). Lumen asks you before each call. Claude gets only what the model
+      puts in its question, and has no access to this machine's files or shell.
+      <span id="cc-help"></span>
+    </div>
+    <div class="tok-new" style="flex-wrap:wrap; margin-top:0" id="cc-acts">
+      <button onclick="cpLoad(true)">Check Again</button>
+    </div>
   <div id="users-panel" class="dlg-sec" hidden>
     <h3 class="dlg-h">Users <span class="meta" id="users-count"></span></h3>
     <div class="advisory" style="margin:0 0 10px">
@@ -5382,6 +5400,7 @@ function acctOpen(which){
   const d=$("acct-dialog"); if(!d.open)d.showModal();
   usersLoad().then(()=>{ if(which==="users"&&ME.role==="admin") $("users-panel").scrollIntoView({block:"start"}); });
   if(which==="acct") $("pw-cur").focus();
+  cpLoad();
   if(which==="mail") setTimeout(()=>{ $("mail-state").closest("h3").scrollIntoView({block:"start"}); $("mail-addr").focus(); },50);
   if(which==="google") setTimeout(()=>{ $("g-state").closest("h3").scrollIntoView({block:"start"}); },50);
   hfLoad(); mailLoad(); gLoad();
@@ -5438,6 +5457,40 @@ async function mailDrop(){
 function hfRender(d){
   $("hf-state").textContent=d.set?`SET · ${d.hint}${d.hf_user?" · "+d.hf_user:""}`:"NOT SET";
   $("hf-state").className="meta "+(d.set?"on":"open"); $("hf-del").hidden=!d.set;
+}
+// cloud provider keys and the Claude Code sign-in (cloud.py, claudecode.py)
+function cpRender(d){
+  const ps=d.providers||[], n=ps.filter(p=>p.set).length;
+  $("cp-state").textContent=n?`${n} KEY${n>1?"S":""} SAVED`:"NO KEYS"; $("cp-state").className="meta "+(n?"on":"open");
+  $("cp-rows").innerHTML=ps.map(p=>`<div class="tok-new" style="flex-wrap:wrap; margin-top:6px">
+      <b style="min-width:70px">${escH(p.label)}</b>
+      <input class="pl-input" type="password" id="cp-key-${p.id}" placeholder="${p.set?"Saved "+escA(p.hint)+" · paste a new key to replace it":"API key from "+escA(p.keys_url)}"
+        autocomplete="off" spellcheck="false" aria-label="${escA(p.label)} API key" style="min-width:260px; flex:1" onkeydown="if(event.key==='Enter')cpSave('${p.id}')">
+      <button class="primary" onclick="cpSave('${p.id}')">Save</button>
+      ${p.set?`<button class="danger" onclick="cpDrop('${p.id}','${escA(p.label)}')">Remove</button>`:""}
+      <span class="sub" style="flex-basis:100%${p.set&&p.ok===false?"; color:var(--critical)":""}">${
+        !p.set?"":p.ok===false?escH(p.error||"not working"):p.models!=null?`${p.models} model${p.models===1?"":"s"} in your picker`:"saved"}</span>
+    </div>`).join("");
+  const c=d.claude_code;
+  if(c){
+    $("cc-state").textContent=!c.installed?"NOT INSTALLED":c.signed_in?`SIGNED IN${c.plan?" · "+String(c.plan).toUpperCase():""}`:"NOT SIGNED IN";
+    $("cc-state").className="meta "+(c.signed_in?"on":"open");
+    $("cc-help").innerHTML=!c.installed?"<br>Claude Code is not installed on this machine (Settings → Tool Integrations names the program)."
+      :c.shared?"<br>Your account uses this machine's own Claude Code sign-in."
+      :c.signed_in?"":`<br>To sign in, run this once in a terminal on this machine and follow its link. It is Claude Code's own sign-in; the dashboard never sees it:<br><code style="overflow-wrap:anywhere">${escH(c.login_command||"")}</code>`;
+  }
+}
+async function cpLoad(fresh){ try{ cpRender(await api("/api/me/providers"+(fresh?"?fresh=1":""),"GET",undefined,{quiet:true})); }catch(e){} }
+async function cpSave(id){
+  const el=$("cp-key-"+id), v=el.value.trim(); if(!v){ el.focus(); return; }
+  let d; try{ d=await api("/api/me/providers/"+id,"PUT",{key:v}); }catch(e){ return; }
+  const p=d.providers.find(x=>x.id===id); toast(`${p.label} key saved: ${p.models} models`,"ok");
+  cpLoad(); chatStoppedLoad(true);
+}
+async function cpDrop(id,label){
+  if(!confirm(`Remove your ${label} key? Its models leave your picker.`))return;
+  try{ await api("/api/me/providers/"+id,"DELETE"); }catch(e){ return; }
+  toast(`${label} key removed`,"ok"); cpLoad(); chatStoppedLoad(true);
 }
 async function hfLoad(){ try{ hfRender(await api("/api/me/hf-token","GET",undefined,{quiet:true})); }catch(e){} }
 async function hfSave(){
@@ -6951,8 +7004,14 @@ function templateThinks(t){
 const chatCaps={}; let chatCapsPending=new Set();
 function chatHeaders(){ return CS.apiKey?{Authorization:"Bearer "+CS.apiKey}:{}; }
 async function chatFetchCaps(inst){
-  const key=inst.alias+"|"+inst.port+"|"+inst.pid;
+  const key=inst.alias+"|"+inst.port+"|"+inst.pid+(inst.cloud?"|"+inst.cloud:"");
   if(chatCaps[inst.alias]&&chatCaps[inst.alias].key===key||chatCapsPending.has(key)||chatCapsPending.has(key+"!"))return;
+  if(inst.cloud){   // a hosted model: nothing to ask; its provider said what it takes
+    const c=chatCloud.get(inst.alias)||{};
+    chatCaps[inst.alias]={key, kind:"", remote:inst.remote||"", cloud:inst.cloud, spec:false, ctx:c.ctx||null,
+      vision:!!c.vision, audio:false, video:false, tools:true, reasoning:false, params:{}, build:""};
+    return;
+  }
   chatCapsPending.add(key);
   const c={key, kind:instKind(inst), remote:inst.remote||"", spec:!!(inst.spec||inst.draft_model), ctx:inst.ctx_per_req||inst.ctx_total};
   try{
@@ -6984,6 +7043,9 @@ const chatInst=name=>chatInsts.find(i=>i.alias===name);
 // Models on disk that are stopped but would be loaded by a request for
 // them (Settings → Routing → Load on Request), from the proxy's list
 let chatStopped=new Map(), chatStoppedAt=0, chatSizes=new Map();
+// This account's cloud models (its own API keys, Account dialog): listed
+// like served ones, and answered by the provider
+let chatCloud=new Map();
 // the picker's row extras: size on disk, and what the model can do (asked
 // of a running model; read from its files for a stopped one)
 const mpSize=n=>{ const g=chatSizes.get(n); return g?`<span class="mp-size" title="Size on disk">${g>=100?Math.round(g):g.toFixed(1)} GB</span>`:""; };
@@ -7004,7 +7066,9 @@ async function chatStoppedLoad(force){
     const resize=[...sizes].join()!==[...chatSizes].join(); chatSizes=sizes;
     const next=new Map(data.filter(m=>m.neuraldeck&&m.neuraldeck.loads_on_request&&!m.neuraldeck.embedding)
       .map(m=>[m.id,m.neuraldeck]));
-    if([...next.keys()].join("\n")!==[...chatStopped.keys()].join("\n")||resize){ chatStopped=next; chatModelSig=""; chatUpdateModels(chatInsts); }
+    const cloud=new Map(data.filter(m=>m.neuraldeck&&m.neuraldeck.kind==="cloud").map(m=>[m.id,{...m.neuraldeck,remote:m.remote}]));
+    const recloud=[...cloud.keys()].join("\n")!==[...chatCloud.keys()].join("\n"); chatCloud=cloud;
+    if([...next.keys()].join("\n")!==[...chatStopped.keys()].join("\n")||resize||recloud){ chatStopped=next; chatModelSig=""; chatUpdateModels(chatInsts); }
   }catch(e){}
 }
 function mpCurrent(){
@@ -7013,10 +7077,12 @@ function mpCurrent(){
   return names.includes(CS.lastModel)||chatStopped.has(CS.lastModel)?CS.lastModel:(names[0]||"");
 }
 function chatUpdateModels(instances){
-  chatInsts=(instances||[]).filter(i=>i.alias&&!i.embeddings);
+  chatInsts=(instances||[]).filter(i=>i.alias&&!i.embeddings&&!i.cloud);
+  for(const [id,c] of chatCloud) if(!chatInsts.some(i=>i.alias===id))
+    chatInsts.push({alias:id, cloud:c.provider, remote:c.remote, port:null, pid:null, ctx_total:c.ctx||null});
   for(const i of chatInsts) chatFetchCaps(i);
   if(curView==="chat") chatStoppedLoad();
-  const sig=chatInsts.map(i=>i.alias+(chatCaps[i.alias]?"+":"")).join("\n")+"|"+mpCurrent()+"|"+chatStopped.size;
+  const sig=chatInsts.map(i=>i.alias+(chatCaps[i.alias]?"+":"")).join("\n")+"|"+mpCurrent()+"|"+chatStopped.size+"|"+chatCloud.size;
   if(sig!==chatModelSig){ chatModelSig=sig; mpRender();
     if(chatReady&&chatCur&&!chatCur.messages.length) chatRenderLog();
     if(chatReady) chatComposerSync(); }

@@ -169,7 +169,7 @@ cd NeuralDeck-Proxy
       <nav class="sidebar" aria-label="Documentation sections">
         <button id="contents" aria-expanded="false" aria-controls="toc" hidden>Contents <span aria-hidden="true">⌄</span></button>
         <div id="toc">
-<ul class="toc"><li><a href="#quick-start">Quick start</a></li><li><a href="#how-it-fits-together">How it fits together</a></li><li><a href="#requirements">Requirements</a></li><li><a href="#install">Install</a><ul><li><a href="#with-the-installer-recommended">With the installer (recommended)</a></li><li><a href="#ubuntu">Ubuntu</a></li><li><a href="#version">Version</a></li><li><a href="#manually-or-into-an-existing-environment">Manually, or into an existing environment</a></li><li><a href="#updating">Updating</a></li></ul></li><li><a href="#backends-llamacpp-vllm-and-crucible">Backends: llama.cpp, vLLM and Crucible</a><ul><li><a href="#llamacpp-builds">llama.cpp builds</a></li><li><a href="#vllm">vLLM</a></li><li><a href="#crucible">Crucible</a></li></ul></li><li><a href="#the-dashboard">The dashboard</a><ul><li><a href="#signing-in-and-accounts">Signing in and accounts</a></li><li><a href="#dashboard-panels">Dashboard panels</a></li><li><a href="#launching-a-model">Launching a model</a></li><li><a href="#servers-and-logs">Servers and logs</a></li></ul></li><li><a href="#getting-models">Getting models</a><ul><li><a href="#the-hugging-face-downloader">The Hugging Face downloader</a></li><li><a href="#checking-downloaded-models-for-updates">Checking downloaded models for updates</a></li><li><a href="#adding-models-by-hand">Adding models by hand</a></li><li><a href="#mmproj-files-which-and-when">mmproj files: which and when</a></li></ul></li><li><a href="#choosing-a-quantisation">Choosing a quantisation</a><ul><li><a href="#chat-tools">Chat tools</a></li></ul></li><li><a href="#image-generation">Image generation</a></li><li><a href="#prompt-lab">Prompt Lab</a></li><li><a href="#benchmarks">Benchmarks</a><ul><li><a href="#code-benchmark">Code benchmark</a></li></ul></li><li><a href="#music">Music</a><ul><li><a href="#matching-a-song-and-song-analysis">Matching a song, and song analysis</a></li><li><a href="#setting-it-up">Setting it up</a></li></ul></li><li><a href="#abliteration">Abliteration</a></li><li><a href="#android-app">Android app</a></li><li><a href="#using-the-proxy">Using the proxy</a><ul><li><a href="#endpoints">Endpoints</a></li><li><a href="#ollama-clients">Ollama clients</a></li><li><a href="#mcp-server">MCP server</a></li><li><a href="#how-model-is-matched">How model is matched</a></li><li><a href="#examples">Examples</a></li></ul></li><li><a href="#how-to-recipes">How-to recipes</a></li><li><a href="#settings-reference">Settings reference</a><ul><li><a href="#models">Models</a></li><li><a href="#backends">Backends</a></li><li><a href="#launch-defaults">Launch defaults</a></li><li><a href="#vllm-1">vLLM</a></li><li><a href="#sampling">Sampling</a></li><li><a href="#chat-tools-1">Chat tools</a></li><li><a href="#image-generation-1">Image generation</a></li><li><a href="#music-1">Music</a></li><li><a href="#abliteration-1">Abliteration</a></li><li><a href="#tool-integrations">Tool integrations</a></li><li><a href="#ports">Ports</a></li><li><a href="#speech--video">Speech &amp; video</a></li><li><a href="#proxy">Proxy</a></li><li><a href="#importing-and-exporting-settings">Importing and exporting settings</a></li><li><a href="#remote-servers">Remote servers</a></li><li><a href="#usage">Usage</a></li><li><a href="#routing">Routing</a></li><li><a href="#fans">Fans</a></li><li><a href="#proxy-auth-tokens">Proxy auth tokens</a></li><li><a href="#dashboard">Dashboard</a></li><li><a href="#optional-services">Optional services</a></li><li><a href="#validation-and-safety">Validation and safety</a></li></ul></li><li><a href="#configuring-without-the-page">Configuring without the page</a><ul><li><a href="#settings-not-on-the-page">Settings not on the page</a></li></ul></li><li><a href="#command-line">Command line</a></li><li><a href="#where-things-are-stored">Where things are stored</a></li><li><a href="#dashboard-api">Dashboard API</a></li><li><a href="#troubleshooting">Troubleshooting</a><ul><li><a href="#starting-and-installing">Starting and installing</a></li><li><a href="#launching-models">Launching models</a></li><li><a href="#clients-and-the-proxy">Clients and the proxy</a></li><li><a href="#models-and-downloads">Models and downloads</a></li><li><a href="#vllm-2">vLLM</a></li><li><a href="#telemetry">Telemetry</a></li></ul></li><li><a href="#security">Security</a><ul><li><a href="#exposing-both-over-one-ngrok-url">Exposing both over one ngrok URL</a></li></ul></li><li><a href="#uninstall">Uninstall</a></li><li><a href="#notes-on-portability">Notes on portability</a></li><li><a href="#documentation-site">Documentation site</a></li><li><a href="#credit">Credit</a></li><li><a href="#license">License</a></li></ul>
+<ul class="toc"><li><a href="#quick-start">Quick start</a></li><li><a href="#how-it-fits-together">How it fits together</a></li><li><a href="#requirements">Requirements</a></li><li><a href="#install">Install</a><ul><li><a href="#with-the-installer-recommended">With the installer (recommended)</a></li><li><a href="#ubuntu">Ubuntu</a></li><li><a href="#version">Version</a></li><li><a href="#manually-or-into-an-existing-environment">Manually, or into an existing environment</a></li><li><a href="#updating">Updating</a></li></ul></li><li><a href="#backends-llamacpp-vllm-and-crucible">Backends: llama.cpp, vLLM and Crucible</a><ul><li><a href="#llamacpp-builds">llama.cpp builds</a></li><li><a href="#vllm">vLLM</a></li><li><a href="#crucible">Crucible</a></li></ul></li><li><a href="#the-dashboard">The dashboard</a><ul><li><a href="#signing-in-and-accounts">Signing in and accounts</a></li><li><a href="#dashboard-panels">Dashboard panels</a></li><li><a href="#launching-a-model">Launching a model</a></li><li><a href="#servers-and-logs">Servers and logs</a></li></ul></li><li><a href="#getting-models">Getting models</a><ul><li><a href="#the-hugging-face-downloader">The Hugging Face downloader</a></li><li><a href="#checking-downloaded-models-for-updates">Checking downloaded models for updates</a></li><li><a href="#adding-models-by-hand">Adding models by hand</a></li><li><a href="#mmproj-files-which-and-when">mmproj files: which and when</a></li></ul></li><li><a href="#choosing-a-quantisation">Choosing a quantisation</a><ul><li><a href="#chat-tools">Chat tools</a></li></ul></li><li><a href="#image-generation">Image generation</a></li><li><a href="#prompt-lab">Prompt Lab</a></li><li><a href="#benchmarks">Benchmarks</a><ul><li><a href="#code-benchmark">Code benchmark</a></li></ul></li><li><a href="#music">Music</a><ul><li><a href="#matching-a-song-and-song-analysis">Matching a song, and song analysis</a></li><li><a href="#setting-it-up">Setting it up</a></li></ul></li><li><a href="#abliteration">Abliteration</a></li><li><a href="#android-app">Android app</a></li><li><a href="#using-the-proxy">Using the proxy</a><ul><li><a href="#endpoints">Endpoints</a></li><li><a href="#ollama-clients">Ollama clients</a></li><li><a href="#mcp-server">MCP server</a></li><li><a href="#cloud-models-your-own-openai-claude-and-gemini-keys">Cloud models: your own OpenAI, Claude and Gemini keys</a></li><li><a href="#claude-code-as-a-chat-tool">Claude Code as a chat tool</a></li><li><a href="#how-model-is-matched">How model is matched</a></li><li><a href="#examples">Examples</a></li></ul></li><li><a href="#how-to-recipes">How-to recipes</a></li><li><a href="#settings-reference">Settings reference</a><ul><li><a href="#models">Models</a></li><li><a href="#backends">Backends</a></li><li><a href="#launch-defaults">Launch defaults</a></li><li><a href="#vllm-1">vLLM</a></li><li><a href="#sampling">Sampling</a></li><li><a href="#chat-tools-1">Chat tools</a></li><li><a href="#image-generation-1">Image generation</a></li><li><a href="#music-1">Music</a></li><li><a href="#abliteration-1">Abliteration</a></li><li><a href="#tool-integrations">Tool integrations</a></li><li><a href="#ports">Ports</a></li><li><a href="#speech--video">Speech &amp; video</a></li><li><a href="#proxy">Proxy</a></li><li><a href="#importing-and-exporting-settings">Importing and exporting settings</a></li><li><a href="#remote-servers">Remote servers</a></li><li><a href="#usage">Usage</a></li><li><a href="#routing">Routing</a></li><li><a href="#fans">Fans</a></li><li><a href="#proxy-auth-tokens">Proxy auth tokens</a></li><li><a href="#dashboard">Dashboard</a></li><li><a href="#optional-services">Optional services</a></li><li><a href="#validation-and-safety">Validation and safety</a></li></ul></li><li><a href="#configuring-without-the-page">Configuring without the page</a><ul><li><a href="#settings-not-on-the-page">Settings not on the page</a></li></ul></li><li><a href="#command-line">Command line</a></li><li><a href="#where-things-are-stored">Where things are stored</a></li><li><a href="#dashboard-api">Dashboard API</a></li><li><a href="#troubleshooting">Troubleshooting</a><ul><li><a href="#starting-and-installing">Starting and installing</a></li><li><a href="#launching-models">Launching models</a></li><li><a href="#clients-and-the-proxy">Clients and the proxy</a></li><li><a href="#models-and-downloads">Models and downloads</a></li><li><a href="#vllm-2">vLLM</a></li><li><a href="#telemetry">Telemetry</a></li></ul></li><li><a href="#security">Security</a><ul><li><a href="#exposing-both-over-one-ngrok-url">Exposing both over one ngrok URL</a></li></ul></li><li><a href="#uninstall">Uninstall</a></li><li><a href="#notes-on-portability">Notes on portability</a></li><li><a href="#documentation-site">Documentation site</a></li><li><a href="#credit">Credit</a></li><li><a href="#license">License</a></li></ul>
         </div>
       </nav>
       <article id="content">
@@ -2147,6 +2147,73 @@ codex mcp add neuraldeck --url http://localhost:8080/mcp \
 <p>The endpoint keeps no session and opens no event stream: each call is
 one request and one JSON answer. The dashboard does the starting and
 stopping, so it must be running for those two tools.</p>
+<h3 id="cloud-models-your-own-openai-claude-and-gemini-keys"><a class="hash" href="#cloud-models-your-own-openai-claude-and-gemini-keys" aria-label="Link to this section">#</a>Cloud models: your own OpenAI, Claude and Gemini keys</h3>
+<p>Each dashboard account can save its own API key for OpenAI, Claude
+(Anthropic) and Gemini: account menu → <strong>Account · Email · Google</strong> →
+<strong>Cloud Models</strong>. A key is checked with its provider when it is saved.
+From then on that provider's chat models are:</p>
+<ul>
+<li>in Lumen's model picker for that account, marked with the provider's
+name, beside the models served here;</li>
+<li>in <code>/v1/models</code>, and routable by name, for requests made with that
+account's own proxy token (the one its apps get at sign-in). A plain
+named token, or no token, gets no cloud models.</li>
+</ul>
+<p>They belong to the account alone. Another account neither sees them nor
+can ask for one, and the account whose key it is pays for what it sends.
+Keys live in <code>provider_keys.json</code> (mode 0600) in the data directory, are
+not part of a settings export, and are never sent back to a browser: the
+dialog shows the last four characters.</p>
+<p>Things to know:</p>
+<ul>
+<li>A message to a cloud model leaves this machine: the whole conversation
+goes to the provider. Nothing is sent to a provider unless you pick one
+of its models (or name one in a request).</li>
+<li>The proxy sends a provider your key and the request body, and none of
+the caller's headers. It strips the fields a hosted API refuses:
+llama-server's own, and the sampling settings (temperature, top_p and
+the rest), which the current Claude and the reasoning GPT models reject.
+For OpenAI, <code>max_tokens</code> is sent as <code>max_completion_tokens</code>.</li>
+<li>Lumen and other chat-completions clients reach Claude through
+Anthropic's OpenAI-compatible endpoint, which does not return the
+model's thinking and has no prompt caching. A client that speaks the
+Anthropic format (<code>/v1/messages</code>) is relayed to Claude's own API
+unchanged; that format reaches Claude models only.</li>
+<li>Requests are counted in the usage tally under <code>OpenAI/…</code>, <code>Claude/…</code>
+and <code>Gemini/…</code>. What they cost is on the provider's own page.</li>
+<li>A provider's model list is kept for 15 minutes per key.</li>
+<li>A Claude Max, Ultra or Team plan includes monthly API credits, claimed
+on claude.ai under Settings → Billing; a key from that Console
+organization then spends those first. A ChatGPT or Gemini app
+subscription does not cover API use.</li>
+<li><code>NEURALDECK_CLOUD_OPENAI_BASE</code>, <code>NEURALDECK_CLOUD_ANTHROPIC_BASE</code> and
+<code>NEURALDECK_CLOUD_GEMINI_BASE</code> point a provider at a gateway that
+speaks the same API.</li>
+</ul>
+<h3 id="claude-code-as-a-chat-tool"><a class="hash" href="#claude-code-as-a-chat-tool" aria-label="Link to this section">#</a>Claude Code as a chat tool</h3>
+<p>The <code>claude_code</code> tool lets the model you are chatting with ask Claude
+one question through the Claude Code program installed on this machine
+(<code>claude -p</code>), on your own Claude plan. It is for a second opinion or a
+harder problem, from a local model.</p>
+<ul>
+<li><strong>Each account uses its own sign-in.</strong> The Account dialog, under
+<strong>Claude Code</strong>, shows a command to run once in a terminal on this
+machine; it is Claude Code's own <code>claude auth login</code>, into a folder
+that belongs to your account (<code>claude-code/accounts/&lt;name&gt;</code> in the data
+directory). NeuralDeck runs the unmodified program and tells it which
+folder to use; it never reads or stores the sign-in.</li>
+<li>The account named in Settings → Tool Integrations → <strong>Claude Code
+Account</strong> uses this machine's existing sign-in (<code>~/.claude</code>) instead.</li>
+<li>The tool is offered only to an account that is signed in, and Lumen
+asks before each call.</li>
+<li>Claude gets only the prompt the chat model writes. It runs with no
+tools (no shell, no files, no MCP servers) in an empty folder, so a
+chat cannot reach this machine through it. At most two calls per
+account run at once; one may take up to ten minutes.</li>
+<li>This is Claude Code under your own plan, which Anthropic's terms allow
+for the account holder. It is deliberately not offered through the
+proxy's API or to scheduled tasks.</li>
+</ul>
 <h3 id="how-model-is-matched"><a class="hash" href="#how-model-is-matched" aria-label="Link to this section">#</a>How <code>model</code> is matched</h3>
 <p>Names are compared ignoring case, with <code>.</code> and <code>_</code> treated like <code>-</code>, and a
 trailing <code>.gguf</code> dropped.</p>
@@ -2732,6 +2799,18 @@ restart button.</li>
 <td data-label="Default"><span class="cell">—, —</span></td>
 <td data-label="Applies"><span class="cell">at once</span></td>
 <td data-label="Meaning"><span class="cell">A Paperless-ngx archive, and an optional token shared by accounts that have not saved their own</span></td>
+</tr>
+<tr>
+<td data-label="Key"><span class="cell"><code>claude_bin</code></span></td>
+<td data-label="Default"><span class="cell"><code>claude</code> on <code>PATH</code>, else <code>~/.local/bin/claude</code></span></td>
+<td data-label="Applies"><span class="cell">at once</span></td>
+<td data-label="Meaning"><span class="cell">The Claude Code program the <code>claude_code</code> chat tool runs</span></td>
+</tr>
+<tr>
+<td data-label="Key"><span class="cell"><code>claude_code_account</code></span></td>
+<td data-label="Default"><span class="cell">—</span></td>
+<td data-label="Applies"><span class="cell">at once</span></td>
+<td data-label="Meaning"><span class="cell">The dashboard account that uses this machine's own Claude Code sign-in (<code>~/.claude</code>); every other account signs in for itself</span></td>
 </tr>
 <tr>
 <td data-label="Key"><span class="cell"><code>notes_dir</code></span></td>
@@ -3430,6 +3509,8 @@ Windows, or wherever <code>NEURALDECK_HOME</code> points. The Settings tab and
 ├── admin-initial-password.txt ← the first admin password, until it is changed
 ├── proxy_tokens.json      ← proxy auth tokens (hash and secret); mode 0600
 ├── proxy_internal.key     ← the dashboard's own key for the proxy; mode 0600
+├── provider_keys.json     ← each account's own OpenAI, Claude and Gemini API keys; mode 0600
+├── claude-code/           ← per-account Claude Code sign-in folders (Claude Code's own files) and empty work folders
 ├── remote_servers.json    ← other OpenAI-compatible servers the proxy routes to, with their keys; mode 0600
 ├── usage.json             ← tokens through the proxy per day, caller and model (counts only)
 ├── routing.json           ← aliases and other routing set in Settings → Routing
@@ -3588,6 +3669,10 @@ a view the account lacks answers 403.</p>
 <tr>
 <td data-label="Method and path"><span class="cell"><code>GET /api/me/settings</code>, <code>PUT /api/me/settings</code></span></td>
 <td data-label="Purpose"><span class="cell">the signed-in account's own Lumen settings and About-me details: <code>{&quot;saved&quot;, &quot;settings&quot;}</code> (a new account gets its defaults), and save (the body is the settings object)</span></td>
+</tr>
+<tr>
+<td data-label="Method and path"><span class="cell"><code>GET /api/me/providers</code>, <code>PUT /api/me/providers/{openai|anthropic|gemini}</code>, <code>DELETE …</code></span></td>
+<td data-label="Purpose"><span class="cell">the account's cloud provider keys: which are saved, each one's last four characters, whether it works and how many models it lists (never a key), plus its Claude Code sign-in state; save one (<code>{&quot;key&quot;}</code>, checked with the provider first); remove one</span></td>
 </tr>
 <tr>
 <td data-label="Method and path"><span class="cell"><code>GET /api/me/memory</code>, <code>DELETE /api/me/memory/{id}</code>, <code>DELETE /api/me/memory</code></span></td>

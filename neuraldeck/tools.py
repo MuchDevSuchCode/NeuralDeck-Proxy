@@ -2224,7 +2224,7 @@ PER_USER = {"search_chats", "list_documents", "search_documents", "read_document
             "sheet_append", "contacts_search", "morning_brief"}
 # tools that send, create, change or delete: the chat asks before each call, and a
 # scheduled task (nobody there to ask) never gets them
-CONFIRM = {"send_email", "save_receipt_to_drive", "calendar_create_event", "calendar_update_event",
+CONFIRM = {"claude_code", "send_email", "save_receipt_to_drive", "calendar_create_event", "calendar_update_event",
            "calendar_delete_event", "add_trips_to_calendar", "doc_create", "doc_append", "sheet_append"}
 GOOGLE_TOOLS = {"calendar_events", "calendar_create_event", "calendar_update_event", "calendar_delete_event",
                 "drive_search", "drive_read", "doc_create", "doc_append", "sheet_append", "contacts_search"}

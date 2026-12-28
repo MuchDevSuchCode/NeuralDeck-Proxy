@@ -46,7 +46,9 @@ from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import JSONResponse, Response, StreamingResponse
 from starlette.background import BackgroundTask
 
-from . import BUILD, config, mcp_server, ollama_api, remotes, routing, tokens, usage
+from contextvars import ContextVar
+
+from . import BUILD, cloud, config, mcp_server, ollama_api, remotes, routing, tokens, usage
 from .speech_text import speakable
 
 LLAMA_ENDPOINT = config.LLAMA_ENDPOINT
@@ -130,6 +132,30 @@ _HOP_HEADERS = {"connection", "keep-alive", "transfer-encoding", "upgrade",
 _REBODY_HEADERS = _HOP_HEADERS | {"content-type", "accept-encoding"}
 
 
+# The dashboard account a request is made for: by that account's own token,
+# or by the dashboard acting for it. Cloud models (cloud.py) are per account.
+req_user: ContextVar = ContextVar("neuraldeck_req_user", default="")
+
+
+async def cloud_instances() -> list:
+    """The cloud models the asking account has keys for."""
+    user = req_user.get()
+    if not user:
+        return []
+    try:
+        return await asyncio.to_thread(cloud.instances, user)
+    except Exception as e:
+        print(f"[route] cloud providers could not be read: {e}", flush=True)
+        return []
+
+
+def _ep(target: dict, path: str) -> str:
+    """The address of an API path on a routed instance."""
+    if target.get("cloud"):
+        return cloud.url(target["cloud"], path)
+    return f"{target['base']}{path}"
+
+
 def _client_headers(request: Request, drop=_HOP_HEADERS) -> dict:
     """The caller's headers minus hop-by-hop ones — Authorization included,
     so an instance started with --api-key still accepts the request."""
@@ -154,6 +180,17 @@ def _target_headers(request: Request, target: dict, drop=_HOP_HEADERS) -> dict:
     anthropic = "x-api-key" in request.headers
     headers = {k: v for k, v in headers.items() if k.lower() not in _PRIVATE_HEADERS}
     key = target.get("_key")
+    if target.get("cloud"):
+        # a provider gets its key and nothing else of the caller's: no
+        # user agent, no client-chosen beta or organisation headers
+        native = target["cloud"] == "anthropic" and request.url.path.startswith("/v1/messages")
+        keep = {k: v for k, v in headers.items()
+                if k.lower() in ("content-type", "accept")
+                or (native and k.lower() in ("anthropic-version", "anthropic-beta"))}
+        auth = cloud.headers(target["cloud"], key, native)
+        if native and "anthropic-version" in {k.lower() for k in keep}:
+            auth.pop("anthropic-version", None)
+        return {**keep, **auth}
     if key:
         headers["Authorization"] = "Bearer " + key
         if anthropic:
@@ -560,10 +597,11 @@ async def _pick(model: Optional[str], generate: bool = False) -> dict:
     same way. A miss is re-checked against a fresh probe before failing, so
     an instance that finished loading a moment ago is not a 404.
     """
-    instances = await discover_instances()
+    mine = await cloud_instances() if model else []      # never an unnamed request's default
+    instances = await discover_instances() + mine
     candidates = _route_match(model, instances) if model else []
     if (model and not candidates) or not instances:
-        instances = await discover_instances(ttl=0)
+        instances = await discover_instances(ttl=0) + mine
         candidates = _route_match(model, instances) if model else []
     # "gpu-box/qwen4" names the model on the remote server called gpu-box, for
     # when this machine serves one of the same name.
@@ -855,11 +893,17 @@ def _unauthorized(path: str) -> Response:
 @app.middleware("http")
 async def require_token(request: Request, call_next):
     path = request.url.path
-    if (request.method == "OPTIONS" or path == "/health"
-            or (request.method in ("GET", "HEAD") and path.strip("/") in _AUTH_FREE_GET)
-            or not tokens.required()):
+    if request.method == "OPTIONS" or path == "/health":
         return await call_next(request)
     row = tokens.verify(_bearer(request))
+    if row is not None:
+        req_user.set(str(request.headers.get("x-neuraldeck-user", "")[:64] if row.get("internal")
+                         else row.get("user") or ""))
+        usage.caller.set(usage.caller_label(
+            row, request.headers.get("x-neuraldeck-user", "")[:64] if row.get("internal") else ""))
+    if ((request.method in ("GET", "HEAD") and path.strip("/") in _AUTH_FREE_GET)
+            or not tokens.required()):
+        return await call_next(request)
     if row is None:
         return _unauthorized(path)
     tokens.touch(row["id"])
@@ -1361,7 +1405,8 @@ async def _instances_view() -> list:
 async def models_aggregate():
     """Union of /v1/models across instances, so a client can see and select
     any served model — its choice then routes the chat."""
-    instances = await discover_instances() or [{"base": LLAMA_BASE, "port": None}]
+    instances = (await discover_instances() or [{"base": LLAMA_BASE, "port": None}]) \
+        + await cloud_instances()
     seen, data, asked = set(), [], set()
     for inst in instances:
         if inst.get("remote"):
@@ -1375,6 +1420,10 @@ async def models_aggregate():
                  "status": {"value": "loaded"}}
             if inst.get("max_model_len"):
                 m["meta"] = {"n_ctx": inst["max_model_len"]}
+            if inst.get("cloud"):       # this account's own key pays for it
+                m["neuraldeck"] = {"kind": "cloud", "provider": inst["cloud"],
+                                   "vision": bool((inst.get("modalities") or {}).get("vision")),
+                                   "tools": True, "ctx": inst.get("max_model_len")}
             data.append(m)
             continue
         if inst["base"] in asked:
@@ -1566,7 +1615,7 @@ async def chat_completions(request: Request):
     requested = body.get("model")
     target = await pick_backend(requested if isinstance(requested, str) else None,
                                 generate=True, payload=body, load=True)
-    endpoint = f"{target['base']}/v1/chat/completions"
+    endpoint = _ep(target, "/v1/chat/completions")
     # Routing shows up in the proxy log (and so in the dashboard's proxy tab),
     # which makes an unroutable model name diagnosable at a glance.
     print(f"[route] requested={requested!r} -> {_where(target)} "
@@ -1587,6 +1636,9 @@ async def chat_completions(request: Request):
         # llama-server's own fields mean nothing to another make of server,
         # and a strict one refuses the request over them
         _crucible_chat(body)
+    if target.get("cloud"):
+        body["model"] = target["alias"]
+        cloud.fit_chat(body, target["cloud"])
 
     headers = _target_headers(request, target, _REBODY_HEADERS)
     if body.get("stream"):
@@ -1601,7 +1653,8 @@ async def _relay_to(base: str, request: Request, path: str, backend_name: str,
     client = _http()
     remote = bool(target and target.get("remote"))
     upstream = client.build_request(
-        request.method, f"{base}{path}", params=request.query_params,
+        request.method, _ep(target, path) if target and target.get("cloud") else f"{base}{path}",
+        params=request.query_params,
         content=content if content is not None else await request.body(),
         headers=_target_headers(request, target or {}), timeout=timeout)
     try:
@@ -1731,6 +1784,13 @@ async def _route_anthropic_inner(request: Request, path: str) -> StreamingRespon
                                 load=True)
     print(f"[route] anthropic {path} requested={model!r} -> {_where(target)} "
           f"({target.get('alias') or 'static default'}){shape}", flush=True)
+    if target.get("cloud") and target["cloud"] != "anthropic":
+        raise HTTPException(
+            400, f"'{target.get('alias')}' is served by {target['remote']}, which does not take "
+                 "Anthropic-format requests: use /v1/chat/completions for it")
+    if target.get("cloud") and isinstance(payload, dict) and payload.get("model") != target["alias"]:
+        payload["model"] = target["alias"]
+        content = json.dumps(payload).encode()
     if isinstance(payload, dict) and _fit_payload_effort(payload, target):
         content = json.dumps(payload).encode()
     # vLLM (0.30 and later) and Crucible serve the Anthropic Messages API
@@ -1870,6 +1930,10 @@ async def passthrough(request: Request, path: str):
     if model:
         print(f"[route] /{path} requested={model!r} -> {_where(target)} "
               f"({target.get('alias') or 'static default'})", flush=True)
+    if target.get("cloud") and path.strip("/") not in ("v1/embeddings", "v1/responses", "v1/completions"):
+        raise HTTPException(
+            404, f"/{path} is not relayed to {target['remote']}: "
+                 f"use /v1/chat/completions for {target.get('alias')}")
     if target.get("remote"):
         if target.get("kind") == "openai" \
                 and path.strip("/").split("/")[0] in _LLAMA_ONLY:

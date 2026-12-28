@@ -1004,7 +1004,27 @@ DEFINITIONS = [
         required=["query"]),
 ]
 
-RUN = {"directions": directions, "find_places": find_places, "notes_search": notes_search,
+def claude_code(args: dict, user=None) -> dict:
+    from . import claudecode
+    try:
+        return claudecode.ask(_name(user), args.get("prompt"), str(args.get("model") or ""))
+    except RuntimeError as e:
+        raise ToolError(str(e))
+
+
+DEFINITIONS.append(_fn(
+    "claude_code",
+    "Ask Claude (Anthropic's model, through the user's own Claude Code sign-in and Claude plan) one question and get "
+    "its answer. Use it when the user asks for Claude, or for a second opinion or a harder problem than you can settle "
+    "yourself. Claude sees nothing of this conversation and has no tools here: put everything it needs (the question, "
+    "the text or code, what kind of answer is wanted) in the prompt. It uses the user's plan allowance and can take a "
+    "minute or more, so do not call it for things you can answer.",
+    {"prompt": {"type": "string", "description": "The whole request, self-contained."},
+     "model": {"type": "string", "description": "Optional: opus, sonnet, haiku or fable. Omit for the account's default."}},
+    required=["prompt"]))
+
+RUN = {"claude_code": claude_code,
+       "directions": directions, "find_places": find_places, "notes_search": notes_search,
        "notes_read": notes_read, "notes_list": notes_list, "notes_write": notes_write,
        "remember": remember, "recall": recall, "forget": forget,
        "paperless_search": paperless_search, "paperless_read": paperless_read,
@@ -1012,6 +1032,7 @@ RUN = {"directions": directions, "find_places": find_places, "notes_search": not
        "music_search": music_search}
 PER_USER = set(RUN) - {"music_play", "music_control", "music_players", "music_search"}
 NEEDS = {
+    "claude_code": "Claude Code installed on this machine, and your own sign-in to it (account menu → Account, under Claude Code)",
     **{n: "a Music Assistant server: its address and a token under Settings → Tool Integrations"
        for n in ("music_play", "music_control", "music_players", "music_search")},
     "paperless_search": "a Paperless-ngx address under Settings → Tool Integrations, and a token (there, or your own under Lumen Settings → Connections)",
@@ -1020,6 +1041,9 @@ NEEDS = {
 
 
 def offered(name: str, user) -> bool:
+    if name == "claude_code":
+        from . import claudecode
+        return bool(_name(user)) and claudecode.status(_name(user))["signed_in"]
     if name.startswith("music_"):
         return bool(ma_base() and _ma_token())
     if name.startswith("paperless_"):

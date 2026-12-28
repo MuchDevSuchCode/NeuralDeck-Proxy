@@ -51,6 +51,10 @@ as a service.
 * **Settings**: point NeuralDeck at your model folders and server builds
   from the page itself, with a file picker, validation, and an honest
   account of which changes apply at once and which need a restart.
+* **Cloud models, per account**: save your own OpenAI, Claude and Gemini
+  API keys and their models join your model picker and your proxy token,
+  for you alone. A `claude_code` chat tool asks Claude through Claude
+  Code on your own plan.
 * **Multimodal proxy**: one OpenAI- and Anthropic-compatible endpoint in
   front of every model you have running. It routes by model name,
   transcribes audio through whisper.cpp, turns video into frames for vision
@@ -1668,6 +1672,76 @@ The endpoint keeps no session and opens no event stream: each call is
 one request and one JSON answer. The dashboard does the starting and
 stopping, so it must be running for those two tools.
 
+### Cloud models: your own OpenAI, Claude and Gemini keys
+
+Each dashboard account can save its own API key for OpenAI, Claude
+(Anthropic) and Gemini: account menu → **Account · Email · Google** →
+**Cloud Models**. A key is checked with its provider when it is saved.
+From then on that provider's chat models are:
+
+* in Lumen's model picker for that account, marked with the provider's
+  name, beside the models served here;
+* in `/v1/models`, and routable by name, for requests made with that
+  account's own proxy token (the one its apps get at sign-in). A plain
+  named token, or no token, gets no cloud models.
+
+They belong to the account alone. Another account neither sees them nor
+can ask for one, and the account whose key it is pays for what it sends.
+Keys live in `provider_keys.json` (mode 0600) in the data directory, are
+not part of a settings export, and are never sent back to a browser: the
+dialog shows the last four characters.
+
+Things to know:
+
+* A message to a cloud model leaves this machine: the whole conversation
+  goes to the provider. Nothing is sent to a provider unless you pick one
+  of its models (or name one in a request).
+* The proxy sends a provider your key and the request body, and none of
+  the caller's headers. It strips the fields a hosted API refuses:
+  llama-server's own, and the sampling settings (temperature, top_p and
+  the rest), which the current Claude and the reasoning GPT models reject.
+  For OpenAI, `max_tokens` is sent as `max_completion_tokens`.
+* Lumen and other chat-completions clients reach Claude through
+  Anthropic's OpenAI-compatible endpoint, which does not return the
+  model's thinking and has no prompt caching. A client that speaks the
+  Anthropic format (`/v1/messages`) is relayed to Claude's own API
+  unchanged; that format reaches Claude models only.
+* Requests are counted in the usage tally under `OpenAI/…`, `Claude/…`
+  and `Gemini/…`. What they cost is on the provider's own page.
+* A provider's model list is kept for 15 minutes per key.
+* A Claude Max, Ultra or Team plan includes monthly API credits, claimed
+  on claude.ai under Settings → Billing; a key from that Console
+  organization then spends those first. A ChatGPT or Gemini app
+  subscription does not cover API use.
+* `NEURALDECK_CLOUD_OPENAI_BASE`, `NEURALDECK_CLOUD_ANTHROPIC_BASE` and
+  `NEURALDECK_CLOUD_GEMINI_BASE` point a provider at a gateway that
+  speaks the same API.
+
+### Claude Code as a chat tool
+
+The `claude_code` tool lets the model you are chatting with ask Claude
+one question through the Claude Code program installed on this machine
+(`claude -p`), on your own Claude plan. It is for a second opinion or a
+harder problem, from a local model.
+
+* **Each account uses its own sign-in.** The Account dialog, under
+  **Claude Code**, shows a command to run once in a terminal on this
+  machine; it is Claude Code's own `claude auth login`, into a folder
+  that belongs to your account (`claude-code/accounts/<name>` in the data
+  directory). NeuralDeck runs the unmodified program and tells it which
+  folder to use; it never reads or stores the sign-in.
+* The account named in Settings → Tool Integrations → **Claude Code
+  Account** uses this machine's existing sign-in (`~/.claude`) instead.
+* The tool is offered only to an account that is signed in, and Lumen
+  asks before each call.
+* Claude gets only the prompt the chat model writes. It runs with no
+  tools (no shell, no files, no MCP servers) in an empty folder, so a
+  chat cannot reach this machine through it. At most two calls per
+  account run at once; one may take up to ten minutes.
+* This is Claude Code under your own plan, which Anthropic's terms allow
+  for the account holder. It is deliberately not offered through the
+  proxy's API or to scheduled tasks.
+
 ### How `model` is matched
 
 Names are compared ignoring case, with `.` and `_` treated like `-`, and a
@@ -1943,6 +2017,8 @@ Launch-time defaults; a request can always override them.
 | `ha_url`, `ha_token` | — | at once | A Home Assistant instance and a long-lived token; enable `home_assistant` |
 | `music_assistant_url`, `music_assistant_token` | —, — | at once | A Music Assistant server and a long-lived token from its Settings → Profile; enable the `music_*` tools |
 | `paperless_url`, `paperless_token` | —, — | at once | A Paperless-ngx archive, and an optional token shared by accounts that have not saved their own |
+| `claude_bin` | `claude` on `PATH`, else `~/.local/bin/claude` | at once | The Claude Code program the `claude_code` chat tool runs |
+| `claude_code_account` | — | at once | The dashboard account that uses this machine's own Claude Code sign-in (`~/.claude`); every other account signs in for itself |
 | `notes_dir` | `notes/` in the data directory | at once | Where each account's notes vault lives, in a folder named after the account |
 | `maps_geocoder_url`, `maps_router_url` | —, — | at once | Your own Nominatim and OSRM servers for `directions` and `find_places`; empty uses the public OpenStreetMap ones |
 | `smtp_host`, `smtp_port`, `smtp_user`, `smtp_password`, `smtp_from` | —, `587`, —, —, — | at once | The mail server for `send_email`; STARTTLS when offered, implicit TLS on 465 |
@@ -2385,6 +2461,8 @@ neuraldeck/
 ├── admin-initial-password.txt ← the first admin password, until it is changed
 ├── proxy_tokens.json      ← proxy auth tokens (hash and secret); mode 0600
 ├── proxy_internal.key     ← the dashboard's own key for the proxy; mode 0600
+├── provider_keys.json     ← each account's own OpenAI, Claude and Gemini API keys; mode 0600
+├── claude-code/           ← per-account Claude Code sign-in folders (Claude Code's own files) and empty work folders
 ├── remote_servers.json    ← other OpenAI-compatible servers the proxy routes to, with their keys; mode 0600
 ├── usage.json             ← tokens through the proxy per day, caller and model (counts only)
 ├── routing.json           ← aliases and other routing set in Settings → Routing
@@ -2448,6 +2526,7 @@ a view the account lacks answers 403.
 | `GET /api/browse?path=&mode=dir\|file&ext=` | directory listing for the file picker |
 | `POST /api/restart` | restart the dashboard |
 | `GET /api/me/settings`, `PUT /api/me/settings` | the signed-in account's own Lumen settings and About-me details: `{"saved", "settings"}` (a new account gets its defaults), and save (the body is the settings object) |
+| `GET /api/me/providers`, `PUT /api/me/providers/{openai\|anthropic\|gemini}`, `DELETE …` | the account's cloud provider keys: which are saved, each one's last four characters, whether it works and how many models it lists (never a key), plus its Claude Code sign-in state; save one (`{"key"}`, checked with the provider first); remove one |
 | `GET /api/me/memory`, `DELETE /api/me/memory/{id}`, `DELETE /api/me/memory` | what the `remember` tool saved for this account (`{"items", "prompt"}`; `prompt` is the block for a system message), forget one, forget all |
 | `GET /api/me/connections`, `PUT /api/me/connections/{github\|paperless}`, `DELETE …`, `POST /api/me/browser/reset` | this account's own service tokens (`{"token"}` to save; only whether one is set is ever returned), and closing and wiping its Playwright browser |
 | `GET /api/chats`, `PUT /api/chats/{id}`, `DELETE /api/chats/{id}`, `DELETE /api/chats` | the signed-in account's saved chats: list, save one (the body is the conversation), delete one, delete all |

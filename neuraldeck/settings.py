@@ -276,6 +276,13 @@ SCHEMA = [
        placeholder="http://127.0.0.1:8095"),
     _f("music_assistant_token", "Music Assistant Token", "secret", "Tool Integrations",
        "A long-lived token from Music Assistant → Settings → Profile."),
+    _f("claude_bin", "Claude Code Program", "file", "Tool Integrations",
+       "The claude program the claude_code chat tool runs. Empty: the one on "
+       "PATH, else ~/.local/bin/claude.", placeholder="~/.local/bin/claude"),
+    _f("claude_code_account", "Claude Code Account", "str", "Tool Integrations",
+       "The dashboard account that uses this machine's own Claude Code sign-in "
+       "(the one in ~/.claude) for the claude_code tool. Every other account "
+       "signs in for itself, with the command on its Account dialog."),
     _f("notes_dir", "Notes Directory", "dir", "Tool Integrations",
        "Where the notes tools keep each account's vault: a folder of Markdown "
        "files per account, named after it. Open or sync an account's folder "
@@ -420,6 +427,7 @@ ATTR = {
     "sandbox_installs": "SANDBOX_INSTALLS", "git_push": "GIT_PUSH",
     "model_update_check": "MODEL_UPDATE_CHECK",
     "heretic_bin": "HERETIC_BIN", "abliterate_out": "ABLITERATE_OUT",
+    "claude_bin": "CLAUDE_BIN", "claude_code_account": "CLAUDE_CODE_ACCOUNT",
     "ha_url": "HA_URL", "ha_token": "HA_TOKEN", "smtp_host": "SMTP_HOST",
     "browser_sessions": "BROWSER_SESSIONS", "context7_enabled": "CONTEXT7_ENABLED",
     "context7_api_key": "CONTEXT7_API_KEY",

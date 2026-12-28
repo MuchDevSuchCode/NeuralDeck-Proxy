@@ -278,6 +278,8 @@ def _compute(src: dict = None, make_dirs: bool = True) -> dict:
     # the Abliteration tab: the heretic program, and where its models go
     HERETIC_BIN = os.path.expanduser(str(get("heretic_bin", "") or "").strip())
     ABLITERATE_OUT = os.path.expanduser(str(get("abliterate_out", "") or "").strip())
+    CLAUDE_BIN = os.path.expanduser(str(get("claude_bin", "") or "").strip())
+    CLAUDE_CODE_ACCOUNT = str(get("claude_code_account", "") or "").strip()
     COMFY_WORKFLOW = str(get("comfy_workflow", "") or "").strip()
     HA_URL = str(get("ha_url", "") or "").strip()
     HA_TOKEN = str(get("ha_token", "") or "").strip()
@@ -529,6 +531,8 @@ def _compute(src: dict = None, make_dirs: bool = True) -> dict:
         'MODEL_UPDATE_CHECK': MODEL_UPDATE_CHECK,
         'HERETIC_BIN': HERETIC_BIN,
         'ABLITERATE_OUT': ABLITERATE_OUT,
+        'CLAUDE_BIN': CLAUDE_BIN,
+        'CLAUDE_CODE_ACCOUNT': CLAUDE_CODE_ACCOUNT,
         'COMFY_WORKFLOW': COMFY_WORKFLOW,
         'HA_URL': HA_URL,
         'HA_TOKEN': HA_TOKEN,

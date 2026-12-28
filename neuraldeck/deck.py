@@ -54,7 +54,7 @@ from fastapi.responses import (FileResponse, HTMLResponse, JSONResponse, Redirec
 from starlette.background import BackgroundTask
 
 from . import __version__
-from . import (abliterate, bench, chats, config, connections, fans, gguf, hfupdates, integrations, mcphost, launcher, llama_log, modelprefs, models, musicref, procs, profiles, remotes, routing, scheduler,
+from . import (abliterate, bench, claudecode, cloud, chats, config, connections, fans, gguf, hfupdates, integrations, mcphost, launcher, llama_log, modelprefs, models, musicref, procs, profiles, remotes, routing, scheduler,
                tools, services, settings, sysinfo, tokens, usage, users)
 
 STATIC_DIR = Path(__file__).resolve().parent / "static"
@@ -634,6 +634,49 @@ def _hf_whoami(token: str):
         return r.json().get("name") if r.status_code == 200 else None
     except ValueError:
         return None
+
+
+@app.get("/api/me/providers")
+async def me_providers(request: Request):
+    """The account's cloud provider keys (which are saved and whether each
+    works; never a key) and its Claude Code sign-in."""
+    name = _user(request).get("name") or ""
+    await asyncio.to_thread(cloud.instances, name)      # so each key's state is known (kept a while)
+    return {"providers": await asyncio.to_thread(cloud.public, name),
+            "claude_code": await asyncio.to_thread(claudecode.status, name,
+                                                   request.query_params.get("fresh") == "1")}
+
+
+@app.put("/api/me/providers/{provider}")
+async def me_provider_set(provider: str, request: Request, body: dict):
+    """Save the account's API key for a provider ({"key": "..."}), checked
+    with the provider first."""
+    name = _user(request).get("name") or ""
+    try:
+        if provider not in cloud.PROVIDERS:
+            raise cloud.CloudError(404, "the providers are " + ", ".join(cloud.PROVIDERS))
+        key = cloud.clean_key(body.get("key"))
+        st = await asyncio.to_thread(cloud.check, provider, key)
+        if not st["ok"]:
+            raise cloud.CloudError(400, st["error"])
+        await asyncio.to_thread(cloud.set_key, name, provider, key)
+    except cloud.CloudError as e:
+        raise HTTPException(e.status, str(e))
+    except OSError as e:
+        raise HTTPException(500, f"could not write {cloud.FILE}: {e}")
+    return {"providers": await asyncio.to_thread(cloud.public, name)}
+
+
+@app.delete("/api/me/providers/{provider}")
+async def me_provider_drop(provider: str, request: Request):
+    name = _user(request).get("name") or ""
+    try:
+        await asyncio.to_thread(cloud.set_key, name, provider, None)
+    except cloud.CloudError as e:
+        raise HTTPException(e.status, str(e))
+    except OSError as e:
+        raise HTTPException(500, f"could not write {cloud.FILE}: {e}")
+    return {"providers": await asyncio.to_thread(cloud.public, name)}
 
 
 @app.get("/api/me/hf-token")
@@ -2150,10 +2193,11 @@ def _auth_header(request: Request) -> dict:
     a = request.headers.get("authorization")
     if a:
         return {"Authorization": a}
-    if tokens.required():
-        # the account is named so the usage tally can count it; the proxy
-        # believes this header only beside the dashboard's own key
-        who = _user(request).get("name") or ""
+    # the account is named so the usage tally can count it and so its own
+    # cloud models (cloud.py) are offered; the proxy believes this header
+    # only beside the dashboard's own key
+    who = _user(request).get("name") or ""
+    if tokens.required() or who:
         return {"Authorization": f"Bearer {tokens.internal_key()}",
                 **({"X-NeuralDeck-User": who} if who else {})}
     return {}
