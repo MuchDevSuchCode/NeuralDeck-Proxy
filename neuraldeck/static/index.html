@@ -7855,8 +7855,17 @@ function chatUserContent(m,blind,imgTool=false){
   }
   return parts;
 }
+// Which model is answering, said in the system message: a model does not
+// know its own name, and the deck tools report what is loaded on this
+// machine, which a hosted model would otherwise take for itself.
+function chatIdentity(model){
+  if(!model)return "";
+  const c=chatCloud.get(model);
+  return c?`You are the model "${model}", a hosted model served by ${c.remote}. You are not running on this machine: the models the deck tools report as loaded here are other models, not you.`
+    :`You are the model "${model}", served on this machine by NeuralDeck.`;
+}
 function chatApiMessages(msgs,model){
-  const out=[], sys=chatSystemText(), blind=chatBlind(model), imgTool=blind&&chatImageToolOn(model);
+  const out=[], sys=[chatSystemText(),chatIdentity(model)].filter(Boolean).join("\n\n"), blind=chatBlind(model), imgTool=blind&&chatImageToolOn(model);
   if(sys) out.push({role:"system",content:sys});
   for(const m of msgs){
     if(m.role==="user"){ out.push({role:"user",content:chatUserContent(m,blind,imgTool)}); continue; }
