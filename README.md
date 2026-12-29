@@ -1212,6 +1212,41 @@ photo itself when it calls the tool; a text-only model asks you what the
 picture shows first. When the subject must stay recognisably itself, use
 an editing model.
 
+**Touch-ups: change one part, keep every other pixel.** "Fix the eyes
+and change nothing else" is a different job from a restyle: the rest of
+the picture has to come back exactly as it went in. A touch-up does that
+by construction. The part to change is a box (`region`); the deck cuts it
+out with some of its surroundings, has the model redraw it at working
+size, and lays the result back over the untouched original through a
+soft-edged mask. Outside the box nothing was ever sent through the model,
+so those pixels are the source's own, at the source's full resolution
+(the 1024 cap of a restyle does not apply), and the result says what
+share of the picture changed. There are three ways to ask:
+
+* **Point at it.** Open a picture full screen, press **Touch up**, drag a
+  box over the part and type how it should look. This is the precise way,
+  and it works with any chat model selected, or none.
+* **Ask in the chat.** A vision model that calls `generate_image` with
+  `source_image` and `region` places the box itself. How well depends on
+  the model: on one test portrait Gemma 4 put the box on the eyes within
+  a few percent of the picture and Muse put it well below them. If the
+  wrong part changed, point at it instead.
+* **`/image <how it should look> --region left,top,right,bottom`**, the
+  box as fractions of the width and height, on the newest picture in the
+  chat or the one attached.
+
+With Z-Image the prompt describes the part as it should end up, as a
+close-up ("a man's eyes behind black glasses, clear green irises"), not
+the instruction and not the whole scene. `--strength` sets how far the
+part departs from what was there: 0.6 by default, 0.4 for a subtle fix,
+0.85 and up to replace it. A touch-up takes about 25 s. It is inpainting,
+so it is at its best on fixes (eyes, hands, a blemish, a colour) and
+weaker when something new has to match the scene's focus and light
+exactly; a replaced object can look pasted in. An editing model, below,
+does the redrawing instead when one is loaded, and takes the prompt as an
+instruction. Touch-ups need the Pillow package, which the installer
+brings.
+
 **Editing models: keeping the subject.** Instruction-editing models take
 the picture as a reference they understand, so "turn this into a
 cartoon" keeps the person's face, glasses and shirt, and "put a hat on

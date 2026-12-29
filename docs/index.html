@@ -1646,6 +1646,40 @@ the same person. A vision model (one with an mmproj file) describes the
 photo itself when it calls the tool; a text-only model asks you what the
 picture shows first. When the subject must stay recognisably itself, use
 an editing model.</p>
+<p><strong>Touch-ups: change one part, keep every other pixel.</strong> &quot;Fix the eyes
+and change nothing else&quot; is a different job from a restyle: the rest of
+the picture has to come back exactly as it went in. A touch-up does that
+by construction. The part to change is a box (<code>region</code>); the deck cuts it
+out with some of its surroundings, has the model redraw it at working
+size, and lays the result back over the untouched original through a
+soft-edged mask. Outside the box nothing was ever sent through the model,
+so those pixels are the source's own, at the source's full resolution
+(the 1024 cap of a restyle does not apply), and the result says what
+share of the picture changed. There are three ways to ask:</p>
+<ul>
+<li><strong>Point at it.</strong> Open a picture full screen, press <strong>Touch up</strong>, drag a
+box over the part and type how it should look. This is the precise way,
+and it works with any chat model selected, or none.</li>
+<li><strong>Ask in the chat.</strong> A vision model that calls <code>generate_image</code> with
+<code>source_image</code> and <code>region</code> places the box itself. How well depends on
+the model: on one test portrait Gemma 4 put the box on the eyes within
+a few percent of the picture and Muse put it well below them. If the
+wrong part changed, point at it instead.</li>
+<li><strong><code>/image &lt;how it should look&gt; --region left,top,right,bottom</code></strong>, the
+box as fractions of the width and height, on the newest picture in the
+chat or the one attached.</li>
+</ul>
+<p>With Z-Image the prompt describes the part as it should end up, as a
+close-up (&quot;a man's eyes behind black glasses, clear green irises&quot;), not
+the instruction and not the whole scene. <code>--strength</code> sets how far the
+part departs from what was there: 0.6 by default, 0.4 for a subtle fix,
+0.85 and up to replace it. A touch-up takes about 25 s. It is inpainting,
+so it is at its best on fixes (eyes, hands, a blemish, a colour) and
+weaker when something new has to match the scene's focus and light
+exactly; a replaced object can look pasted in. An editing model, below,
+does the redrawing instead when one is loaded, and takes the prompt as an
+instruction. Touch-ups need the Pillow package, which the installer
+brings.</p>
 <p><strong>Editing models: keeping the subject.</strong> Instruction-editing models take
 the picture as a reference they understand, so &quot;turn this into a
 cartoon&quot; keeps the person's face, glasses and shirt, and &quot;put a hat on

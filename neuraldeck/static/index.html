@@ -1184,6 +1184,17 @@
   .vid-thumb::after { content:""; position:absolute; left:50%; top:50%; width:44px; height:44px; margin:-22px 0 0 -22px; border-radius:50%;
     background:rgba(0,0,0,.6) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath fill='%23fff' d='M9 7v10l8-5z'/%3E%3C/svg%3E") center/28px no-repeat; }
   .msg-atts img.att { cursor:zoom-in; }
+  #lb-media { position:relative; }
+  #lb-media img.sel { cursor:crosshair; touch-action:none; user-select:none; -webkit-user-select:none; }
+  #lb-sel { position:absolute; box-sizing:border-box; border:2px dashed #fff; border-radius:8px; box-shadow:0 0 0 9999px rgba(0,0,0,.45); pointer-events:none; }
+  .lb-touch { margin-top:14px; font-size:14px; }
+  .lb-touch .k { font-size:12px; font-weight:500; color:#e6e6e6; margin-bottom:8px; }
+  .lb-touch .row { display:flex; gap:8px; flex-wrap:wrap; }
+  .lb-touch input { flex:1 1 220px; min-width:0; height:40px; box-sizing:border-box; border:1px solid #3a3a40; border-radius:20px; background:#1c1c1f; color:#fff; padding:0 16px; font:inherit; }
+  #lb-info .lb-touch button { height:40px; border:0; border-radius:20px; padding:0 18px; font:inherit; font-weight:500; background:#fff; color:#000; cursor:pointer; }
+  #lb-info .lb-touch button:disabled { opacity:.4; cursor:default; }
+  #lb-info .lb-touch button.plain { background:#1c1c1f; color:#fff; }
+  .lb-touch .hint { margin-top:8px; font-size:12px; color:#a9a9b0; }
   .lb-prompt { margin-top:16px; font-size:14px; }
   .lb-prompt .k { font-size:11px; font-weight:500; color:var(--lm-muted-fg); margin-bottom:4px; }
   .lb-meta { display:grid; grid-template-columns:repeat(auto-fill, minmax(150px,1fr)); gap:10px; margin-top:16px; font-size:12px; }
@@ -7640,7 +7651,7 @@ function chatToolMediaHTML(t,content=""){
   if(CHAT_FILE_TOOLS.has(t.name)) return `<div class="tool-media">${mdFileChip(u,r.filename||"")}<span class="sub"> ${r.bytes?escH(fmtBytes(r.bytes)):""}</span></div>`;
   if(t.name==="speak") return `<div class="tool-media"><audio class="md-audio" controls preload="none" src="${escA(u)}"></audio></div>`;
   let prompt=""; try{ prompt=JSON.parse(t.args||"{}").prompt||""; }catch(e){}
-  const cap=[r.size,r.seed!=null?"seed "+r.seed:"",r.source==="img2img"?"from image, strength "+r.strength:r.source==="edit"?"edited from image":""].filter(Boolean).join(" · ");
+  const cap=[r.size,r.seed!=null?"seed "+r.seed:"",r.source==="img2img"?"from image, strength "+r.strength:r.source==="edit"?"edited from image":r.source==="touch-up"?"touch-up, "+String(r.changed||"").split(" of ")[0]+" changed":""].filter(Boolean).join(" · ");
   return `<div class="tool-media"><div class="img-card"><a class="img-open" href="${escA(u)}" data-cap="${escA(cap)}" data-prompt="${escA(prompt)}"><img class="md-img" src="${escA(u)}" alt="generated image" loading="lazy"></a>
     <div class="img-bar"><button data-lb="${escA(u)}" data-cap="${escA(cap)}" data-prompt="${escA(prompt)}">${svgI("maximize")}View</button>
     <a class="right" href="${escA(u)}" download>${svgI("download")}Save</a></div>
@@ -7657,18 +7668,57 @@ function chatLightbox(url,cap="",prompt="",kind="image"){
     else meta.push(["note",p]);
   }
   const vid=kind==="video", name=/^data:/.test(url)?(parts[0]||""):"";
+  lbUrl=url; lbSel=null;
+  const touch=!vid&&!!chatCur&&chatToolsUniversal&&chatDeckTools.some(d=>d.function&&d.function.name==="generate_image")&&(/^data:image\//.test(url)||/^\/api\/generated\/[\w.-]+$/.test(url));
   $("lb-title").textContent=vid?"Video":prompt?"Generated image":meta.find(([k])=>k==="url")?"Page screenshot":"Image";
   $("lb-dialog").setAttribute("aria-label",vid?"Video":"Image");
   $("lb-body").innerHTML=`<div id="lb-media">${vid?`<video src="${escA(url)}" controls autoplay playsinline></video>`
       :`<img src="${escA(url)}" alt="${escA(prompt||name||"image")}">`}</div><div id="lb-info">`+
     (prompt?`<div class="lb-prompt"><div class="k">Prompt</div><div>${escH(prompt)}</div></div>`:"")+
     (meta.length?`<div class="lb-meta">${meta.map(([k,v])=>`<div><div class="k">${escH(k)}</div><div class="v">${k==="url"?`<a href="${escA(v)}" target="_blank" rel="noopener">${escH(v)}</a>`:escH(v)}</div></div>`).join("")}</div>`:"")+
-    `<div class="lb-foot">${/^data:/.test(url)?"":`<a href="${escA(url)}" target="_blank" rel="noopener">${svgI("maximize")}Open</a>`}<a href="${escA(url)}" download${name?`="${escA(name)}"`:""}>${svgI("download")}Download</a></div></div>`;
+    `<div class="lb-foot">${touch?`<a href="#" onclick="lbTouchStart();return false">${svgI("pencil")}Touch up</a>`:""}${/^data:/.test(url)?"":`<a href="${escA(url)}" target="_blank" rel="noopener">${svgI("maximize")}Open</a>`}<a href="${escA(url)}" download${name?`="${escA(name)}"`:""}>${svgI("download")}Download</a></div></div>`;
   const d=$("lb-dialog"); if(!d.open) d.showModal();
   if(vid) d.querySelector("video").play().catch(()=>{});
 }
+// Touch up: drag a box over part of the picture and say how that part
+// should look. Only the box is redrawn; the deck lays it back over the
+// original, so the rest stays as it was, pixel for pixel.
+let lbUrl="", lbSel=null;
+function lbSelDraw(){
+  const img=$("lb-media")&&$("lb-media").querySelector("img"), box=$("lb-sel"); if(!img||!box)return;
+  if(!lbSel){ box.hidden=true; return; }
+  const r=img.getBoundingClientRect(), m=$("lb-media").getBoundingClientRect(), [l,t,rt,b]=lbSel;
+  box.hidden=false; box.style.left=(r.left-m.left+l*r.width)+"px"; box.style.top=(r.top-m.top+t*r.height)+"px";
+  box.style.width=((rt-l)*r.width)+"px"; box.style.height=((b-t)*r.height)+"px";
+}
+function lbTouchStart(){
+  const media=$("lb-media"), img=media.querySelector("img"); if(!img)return;
+  lbSel=null; img.classList.add("sel"); img.draggable=false;
+  const box=document.createElement("div"); box.id="lb-sel"; box.hidden=true; media.appendChild(box);
+  let p0=null;
+  const at=e=>{ const r=img.getBoundingClientRect(); return [Math.min(1,Math.max(0,(e.clientX-r.left)/r.width)),Math.min(1,Math.max(0,(e.clientY-r.top)/r.height))]; };
+  img.onpointerdown=e=>{ e.preventDefault(); try{ img.setPointerCapture(e.pointerId); }catch(_){} p0=at(e); lbSel=null; lbSelDraw(); };
+  img.onpointermove=e=>{ if(!p0)return; const p=at(e); lbSel=[Math.min(p0[0],p[0]),Math.min(p0[1],p[1]),Math.max(p0[0],p[0]),Math.max(p0[1],p[1])]; lbSelDraw(); };
+  img.onpointerup=img.onpointercancel=()=>{ if(!p0)return; p0=null;
+    if(lbSel&&(lbSel[2]-lbSel[0]<0.02||lbSel[3]-lbSel[1]<0.02)){ lbSel=null; lbSelDraw(); }
+    $("lb-go").disabled=!lbSel; if(lbSel&&!matchMedia("(pointer:coarse)").matches) $("lb-what").focus(); };
+  $("lb-title").textContent="Touch up";
+  $("lb-info").innerHTML=`<div class="lb-touch"><div class="k">Drag a box over the part to change</div>
+    <div class="row"><input id="lb-what" type="text" maxlength="600" autocomplete="off" placeholder="How should that part look? e.g. clear green eyes, looking at the camera"
+      onkeydown="if(event.key==='Enter'){event.preventDefault();lbTouchGo()}"><button id="lb-go" onclick="lbTouchGo()" disabled>Touch up</button><button class="plain" onclick="$('lb-dialog').close()">Cancel</button></div>
+    <div class="hint">Only the box is redrawn. The rest of the picture stays as it is, pixel for pixel.</div></div>`;
+}
+function lbTouchGo(){
+  const what=$("lb-what").value.trim();
+  if(!lbSel){ toast("drag a box over the part to change first","err"); return; }
+  if(!what){ toast("say how that part should look","err"); $("lb-what").focus(); return; }
+  const url=lbUrl, region=lbSel.map(v=>+v.toFixed(3));
+  $("lb-dialog").close();
+  chatImageStart(`/image ${what} --region ${region.join(",")}`,{prompt:what,region,source_image:url},what);
+}
+addEventListener("resize",lbSelDraw);
 // a click beside the picture closes it; closing stops a playing video
-$("lb-dialog").addEventListener("click",e=>{ if(e.target.id==="lb-media") $("lb-dialog").close(); });
+$("lb-dialog").addEventListener("click",e=>{ if(e.target.id==="lb-media"&&!$("lb-sel")) $("lb-dialog").close(); });
 $("lb-dialog").addEventListener("close",()=>{ $("lb-body").innerHTML=""; });
 $("chat-log").addEventListener("keydown",e=>{ if((e.key==="Enter"||e.key===" ")&&e.target.matches&&e.target.matches(".vid-thumb")){ e.preventDefault(); e.target.click(); } });
 function chatMsgHTML(m,i,last,live){
@@ -7846,7 +7896,7 @@ function chatUserContent(m,blind,imgTool=false){
   }
   if(m.content) parts.push({type:"text",text:m.content});
   for(const a of m.atts){
-    if(blind&&a.kind==="image"&&imgTool) parts.push({type:"text",text:`[image “${a.name}” is attached. You cannot see it, but generate_image can restyle it with source_image "attached". Its prompt must describe the whole scene in the new style, so if the user has not said what the picture shows, ask them in one line before calling it.]`});
+    if(blind&&a.kind==="image"&&imgTool) parts.push({type:"text",text:`[image “${a.name}” is attached. You cannot see it, but generate_image can restyle it with source_image "attached" (a change to one part of it needs region, which you cannot judge without seeing it: tell the user to open the picture and use Touch up). Its prompt must describe the whole scene in the new style, so if the user has not said what the picture shows, ask them in one line before calling it.]`});
     else if(blind&&(a.kind==="image"||a.kind==="video")) parts.push({type:"text",text:`[${a.kind} “${a.name}” left out: this model has no vision]`});
     else if(a.kind==="image") parts.push({type:"image_url",image_url:{url:a.data}});
     else if(a.kind==="pdf"&&CS.pdfAsImage&&a.pages&&!blind) for(const p of a.pages) parts.push({type:"image_url",image_url:{url:p}});
@@ -7952,7 +8002,7 @@ function chatSend(){
 // "/image <prompt> [--size WxH] [--seed N] [--neg text]": straight to the
 // generator with the user's exact words — no chat model rewrites them
 function chatImageCommand(text){
-  if(/^\/(?:image|imagine|img)\s*$/i.test(text)){ toast("usage: /image <prompt> [--size 1024x768] [--seed 7] [--neg text] [--from last|attached|generated] [--strength 0.6] — or attach a picture to restyle it","err",{ms:9000}); return true; }
+  if(/^\/(?:image|imagine|img)\s*$/i.test(text)){ toast("usage: /image <prompt> [--size 1024x768] [--seed 7] [--neg text] [--from last|attached|generated] [--strength 0.6] [--region left,top,right,bottom] — or attach a picture to restyle it","err",{ms:9000}); return true; }
   const m=text.match(/^\/(?:image|imagine|img)\s+([\s\S]+)$/i); if(!m)return false;
   if(!chatToolsUniversal){ toast("tool calls are turned off for everyone (Settings → Chat Tools)","err"); return true; }
   if(!chatDeckTools.some(d=>d.function.name==="generate_image")){ toast("image generation is not available — start sd-server from the Servers panel","err"); return true; }
@@ -7961,18 +8011,29 @@ function chatImageCommand(text){
     .replace(/\s--seed\s+(\d+)\b/i,(_,s)=>{ args.seed=+s; return ""; })
     .replace(/\s--from\s+(last|attached|generated)\b/i,(_,f)=>{ args.source_image=f.toLowerCase(); return ""; })
     .replace(/\s--strength\s+(0?\.\d+|1(?:\.0+)?|0)\b/i,(_,v)=>{ args.strength=+v; return ""; })
+    .replace(/\s--region\s+((?:\d*\.?\d+\s*,\s*){3}\d*\.?\d+)/i,(_,v)=>{ args.region=v.split(",").map(Number); return ""; })
     .replace(/\s--neg(?:ative)?\s+"([^"]+)"/i,(_,n)=>{ args.negative=n; return ""; })
     .replace(/\s--neg(?:ative)?\s+([^-][\s\S]*)$/i,(_,n)=>{ args.negative=n.trim(); return ""; }).trim();
   if(!prompt){ toast("give /image a prompt","err"); return true; }
   args.prompt=prompt;
   const att=chatAtts.find(a=>a.kind==="image");
   if(att&&!args.source_image) args.source_image="attached";   // a picture sent with the command is what to restyle; resolved when the tool runs, so the saved call stays small
-  else if(args.source_image&&!chatLastImage(args.source_image)&&!att){ toast("no "+(args.source_image==="last"?"":args.source_image+" ")+"image in this chat yet","err"); return true; }
-  const c=chatCur, ta=$("chat-in");
-  c.messages.push({id:chatId(), role:"user", content:text, atts:chatAtts.length?chatAtts:undefined});
-  if(!c.title) c.title=chatTitleFrom(prompt);
+  else if(args.region&&!args.source_image) args.source_image="last";   // a touch-up works on the newest picture
+  if(args.source_image&&!chatLastImage(args.source_image)&&!att){ toast("no "+(args.source_image==="last"?"":args.source_image+" ")+"image in this chat yet","err"); return true; }
+  const ta=$("chat-in"), atts=chatAtts.length?chatAtts:undefined;
   ta.value=""; chatGrow(); chatAtts=[]; chatRenderAtts();
-  const t={id:"call_"+chatId(), name:"generate_image", args:JSON.stringify(args), status:"running", source:"NeuralDeck"};
+  chatImageStart(text,args,prompt,atts);
+  return true;
+}
+// Run generate_image as the user's own command: `text` is what the chat
+// shows them as having typed. A picture given as data is kept out of the
+// saved call, which names it instead.
+function chatImageStart(text,args,prompt,atts){
+  const c=chatCur;
+  c.messages.push({id:chatId(), role:"user", content:text, atts});
+  if(!c.title) c.title=chatTitleFrom(prompt);
+  const shown=/^data:/.test(args.source_image||"")?{...args,source_image:"attached"}:args;
+  const t={id:"call_"+chatId(), name:"generate_image", args:JSON.stringify(shown), status:"running", source:"NeuralDeck"};
   const am={id:chatId(), role:"assistant", content:"", model:mpCurrent()||"", toolCalls:[t]};
   c.messages.push(am); chatSave(c); chatRenderLog();
   (async()=>{
@@ -7982,7 +8043,6 @@ function chatImageCommand(text){
     finally{ anim(); }
     await chatSave(c); if(chatCur===c) chatRenderLog();
   })();
-  return true;
 }
 const chatPermWait=new Map();
 async function chatRun(opts={}){

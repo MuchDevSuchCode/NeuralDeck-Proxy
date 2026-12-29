@@ -47,6 +47,7 @@ import ast
 import binascii
 import datetime as _dt
 import html
+import io
 import ipaddress
 import json
 import math
@@ -257,8 +258,12 @@ DEFINITIONS += [
         "substitute terms. Add style, lighting and quality detail if it helps. To restyle a picture "
         "the user attached or one you generated (a cartoon of it, a painting, a different season), "
         "set source_image to \"last\" and describe the whole scene in the new style; the result keeps "
-        "the composition and colours. Returns markdown for the image; put that markdown in your "
-        "reply so the user sees it.",
+        "the composition and colours. To change one part of a picture and nothing else (\"fix the "
+        "eyes\", \"remove the cup\", \"make the sign red\"), set source_image and region: only that "
+        "box is redrawn and every other pixel is kept exactly, at the picture's full size. Then the "
+        "prompt describes how that part should look afterwards, as a close-up (\"a man's eyes behind "
+        "black glasses, clear green irises, sharp focus\"), not the instruction and not the whole "
+        "scene. Returns markdown for the image; put that markdown in your reply so the user sees it.",
         {"prompt": {"type": "string"}, "negative": {"type": "string"},
          "width": {"type": "integer"}, "height": {"type": "integer"},
          "seed": {"type": "integer"},
@@ -266,8 +271,15 @@ DEFINITIONS += [
                           "\"last\" for the most recent image in the chat, \"attached\" for the last one "
                           "the user attached, \"generated\" for the last one made here. Leave out for a "
                           "fresh image."},
+         "region": {"type": "array", "items": {"type": "number"}, "description":
+                    "With source_image, for a touch-up: the box around the part to change, "
+                    "[left, top, right, bottom] as fractions of the picture's width and height "
+                    "(0 to 1, origin top left), e.g. [0.40, 0.27, 0.70, 0.37]. Cover the whole "
+                    "part with a small margin. Needs you to see the picture; if you cannot, ask "
+                    "the user to open it and use Touch up."},
          "strength": {"type": "number", "description":
-                      "With source_image: how far to depart from it. Up to 0.65 keeps the original "
+                      "With source_image: how far to depart from it (with region: how far that part "
+                      "departs, default 0.6; 0.4 for a subtle fix, 0.85 to replace what is there). Up to 0.65 keeps the original "
                       "look (touch-ups, small changes); the default 0.75 changes the style, e.g. photo "
                       "to cartoon, keeping the layout; 0.9 keeps only the rough layout."}},
         required=["prompt"]),
@@ -1520,33 +1532,8 @@ def _fit(size, longest: int = 1024, step: int = 16) -> tuple:
     return int(w), int(h)
 
 
-def _sd_generate(prompt, args, user) -> dict:
-    """stable-diffusion.cpp's sd-server, through its async job API, which
-    reports steps and a latent preview while it works. With a source image
-    this is img2img: the picture is noised to `strength` and redrawn to the
-    prompt, so its composition survives and its style follows the words."""
-    src, src_size = _source_image(args, user)
-    dw, dh = _fit(src_size) if src and src_size else (1024, 1024)
-    w = int(_num(args.get("width"), "width", 64, 2048, dw))
-    h = int(_num(args.get("height"), "height", 64, 2048, dh))
-    seed = int(_num(args.get("seed"), "seed", -1, 2 ** 31 - 1, -1))
-    body = {"prompt": prompt, "negative_prompt": (args.get("negative") or "").strip(),
-            "width": w, "height": h, "seed": seed, "preview": "proj", "preview_interval": 1,
-            "output_format": "png"}
-    edit = bool(src and getattr(config, "SD_EDIT_MODEL", False))
-    if edit:
-        # an instruction-editing model takes the picture as a reference it
-        # understands; the prompt says what to change and the subject stays
-        body["ref_images"] = [src]
-    elif src:
-        # img2img runs only the last `strength` share of the schedule, so a
-        # Turbo model's 8 steps would leave 4-6; stretch the schedule to keep
-        # the full count working on the picture, and strength finely graded
-        strength = round(float(_num(args.get("strength"), "strength", 0.1, 1.0, 0.75)), 3)
-        steps = int(getattr(config, "SD_STEPS", 8) or 8)
-        body["init_image"] = src
-        body["strength"] = strength
-        body["sample_params"] = {"sample_steps": max(steps, min(60, round(steps / strength)))}
+def _sd_job(body: dict, user) -> str:
+    """Run one sd-server image job to the end; the picture as base64."""
     base = _sd_base()
     acct = _account(user)
     with httpx.Client(timeout=httpx.Timeout(30.0, connect=5.0)) as c:
@@ -1581,6 +1568,166 @@ def _sd_generate(prompt, args, user) -> dict:
                 raise ToolError("the image was not finished after 15 minutes")
         finally:
             IMAGE_JOBS.pop(acct, None)
+    return b64
+
+
+def _regions(val, size) -> list:
+    """`region` as pixel boxes (left, top, right, bottom) on a picture of
+    `size`. A box is four numbers, fractions of the width and height, or
+    pixels when any is above 1; several boxes come as a list of boxes or
+    separated by ";"."""
+    W, H = size
+    if isinstance(val, str):
+        try:
+            val = [[float(x) for x in re.split(r"[,\s]+", part.strip(" []()")) if x]
+                   for part in val.split(";") if part.strip()]
+        except ValueError:
+            raise ToolError("region must be four numbers: left, top, right, bottom")
+    if isinstance(val, (list, tuple)) and val and all(isinstance(x, (int, float)) and not isinstance(x, bool) for x in val):
+        val = [val]
+    if not isinstance(val, (list, tuple)) or not val or len(val) > 8:
+        raise ToolError("region must be one to eight boxes of [left, top, right, bottom]")
+    out = []
+    for box in val:
+        if (not isinstance(box, (list, tuple)) or len(box) != 4
+                or not all(isinstance(x, (int, float)) and not isinstance(x, bool) and x == x for x in box)):
+            raise ToolError("each region box is four numbers: left, top, right, bottom")
+        l, t, r, b = (float(x) for x in box)
+        if max(l, t, r, b) <= 1.0:
+            l, r, t, b = l * W, r * W, t * H, b * H
+        l, r, t, b = min(l, r), max(l, r), min(t, b), max(t, b)
+        l, t, r, b = max(0, round(l)), max(0, round(t)), min(W, round(r)), min(H, round(b))
+        if r - l < 4 or b - t < 4:
+            raise ToolError("a region box is empty or outside the picture")
+        out.append((l, t, r, b))
+    return out
+
+
+def _data_png(im) -> str:
+    import base64
+    buf = io.BytesIO()
+    im.save(buf, "PNG")
+    return "data:image/png;base64," + base64.b64encode(buf.getvalue()).decode()
+
+
+def _touch_up(prompt, args, user, src) -> dict:
+    """Change one part of a picture and nothing else. The part named by
+    `region` is cut out with some of its surroundings, redrawn at the
+    model's working size, and laid back over the untouched original
+    through a soft-edged mask, at the original's full resolution. Every
+    pixel outside the mask is the source's own: that is arithmetic here,
+    not a request to the model."""
+    import base64
+    try:
+        from PIL import Image, ImageChops, ImageDraw, ImageFilter, ImageOps
+    except ImportError:
+        raise ToolError("touch-ups need the Pillow package: pip install pillow")
+    try:
+        opened = Image.open(io.BytesIO(base64.b64decode(src.split(",", 1)[1])))
+        opened.load()
+    except Exception:
+        raise ToolError("the source image could not be read")
+    if opened.width * opened.height > 40_000_000:
+        raise ToolError("the source image is over 40 megapixels")
+    opened = ImageOps.exif_transpose(opened)
+    alpha = opened.getchannel("A") if opened.mode in ("RGBA", "LA") else None
+    im = opened.convert("RGB")
+    W, H = im.size
+    mask = Image.new("L", (W, H), 0)
+    draw = ImageDraw.Draw(mask)
+    for l, t, r, b in _regions(args.get("region"), (W, H)):
+        draw.rounded_rectangle((l, t, r - 1, b - 1), radius=min(r - l, b - t) // 4, fill=255)
+    x0, y0, x1, y1 = mask.getbbox()
+    bw, bh = x1 - x0, y1 - y0
+    if bw * bh > 0.7 * W * H:
+        raise ToolError("the region covers most of the picture; leave region out to redo all of it")
+    feather = max(2, min(48, round(min(bw, bh) * 0.08)))
+    # the model redraws a little past the region so the soft edge blends
+    # redrawn pixels, and sees enough around it to match light and texture
+    grown = mask.filter(ImageFilter.MaxFilter(2 * (2 * feather) + 1))
+    pad = max(64, round(max(bw, bh) * 0.6))
+    cx0, cy0, cx1, cy1 = max(0, x0 - pad), max(0, y0 - pad), min(W, x1 + pad), min(H, y1 + pad)
+    cw, ch = cx1 - cx0, cy1 - cy0
+    longest = 1024 if max(cw, ch) > 640 else 768
+    scale = longest / max(cw, ch)
+    ww, wh = (max(256, round(v * scale / 16) * 16) for v in (cw, ch))
+    crop = im.crop((cx0, cy0, cx1, cy1))
+    work = crop.resize((ww, wh), Image.LANCZOS)
+    seed = int(_num(args.get("seed"), "seed", -1, 2 ** 31 - 1, -1))
+    body = {"prompt": prompt, "negative_prompt": (args.get("negative") or "").strip(),
+            "width": ww, "height": wh, "seed": seed, "preview": "proj", "preview_interval": 1,
+            "output_format": "png"}
+    edit = bool(getattr(config, "SD_EDIT_MODEL", False))
+    if edit:
+        body["ref_images"] = [_data_png(work)]
+    else:
+        strength = round(float(_num(args.get("strength"), "strength", 0.1, 1.0, 0.6)), 3)
+        steps = int(getattr(config, "SD_STEPS", 8) or 8)
+        body["init_image"] = _data_png(work)
+        body["mask_image"] = _data_png(grown.crop((cx0, cy0, cx1, cy1)).resize((ww, wh), Image.BILINEAR)
+                                       .point(lambda v: 255 if v >= 128 else 0))
+        body["strength"] = strength
+        body["sample_params"] = {"sample_steps": max(steps, min(60, round(steps / strength)))}
+    try:
+        made = Image.open(io.BytesIO(base64.b64decode(_sd_job(body, user)))).convert("RGB")
+    except ToolError:
+        raise
+    except Exception:
+        raise ToolError("sd-server returned a picture the deck could not read")
+    made = made.resize((cw, ch), Image.LANCZOS)
+    # soft inside the region's edge, and exactly zero outside the grown mask
+    soft = ImageChops.darker(mask.filter(ImageFilter.MaxFilter(2 * feather + 1))
+                             .filter(ImageFilter.GaussianBlur(feather)), grown)
+    out = im.copy()
+    out.paste(Image.composite(made, crop, soft.crop((cx0, cy0, cx1, cy1))), (cx0, cy0))
+    diff = ImageChops.difference(out, im).convert("L").point(lambda v: 255 if v else 0)
+    changed = diff.histogram()[255]
+    if alpha is not None:
+        out.putalpha(alpha)
+    path, url = _generated(user, ".png")
+    out.save(path, "PNG")
+    res = {"url": url, "markdown": f"![{prompt[:60]}]({url})", "size": f"{W}x{H}",
+           "seed": seed if seed >= 0 else "random", "backend": "sd-server", "source": "touch-up",
+           "changed": f"{100 * changed / (W * H):.1f}% of the picture, inside {list(diff.getbbox() or ())}; "
+                      "every other pixel is copied from the source unchanged",
+           "note": "include the markdown in your reply to show the image"}
+    if not edit:
+        res["strength"] = body["strength"]
+    return res
+
+
+def _sd_generate(prompt, args, user) -> dict:
+    """stable-diffusion.cpp's sd-server, through its async job API, which
+    reports steps and a latent preview while it works. With a source image
+    this is img2img: the picture is noised to `strength` and redrawn to the
+    prompt, so its composition survives and its style follows the words."""
+    src, src_size = _source_image(args, user)
+    if args.get("region") not in (None, "", [], False):
+        if not src:
+            raise ToolError("region needs source_image: the picture to touch up")
+        return _touch_up(prompt, args, user, src)
+    dw, dh = _fit(src_size) if src and src_size else (1024, 1024)
+    w = int(_num(args.get("width"), "width", 64, 2048, dw))
+    h = int(_num(args.get("height"), "height", 64, 2048, dh))
+    seed = int(_num(args.get("seed"), "seed", -1, 2 ** 31 - 1, -1))
+    body = {"prompt": prompt, "negative_prompt": (args.get("negative") or "").strip(),
+            "width": w, "height": h, "seed": seed, "preview": "proj", "preview_interval": 1,
+            "output_format": "png"}
+    edit = bool(src and getattr(config, "SD_EDIT_MODEL", False))
+    if edit:
+        # an instruction-editing model takes the picture as a reference it
+        # understands; the prompt says what to change and the subject stays
+        body["ref_images"] = [src]
+    elif src:
+        # img2img runs only the last `strength` share of the schedule, so a
+        # Turbo model's 8 steps would leave 4-6; stretch the schedule to keep
+        # the full count working on the picture, and strength finely graded
+        strength = round(float(_num(args.get("strength"), "strength", 0.1, 1.0, 0.75)), 3)
+        steps = int(getattr(config, "SD_STEPS", 8) or 8)
+        body["init_image"] = src
+        body["strength"] = strength
+        body["sample_params"] = {"sample_steps": max(steps, min(60, round(steps / strength)))}
+    b64 = _sd_job(body, user)
     import base64
     path, url = _generated(user, ".png")
     path.write_bytes(base64.b64decode(b64))

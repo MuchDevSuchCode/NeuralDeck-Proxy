@@ -12,3 +12,4 @@ jmespath>=1.0
 jsonschema>=4.0
 # Optional: only needed for the in-dashboard model downloader
 huggingface_hub>=0.26
+pillow>=10.0
