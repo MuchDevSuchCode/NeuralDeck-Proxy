@@ -33,7 +33,7 @@ from pathlib import Path
 import httpx
 import psutil
 
-from . import config, modelprefs, models, procs
+from . import config, modelprefs, models, procs, sysinfo
 
 THINK_BUDGET = {"off": 0, "low": 1024, "medium": 4096, "high": -1}
 # For templates that take a reasoning_strength or reasoning_effort instead
@@ -806,6 +806,49 @@ def build_argv(model: dict, *, binary: str, port: int, ctx: int, slots: int,
     return argv, notes
 
 
+# ── how much memory a model takes ─────────────────────────────────────────
+# The weights' size is known; what the context costs is not, and it can be
+# as much again. So what a launch really took is measured once it is ready
+# and remembered per model, context and slot count; until a model has been
+# measured, its context is charged at a flat rate.
+FOOTPRINTS = config.DATA_DIR / "footprints.json"
+KV_GUESS_PER_TOKEN = 48 * 1024
+LOAD_OVERHEAD = 1024**3
+
+
+def _footprints() -> dict:
+    try:
+        d = json.loads(FOOTPRINTS.read_text())
+        return d if isinstance(d, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def record_footprint(name: str, ctx: int, slots: int, taken: int) -> None:
+    d = _footprints()
+    d[name] = {"ctx": int(ctx or 0), "slots": int(slots or 1), "bytes": int(taken),
+               "at": int(time.time())}
+    tmp = FOOTPRINTS.with_suffix(".tmp")
+    tmp.write_text(json.dumps(d, indent=1))
+    os.replace(tmp, FOOTPRINTS)
+
+
+def memory_need(model: dict, ctx: int = None) -> int:
+    """Bytes a launch of `model` should be assumed to take."""
+    weights = int(model.get("vram_bytes") or 0)
+    seen = _footprints().get(model.get("name") or "")
+    kv_ctx = int(ctx or (seen or {}).get("ctx") or 32768)
+    need = int(weights * 1.05) + LOAD_OVERHEAD + kv_ctx * KV_GUESS_PER_TOKEN
+    if isinstance(seen, dict) and seen.get("bytes"):
+        measured = int(seen["bytes"])
+        if ctx and seen.get("ctx") and ctx > seen["ctx"]:
+            # a larger context than the one measured: charge the difference
+            measured += (ctx - seen["ctx"]) * KV_GUESS_PER_TOKEN
+        if not ctx or not seen.get("ctx") or ctx >= seen["ctx"]:
+            need = max(measured, int(weights * 1.05) + LOAD_OVERHEAD)
+    return need
+
+
 def _spawn(argv: list, log_path: Path, env: dict = None, header: str = None,
            cwd: str = None):
     """Start a model server detached, with its output in its own log.
@@ -856,6 +899,7 @@ class Launcher:
         self.running = False
         self.returncode = None
         self._task = None
+        self._mem_stop = False     # the last load was stopped for memory: do not retry it
         self._claimed = False
 
     # ── status ────────────────────────────────────────────────────────────
@@ -883,7 +927,7 @@ class Launcher:
         self._claimed = True
         try:
             model, binary, backend, note, port, mode, stop = await asyncio.to_thread(
-                self._plan, model_name, backend, replace, relaunch, force)
+                self._plan, model_name, backend, replace, relaunch, force, ctx)
             self.buffer.clear()
             if note:
                 self.say(note)
@@ -901,7 +945,7 @@ class Launcher:
         return {"launching": True, "model": model["name"], "backend": backend,
                 "port": port, "mode": mode}
 
-    def _plan(self, model_name, backend, replace, relaunch, force) -> tuple:
+    def _plan(self, model_name, backend, replace, relaunch, force, ctx=None) -> tuple:
         """(model, binary, port, mode, pids to stop first). Sync: runs in a
         thread, and raises what the API turns into 400/404/409/500."""
         model = models.by_name(model_name)
@@ -979,13 +1023,13 @@ class Launcher:
         elif instances:
             port, mode = procs.next_free_llama_port(instances), "additive"
             if port is not None and not force and kind == "llama.cpp":
-                self._check_vram(model)
+                self._check_vram(model, ctx)
         else:
             port, mode = procs.next_free_llama_port(instances), "first"
             # no other model here, but on shared memory other programs may
             # hold the RAM the GPU's pool is made of
             if port is not None and not force and kind == "llama.cpp":
-                self._check_vram(model)
+                self._check_vram(model, ctx)
         if port is None:
             raise RuntimeError(f"no free llama port in {config.LLAMA_PORT_RANGE}")
         if kind == "vllm" and not stop and not replace:
@@ -994,7 +1038,7 @@ class Launcher:
             vllm_budget(model, force)
         return model, binary, backend, note, port, mode, stop
 
-    def _check_vram(self, model: dict) -> None:
+    def _check_vram(self, model: dict, ctx: int = None) -> None:
         """Refuse an additive launch that plainly will not fit.
 
         An allocation that overcommits does not fail cleanly on every
@@ -1005,11 +1049,11 @@ class Launcher:
         free, total, what = sysinfo.model_room()
         if not total:
             return
-        need = model["vram_bytes"] * 1.1     # weights plus room for KV
+        need = memory_need(model, ctx)
         if need > free:
             raise MemoryError(
                 f"insufficient {'VRAM' if what == 'VRAM' else 'memory'}: '{model['name']}' needs about "
-                f"{model['vram_bytes'] / 1024**3:.1f} GiB (+KV) but only "
+                f"{need / 1024**3:.1f} GiB with its context but only "
                 f"{free / 1024**3:.1f} GiB of {what} is free"
                 + ("" if what == "VRAM" else f" (the GPU's pool is {total / 1024**3:.0f} GiB)")
                 + " — stop an instance first, or force to try anyway")
@@ -1045,6 +1089,20 @@ class Launcher:
             kind = config.backend_kind(binary)
             vllm = kind == "vllm"
             wait = {}
+            if kind == "llama.cpp" and not force and (replace or stop):
+                # what was stopped has to have given its memory back before
+                # this one may take it: wait for that, then check for real
+                for _ in range(15):
+                    try:
+                        await asyncio.to_thread(self._check_vram, model, ctx)
+                        break
+                    except MemoryError as e:
+                        why = str(e)
+                        await asyncio.sleep(2.0)
+                else:
+                    self.say(f"[error] {why}")
+                    self.returncode = 1
+                    return
             if kind == "crucible":
                 argv, env, notes = await asyncio.to_thread(
                     build_crucible_argv, model, binary=binary, port=port,
@@ -1093,8 +1151,9 @@ class Launcher:
             self.say(f"log: {log_path}")
             await asyncio.to_thread(_rotate, log_path)
 
+            before = psutil.virtual_memory().available
             ok, exited = await self._spawn_and_wait(argv, log_path, port, **wait)
-            if not ok and exited and _has_spec(argv):
+            if not ok and exited and _has_spec(argv) and not self._mem_stop:
                 # The MTP/draft head is an optimization; if the runtime could
                 # not load it, serve the model plainly rather than nothing.
                 # Only after the first attempt has really gone — a second
@@ -1109,6 +1168,14 @@ class Launcher:
             self.returncode = 0 if ok else 1
             self.say("ready" if ok else "[error] launch failed")
             if ok:
+                # what it really took, for the next launch's check
+                try:
+                    taken = before - psutil.virtual_memory().available
+                    if taken > (model.get("vram_bytes") or 0) * 0.5:
+                        await asyncio.to_thread(record_footprint, model["name"], ctx, slots, taken)
+                        self.say(f"took about {taken / 1024**3:.1f} GiB")
+                except Exception:
+                    pass
                 # what worked becomes this model's default next time
                 try:
                     await asyncio.to_thread(modelprefs.save, model["name"], {
@@ -1154,6 +1221,7 @@ class Launcher:
             self.say(f"[error] could not start {what}: {e}")
             return False, True
         self.say(f"pid {proc.pid} — waiting for the server to become ready")
+        self._mem_stop = False
         deadline = time.monotonic() + max_wait
         host = procs.llama_probe_host()
         base = f"http://{'[%s]' % host if ':' in host else host}:{port}"
@@ -1187,7 +1255,22 @@ class Launcher:
                             return True, False
                     except httpx.HTTPError:
                         pass
-                    await asyncio.sleep(2.0)
+                    # The hard stop. Estimates can be wrong; this cannot: a
+                    # load that takes the machine near the edge is killed
+                    # at once, before the driver can hang on it.
+                    for _ in range(4):
+                        low = sysinfo.memory_low()
+                        if low:
+                            self._mem_stop = True
+                            self.say(f"[error] stopped the load: {low}. The model does not fit "
+                                     "beside what is running; stop something or use a smaller context")
+                            for k in [proc, *(await asyncio.to_thread(_children, proc.pid)).values(), *kids.values()]:
+                                try:
+                                    k.kill()
+                                except Exception:
+                                    pass
+                            return False, False
+                        await asyncio.sleep(0.5)
                     waited = int(max_wait - (deadline - time.monotonic()))
                     if waited and waited % 20 == 0:
                         # vLLM loads in long quiet phases (weights, compile,

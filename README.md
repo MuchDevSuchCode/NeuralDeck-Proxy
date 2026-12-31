@@ -1693,6 +1693,19 @@ is written to the load-on-request log on the same page, and each tool
 call is logged by the proxy with the token's name. `ask_model` is
 counted under [Usage](#usage) like any other request.
 
+**Memory is never overcommitted.** Before a launch the deck works out what
+the model will take: its weights, plus what its context costs. The first
+time that is an estimate; after a model has loaded once, what it really
+took is remembered (`footprints.json`) and used instead. A launch that
+would not fit in what is free, less an 8 GiB reserve, is refused, or other
+models are stopped first where that is allowed, and the check is made
+again after they have gone. And whatever was estimated, a load is watched
+while it runs: if it takes the machine's available memory below 6 GiB it
+is killed at once and reported as not fitting. That stop cannot be
+forced past. Running out of memory on shared GPU memory does not fail
+cleanly, it can hang the GPU driver until a reboot, so the load is
+stopped before that point rather than diagnosed after it.
+
 ```bash
 # Claude Code
 claude mcp add --transport http neuraldeck http://localhost:8080/mcp \
@@ -2496,6 +2509,7 @@ neuraldeck/
 ├── admin-initial-password.txt ← the first admin password, until it is changed
 ├── proxy_tokens.json      ← proxy auth tokens (hash and secret); mode 0600
 ├── proxy_internal.key     ← the dashboard's own key for the proxy; mode 0600
+├── footprints.json        ← what each model really took in memory the last time it loaded, used by the check before a launch
 ├── provider_keys.json     ← each account's own OpenAI, Claude and Gemini API keys; mode 0600
 ├── claude-code/           ← per-account Claude Code sign-in folders (Claude Code's own files) and empty work folders
 ├── remote_servers.json    ← other OpenAI-compatible servers the proxy routes to, with their keys; mode 0600

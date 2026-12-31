@@ -596,7 +596,24 @@ def dpm_clock(name: str, dev_dir: str = None):
     return None
 
 
-RAM_RESERVE = 4 * 1024**3        # left for the rest of the machine
+RAM_RESERVE = 8 * 1024**3        # left for the rest of the machine
+LOAD_FLOOR = 6 * 1024**3         # a load that takes available memory below this is stopped
+
+
+def memory_low() -> str:
+    """Why a model that is loading must be stopped now, or "". Running out
+    of memory here does not fail cleanly: the GPU driver can hang with the
+    memory still held, and only a reboot gets it back. So a load is never
+    allowed to take the machine to the edge, whatever was estimated."""
+    try:
+        import psutil
+        avail = psutil.virtual_memory().available
+    except Exception:
+        return ""
+    if avail < LOAD_FLOOR:
+        return (f"only {avail / 1024**3:.1f} GiB of memory is left "
+                f"(the floor is {LOAD_FLOOR / 1024**3:.0f} GiB)")
+    return ""
 
 
 def model_room(g: dict = None) -> tuple:

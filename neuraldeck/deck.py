@@ -2410,7 +2410,7 @@ def _could_fit(model: dict, victims: list) -> bool:
     for inst in victims:
         m = models.by_name(inst.get("alias") or "")
         freed += (m or {}).get("vram_bytes") or 0
-    return (model.get("vram_bytes") or 0) * 1.1 <= free + freed
+    return launcher.memory_need(model) <= free + freed
 
 
 async def _launcher_idle(deadline: float) -> bool:
